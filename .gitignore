@@ -1,51 +1,17 @@
-# Build output
+# Sources et builds externes, recréés par tools/fetch.sh et les scripts de build
+external/
+build/
+out/
 bin/
 obj/
-*.user
-.vs/
-.vscode/
+*.nupkg
 
-# OS noise
+# Saves de Côme : jamais dans git
+saves/*
+!saves/.gitkeep
+*.sav
+*.out.sav
+
+# Divers
 .DS_Store
-
-# Local tooling / SDKs (not part of the repo)
-.dotnet-home/
-.agents/
-.omp/
-.local-testdata/
-.local-notes/
-
-# Local environment and editor state
-.env
-.env.*
-!.env.example
-.idea/
-.fleet/
-*.swp
-*.swo
-
-# Generated build, test, packaging, and diagnostic output
-TestResults/
-*.trx
-*.log
-*.apk
-*.aab
-*.keystore
-*.jks
-*.p12
-*.pfx
-*.cer
-*.mobileprovision
-src/PKForge.App/bin/
-src/PKForge.App/obj/
-artifacts/
-coverage/
-tools/**/out/
-tools/**/bin/
-tools/**/obj/
-/pkhex/
-/PKSafe/
-src/PKForge.App/Resources/Raw/sgdb.key
-/docs/*.md
-dist-diagnostic/
-dist/
+*.psp2dmp

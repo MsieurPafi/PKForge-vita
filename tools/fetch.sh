@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Télécharge les runtime packs Mono, lit le commit source dans le .nuspec,
+# et prépare un checkout sparse de dotnet/dotnet (VMR) à ce commit.
+#
+# Idempotent : relancer ne retélécharge que ce qui manque.
+#
+# Usage : tools/fetch.sh            (version par défaut ci-dessous)
+#         RUNTIME_VERSION=10.0.17 tools/fetch.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Version figée : ne la changer qu'avec une entrée dans docs/DECISIONS.md (D1).
+RUNTIME_VERSION="${RUNTIME_VERSION:-10.0.16}"
+# Commit attendu pour cette version, vérifié contre le .nuspec.
+EXPECTED_COMMIT="${EXPECTED_COMMIT:-70751fcf866e05a69b085a8d9e233b5da81aef80}"
+
+# android-arm : la cible Vita. android-x64 : G0 sur une machine de dev x64.
+# android-arm64 : G0 sur un Mac Apple Silicon.
+RIDS="${RIDS:-android-arm android-x64 android-arm64}"
+
+PACKS="$ROOT/external/packs"
+VMR="$ROOT/external/dotnet"
+mkdir -p "$PACKS"
+
+log() { printf '[fetch] %s\n' "$*"; }
+
+commit=""
+for rid in $RIDS; do
+  id="microsoft.netcore.app.runtime.mono.$rid"
+  dir="$PACKS/$rid"
+  if [ ! -f "$dir/.done" ]; then
+    log "téléchargement de $id $RUNTIME_VERSION"
+    mkdir -p "$dir"
+    curl -fsSL -o "$dir.nupkg" \
+      "https://api.nuget.org/v3-flatcontainer/$id/$RUNTIME_VERSION/$id.$RUNTIME_VERSION.nupkg"
+    (cd "$dir" && unzip -q -o "$dir.nupkg")
+    rm -f "$dir.nupkg"
+    touch "$dir/.done"
+  else
+    log "$rid déjà extrait"
+  fi
+  c="$(grep -o 'commit="[0-9a-f]*"' "$dir"/*.nuspec | head -1 | cut -d'"' -f2)"
+  log "$rid : commit $c"
+  if [ -n "$commit" ] && [ "$c" != "$commit" ]; then
+    echo "ERREUR : les packs ne viennent pas du même commit ($commit / $c)" >&2
+    exit 1
+  fi
+  commit="$c"
+done
+
+if [ "$commit" != "$EXPECTED_COMMIT" ]; then
+  echo "ERREUR : commit $commit, attendu $EXPECTED_COMMIT. Mettre à jour DECISIONS.md (D1) avant de changer." >&2
+  exit 1
+fi
+echo "$commit" > "$PACKS/COMMIT"
+
+# Checkout sparse du VMR : seulement ce dont on a besoin pour builder Mono,
+# System.Native et lire les hôtes de référence.
+if [ ! -d "$VMR/.git" ]; then
+  log "init du checkout sparse de dotnet/dotnet"
+  git init -q "$VMR"
+  git -C "$VMR" remote add origin https://github.com/dotnet/dotnet
+  git -C "$VMR" sparse-checkout init --cone
+fi
+git -C "$VMR" sparse-checkout set \
+  src/runtime/src/mono \
+  src/runtime/src/native \
+  src/runtime/eng/native \
+  src/runtime/src/tasks/AppleAppBuilder \
+  src/runtime/src/tasks/AndroidAppBuilder \
+  src/runtime/src/tasks/WasmAppBuilder
+if [ "$(git -C "$VMR" rev-parse -q --verify HEAD || true)" != "$commit" ]; then
+  log "fetch de dotnet/dotnet @ $commit (blobless, profondeur 1)"
+  git -C "$VMR" fetch -q --depth 1 --filter=blob:none origin "$commit"
+  git -C "$VMR" checkout -q FETCH_HEAD
+fi
+log "VMR prêt : $(git -C "$VMR" rev-parse HEAD)"
+log "terminé"

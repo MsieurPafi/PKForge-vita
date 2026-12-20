@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PkProbe</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Exerce Assembly.GetManifestResourceStream, utilisé par PKHeX. -->
+    <EmbeddedResource Include="resource.bin" LogicalName="PkProbe.Battery.resource.bin" />
+  </ItemGroup>
+</Project>

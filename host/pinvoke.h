@@ -1,0 +1,18 @@
+// Résolution P/Invoke statique (D4).
+#pragma once
+
+typedef struct {
+	const char *name;
+	void *fn;
+} PinvokeEntry;
+
+// Table générée par tools/gen-pinvoke-table.sh.
+extern const PinvokeEntry probe_system_native_table[];
+
+// Branché sur Mono via la propriété PINVOKE_OVERRIDE de monovm_initialize.
+void *probe_pinvoke_override (const char *library, const char *entrypoint);
+
+// Résumé en fin d'exécution : symboles résolus et refusés.
+void pinvoke_report (void);
+
+void probe_log (const char *fmt, ...);
