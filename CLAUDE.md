@@ -1,0 +1,67 @@
+# pkforge-vita — consignes pour Claude Code
+
+## Mission
+
+Le but final est PKForge sur PS Vita, avec son UI si c'est raisonnable. On commence par un **probe** à deux pistes (voir `docs/PLAN.md`) :
+
+- **piste runtime** : le Mono de .NET 10 (celui de dotnet/runtime) exécute-t-il PKHeX.Core et le cœur de PKForge sur une vraie Vita ?
+- **piste UI** : Skia tourne-t-il sur la Vita, et combien coûte le re-hosting de l'UI de PKForge, comparé à une UI dédiée ?
+
+Ce n'est pas encore le port : pas d'UI réelle, pas de MAUI.
+
+**Avant toute action, lis `docs/PLAN.md` en entier.** La phase en cours et l'historique sont dans `docs/PROGRESS.md`. Les choix déjà faits sont dans `docs/DECISIONS.md`.
+
+## Environnement
+
+- Machine hôte : macOS ou Linux, VitaSDK installé (`$VITASDK`), SDK .NET 10.
+- Cible : `arm-vita-eabi` (thumbv7, hard-float, newlib), console PCH-1000 en firmware 3.65 sous HENkaku, homebrews « unsafe » activés, vitacompanion installé.
+- Le build de Mono passe par **le CMake de Mono piloté directement** avec la toolchain VitaSDK. `build.sh` de dotnet/runtime ne connaît pas la Vita.
+
+## Règles
+
+1. **La console est la vérité.** La machine de dev (G0) et Vita3K servent à itérer vite, ils ne valident rien. Un gate n'est validé qu'avec un log console consigné dans `PROGRESS.md`.
+2. **Les runs console coûtent cher.** Regroupe un maximum de tests par lancement. Avant chaque run, prépare pour Côme :
+   - ce qu'il faut déployer et lancer ;
+   - ce qu'on doit voir dans les logs ;
+   - ce qui signalerait un échec.
+3. **Versions figées.**
+   - Le runtime est au commit exact du runtime pack `Microsoft.NETCore.App.Runtime.Mono.android-arm` choisi. CoreLib et runtime natif doivent impérativement venir du même commit.
+   - PKHeX est le fork `sofianeelhor/PKForge-PKHeX`, et ALM est `santacrab2/PKHeX-Plugins`, tous deux au commit épinglé par le sous-module PKForge (`external/PKForge`). Jamais `kwsch/PKHeX`.
+   - Aucune mise à jour sans une entrée dans `DECISIONS.md`.
+4. **Jamais de modification directe dans `external/`.** Chaque changement devient un patch numéroté dans `patches/runtime/` ou `patches/skia/` (`git format-patch`), et les scripts de build les appliquent sur un checkout propre.
+5. **Avant de patcher le runtime**, cherche comment les cibles wasi, android et ios règlent le même problème dans le code de dotnet/runtime, puis regarde `Duro02/vita-mono-port` et la checklist de `PLAN.md` §3.1. Réutilise avant d'inventer. Attention : vita-mono-port n'a pas encore validé sa batterie sur console, ses correctifs sont des pistes, pas des preuves.
+6. **Stubs bruyants.** Une fonction native non implémentée retourne une erreur (`-1` / `ENOSYS`) et logue une fois son nom. Jamais de no-op silencieux.
+7. **Confirme les noms d'API** (embedding Mono, PKHeX) dans les sources du commit épinglé avant de les utiliser. Le plan donne des noms indicatifs, ils ont pu évoluer.
+8. **Pas de dérive de périmètre** : pas d'UI réelle, d'AOT complet, de crypto, d'exécution d'ALM (le charger pour G5 suffit), de compression ni de réseau applicatif. Skia n'entre que par la piste UI (phase 6). Note les idées dans `PLAN.md` §9 et passe à la suite.
+9. **Les saves de Côme sont sacrées.** `saves/` est gitignored. Ne jamais écrire par-dessus une save : écrire dans `*.out.sav` puis comparer.
+10. **Timebox.** Si une étape bloque après 3 approches réellement différentes, arrête-toi. Rédige un point d'étape dans `PROGRESS.md` : ce qui a été tenté, ce qu'on a observé, les hypothèses restantes. Puis demande à Côme. Respecte aussi les timebox globales de `PLAN.md` §7.
+11. **Crashs : lire le dump avant de deviner.** Après un crash console, récupère le `.psp2dmp` et analyse-le (`tools/coredump.sh`) avant toute hypothèse. Le crash reporter de Mono reste désactivé.
+12. **Pas de `Console` côté managé** pour les logs : les assemblies du pack android l'envoient vers logcat. Utilise l'internal call de log.
+
+## Journal
+
+- `docs/PROGRESS.md` : une entrée datée par session, avec le commit, ce qui a été fait, les résultats (Vita3K ou console) et un extrait de log pertinent.
+- `docs/DECISIONS.md` : pour chaque décision, le contexte, les options envisagées, le choix et sa raison.
+- `docs/PHASE0.md` : les résultats bruts de la reconnaissance.
+- `docs/UI_STUDY.md` : la piste UI (Skia, inventaire MAUI, estimations R1, R2, R3).
+- `docs/PROBE_REPORT.md` : à la fin, les chiffres de G4, G5 et U1, le verdict go / no-go et la recommandation UI.
+
+## Scripts attendus
+
+Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, échouer bruyamment (`set -euo pipefail`) et afficher ce qu'il fait.
+
+- `tools/fetch.sh` — télécharge et extrait le nupkg, lit le commit dans le `.nuspec`, prépare `external/`.
+- `tools/build-runtime.sh` — applique les patchs et builde Mono et System.Native pour la Vita.
+- `tools/build-runtime-dev.sh` — builde la même config pour la machine de dev (G0, Linux x64 ou macOS arm64).
+- `tools/run-dev.sh` — G0 : prépare le dossier d'app (BCL du pack android de l'arch de dev) et lance `pkprobe`.
+- `tools/gen-pinvoke-table.sh` — génère la table P/Invoke statique depuis `libSystem.Native.a`.
+- `tools/build-host.sh` — builde l'eboot et le VPK (titre `PKFP00001`).
+- `tools/deploy.sh` — envoie `lib/*.dll` et le VPK sur la console, puis relance l'app si vitacompanion est disponible.
+- `tools/udplog.sh` — écoute les logs UDP de la console.
+- `tools/coredump.sh` — récupère les `.psp2dmp` et `trace.log` de la console et analyse les dumps avec vita-parse-core.
+
+## Style
+
+- Le C reste minimal et commenté là où c'est spécifique à la Vita.
+- Les commits sont petits, un sujet chacun, avec un message en français.
+- En cas de doute entre deux approches, prends la plus simple à vérifier sur console.
