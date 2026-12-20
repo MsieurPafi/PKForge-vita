@@ -68,17 +68,15 @@ public static class Program
             return 2;
         }
 
-        // 2. Boîte 1.
+        // 2. Équipe et boîte 1.
+        var mons = new List<(string Where, PKM Pk)>();
+        var party = sav.PartyData;
+        for (int i = 0; i < party.Count; i++)
+            AddMon(mons, $"equipe {i + 1}", party[i]);
         var box = sav.GetBoxData(0);
-        var mons = new List<(int Slot, PKM Pk)>();
         for (int i = 0; i < box.Length; i++)
-        {
-            var pk = box[i];
-            if (pk.Species == 0) continue;
-            mons.Add((i, pk));
-            Out.Log($"  boite 1, slot {i + 1,2} : {SpeciesName.GetSpeciesName(pk.Species, French),-12} niv. {pk.CurrentLevel,3}  PID {pk.PID:X8}");
-        }
-        Out.Log($"boite 1 : {mons.Count} Pokemon");
+            AddMon(mons, $"boite 1, slot {i + 1,2}", box[i]);
+        Out.Log($"equipe : {party.Count} Pokemon, boite 1 : {mons.Count - party.Count} Pokemon");
 
         // 3. Round-trip sans modification, jamais par-dessus l'original.
         bool identical = false;
@@ -99,17 +97,23 @@ public static class Program
         else
             Out.Log("round-trip : non teste (mode synthetique)");
 
+        // 3 bis. Écriture avec modification : le premier Pokémon de l'équipe est copié dans
+        // le dernier slot de la boîte 1, puis la save écrite est relue et vérifiée.
+        bool edited = true;
+        if (original != null && input != null && party.Count > 0)
+            edited = EditRoundTrip(original, input, report);
+
         // 4. LegalityAnalysis : premier Pokémon à froid, puis les suivants.
         var timings = new List<double>();
         int valid = 0;
-        foreach (var (slot, pk) in mons)
+        foreach (var (where, pk) in mons)
         {
             sw.Restart();
             var la = new LegalityAnalysis(pk);
             double ms = sw.Elapsed.TotalMilliseconds;
             timings.Add(ms);
             if (la.Valid) valid++;
-            Out.Log($"  legalite slot {slot + 1,2} : {(la.Valid ? "legal" : "ILLEGAL")} en {ms:F1} ms");
+            Out.Log($"  legalite {where} : {(la.Valid ? "legal" : "ILLEGAL")} en {ms:F1} ms");
         }
         if (timings.Count > 0)
         {
@@ -120,13 +124,19 @@ public static class Program
             Out.Log($"legalite : {valid}/{timings.Count} legaux, premier {timings[0]:F1} ms, moyenne a chaud {report["legality_warm_avg_ms"]:F1} ms");
         }
 
+        // 5. G5 : le même travail par le moteur de PKForge (D13).
+        bool g5 = true;
+        if (original != null && input != null)
+            g5 = PkForgeEngine(original, Path.ChangeExtension(input, ".edit.out.sav"), report);
+
         report["gc_heap_mb"] = Mb(GC.GetTotalMemory(false));
         report["process_mb"] = Mb(Out.ProcessMemory());
         report["total_ms"] = Out.UptimeMs() - t0;
         File.WriteAllText("report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport dans report.json");
 
-        bool ok = mons.Count > 0 && (original == null || identical);
+        bool ok = mons.Count > 0 && (original == null || (identical && edited));
+        if (original != null) Out.Log(g5 ? "G5: OK" : "G5: ECHEC");
         Out.Log(original == null ? (ok ? "G3 (synthetique, sans detection ni round-trip): OK" : "G3: ECHEC") : (ok ? "G3: OK" : "G3: ECHEC"));
         return ok ? 0 : 1;
     }
@@ -164,6 +174,62 @@ public static class Program
             sav.SetBoxSlotAtIndex(new PK3(raw.AsMemory(i * 100, 100).ToArray()), 0, i);
         Out.Log($"save synthetique : {sav.GetType().Name}, {raw.Length / 100} Pokemon lus dans {path}");
         return sav;
+    }
+
+    static void AddMon(List<(string, PKM)> mons, string where, PKM pk)
+    {
+        if (pk.Species == 0) return;
+        mons.Add((where, pk));
+        Out.Log($"  {where} : {SpeciesName.GetSpeciesName(pk.Species, French),-12} niv. {pk.CurrentLevel,3}  PID {pk.PID:X8}  OT {pk.OriginalTrainerName}");
+    }
+
+    static bool EditRoundTrip(byte[] original, string input, Dictionary<string, object> report)
+    {
+        var sw = Stopwatch.StartNew();
+        // On repart des octets d'origine : la session précédente reste intacte.
+        if (!SaveUtil.TryGetSaveFile(original.ToArray(), out var sav, input)) return false;
+        var pk = sav.PartyData[0].Clone();
+        int last = sav.BoxSlotCount - 1;
+        sav.SetBoxSlotAtIndex(pk, 0, last);
+        byte[] written = sav.Write().ToArray();
+        string editPath = Path.ChangeExtension(input, ".edit.out.sav");
+        File.WriteAllBytes(editPath, written);
+        if (!SaveUtil.TryGetSaveFile(File.ReadAllBytes(editPath), out var back, editPath)) { Out.Log("edition : save ecrite non reconnue"); return false; }
+        var got = back.GetBoxSlotAtIndex(0, last);
+        bool ok = got.Species == pk.Species && got.PID == pk.PID && got.OriginalTrainerName == pk.OriginalTrainerName
+            && back.PartyData.Count == sav.PartyData.Count;
+        report["edit_roundtrip_ok"] = ok;
+        report["edit_roundtrip_ms"] = sw.Elapsed.TotalMilliseconds;
+        Out.Log(ok
+            ? $"edition : {SpeciesName.GetSpeciesName(pk.Species, French)} copie en boite 1 slot {last + 1}, relu a l'identique -> {editPath}"
+            : $"edition : ECHEC (relu {got.Species}/{got.PID:X8}, attendu {pk.Species}/{pk.PID:X8})");
+        return ok;
+    }
+
+    static bool PkForgeEngine(byte[] original, string editedPath, Dictionary<string, object> report)
+    {
+        var sw = Stopwatch.StartNew();
+        var engine = new PKForge.Engine.SaveEngine();
+        var snap = engine.Open(original, "emerald");
+        double openMs = sw.Elapsed.TotalMilliseconds;
+        int filled = snap.Slots.Count(x => x.Species != null);
+        Out.Log($"PKForge : SaveEngine.Open -> {snap.Format}, Gen {snap.Generation}, {snap.Slots.Count} slots, {filled} occupes, en {openMs:F1} ms");
+
+        sw.Restart();
+        using var session = engine.OpenSession(original, "emerald");
+        var serialized = session.Serialize().ToArray();
+        bool same = FirstDifference(original, serialized) < 0;
+        Out.Log($"PKForge : session.Serialize {(same ? "identique a l'original" : "DIFFERENT de l'original")} en {sw.Elapsed.TotalMilliseconds:F1} ms");
+
+        // La save éditée par PkProbe : PKForge doit voir le Pokémon copié, et le juger légal.
+        var edited = engine.Open(File.ReadAllBytes(editedPath), "edit");
+        var copied = edited.Slots.FirstOrDefault(x => x.Box == 0 && x.Species != null);
+        Out.Log(copied != null
+            ? $"PKForge : save editee, boite 1 slot {copied.Slot + 1} = {SpeciesName.GetSpeciesName((ushort)copied.Species!.Value, French)}, {(copied.IsLegal ? "legal" : "ILLEGAL")}"
+            : "PKForge : save editee, aucun Pokemon en boite 1");
+        report["pkforge_open_ms"] = openMs;
+        report["pkforge_serialize_identical"] = same;
+        return same && filled == 0 && copied != null && copied.IsLegal;
     }
 
     static int FirstDifference(byte[] a, byte[] b)

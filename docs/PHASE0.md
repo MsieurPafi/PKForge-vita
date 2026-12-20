@@ -139,7 +139,7 @@ Plan pour la phase 1 :
   - crypto : MD5, SHA-1, SHA-256 et AES pour les saves Gen 6+, **et SHA-1 pour Colosseum/XD et My Pokémon Ranch**. Elle est déjà isolée derrière `IMd5Provider` et `IAesCryptographyProvider` : des implémentations managées pourraient s'y brancher plus tard ;
   - `Regex` dans `WordFilter` (vérification des surnoms) ;
   - `ZipReader` pour la détection de certains formats (NSO).
-- Une save Gen 3 vierge de PKHeX (`BlankSaveFile.Get(GameVersion.E)`) n'a pas de secteurs valides : `Write()` lève une exception. Il faut une vraie save pour tester la détection et le round-trip.
+- Une save Gen 3 vierge de PKHeX (`BlankSaveFile.Get(GameVersion.E)`) n'a pas de secteurs valides : `Write()` lève une exception. La détection, le round-trip et G5 sont donc testés avec la vraie save de Côme (voir `PROGRESS.md`, 20/12 au soir).
 
 ### PkProbe en G0 (avant la phase 5)
 

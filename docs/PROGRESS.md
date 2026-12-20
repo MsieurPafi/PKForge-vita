@@ -1,5 +1,34 @@
 # Journal
 
+## 20/12/2026 (soir) — Vraie save Émeraude en G0 : G3 et G5 passent hors console
+
+**Save :** `saves/emerald.sav` (gitignorée), fournie par Côme. Save publique de 2005 : dresseur EMERALD, un Arcko dans l'équipe, sauvegardée après le sauvetage du Prof. Seko. 131 072 octets, SHA-256 `61c0ee55…3190`. Ce n'est pas une save produite par mGBA sur Vita : il en faudra une pour la console.
+
+**Ajouté à PkProbe :**
+- dump de l'équipe en plus de la boîte 1 (la boîte 1 de cette save est vide) ;
+- écriture avec modification : le premier Pokémon de l'équipe est copié en boîte 1, slot 30, la save est écrite dans `*.edit.out.sav`, relue et vérifiée ;
+- G5 : `SaveEngine.Open`, `OpenSession(…).Serialize()`, puis `SaveEngine.Open` sur la save éditée (D13).
+
+**Résultats G0** (Linux x64, Mono, interpréteur) :
+
+```
+[     96.0] save : SAV3E, E, OT EMERALD, 131072 octets, detectee en 28.8 ms
+[    193.4]   equipe 1 : Arcko        niv.   5  PID 6CCBFD84  OT EMERALD
+[    205.7] round-trip : identique a l'octet pres (131072 octets)
+[    208.0] edition : Arcko copie en boite 1 slot 30, relu a l'identique
+[    894.4]   legalite equipe 1 : legal en 685.8 ms
+[   1355.1] PKForge : SaveEngine.Open -> Gen3, Gen 3, 420 slots, 0 occupes, en 458.3 ms
+[   1375.6] PKForge : session.Serialize identique a l'original en 20.3 ms
+[   1395.2] PKForge : save editee, boite 1 slot 30 = Arcko, legal
+[   1565.6] memoire : GC 28 Mo, processus 74 Mo
+[   1565.6] G5: OK
+[   1565.6] G3: OK
+```
+
+- Oracle CoreCLR : mêmes lignes (hors durées et chemins), et `emerald.out.sav` et `emerald.edit.out.sav` **identiques à l'octet près** entre Mono et CoreCLR.
+- La save d'origine n'est jamais modifiée (vérifié avec `cmp`).
+- `SaveEngine.Open` coûte 458 ms sous Mono contre 77 ms sous CoreCLR.
+
 ## 20/12/2026 (suite) — Fin de la phase 0
 
 **Fait :**
