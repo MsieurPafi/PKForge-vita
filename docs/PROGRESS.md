@@ -1,5 +1,30 @@
 # Journal
 
+## 20/12/2026 (suite) — Fin de la phase 0
+
+**Fait :**
+- Étape 6 : l'option A est obligatoire. En `INTERP_ONLY`, la batterie déclenche 19 compilations JIT (wrappers `interp_in`) et environ 400 trampolines. Mesure reproductible : `tools/codegen-count.gdb`.
+- Étape 7 : checklist des 19 bugs vérifiée au commit épinglé. Présents : 1, 2, 6, 7, 9, 12, 17 à 19. Corrigé en amont : 15. Plan de correctifs dans `PHASE0.md`.
+- Étape 8 : `tools/fetch.sh` clone PKForge @ `8014a25` et ses sous-modules (PKHeX `f220aee`, ALM `8e80759`). API PKHeX confirmées.
+- `managed/PkProbe` (G3 et G4) écrit dès maintenant. En G0, il tourne sous Mono sur 30 Pokémon générés et donne **exactement** les mêmes espèces, PID et verdicts que CoreCLR.
+- Étape 9 : G5 passera par `SaveEngine` (D13).
+
+**Résultats G0, PkProbe `--pk3`** (Linux x64, interpréteur) :
+
+```
+[     59.7] PkProbe : debut (mono), memoire 16 Mo
+[    904.1] legalite : 30/30 legaux, premier 677.5 ms, moyenne a chaud 0.6 ms
+[   1134.8] memoire : GC 22 Mo, processus 58 Mo ; rapport dans report.json
+[   1134.8] P/Invoke : 20 symboles resolus statiquement, 0 refuses
+```
+
+CoreCLR sur les mêmes Pokémon : premier 111 ms, moyenne à chaud 0,1 ms.
+
+**Ouvert :**
+- Il faut une vraie save Émeraude (idéalement de mGBA sur la Vita) pour tester la détection, le round-trip et G5. Une save Gen 3 vierge de PKHeX ne peut pas être écrite.
+- Le test `files.two-open` devra être adapté pour la Vita (bug n°12 : pas de verrou de fichier).
+- Toujours rien sur Vita3K ni sur console.
+
 ## 20/12/2026 — Phase 0 (partielle) et G0 sur Linux x64
 
 **Fait :**

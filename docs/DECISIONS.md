@@ -19,7 +19,8 @@
 ## D3 — Mode d'exécution : option A
 
 - **Choix :** Mono compilé avec le JIT, exécution en `MONO_AOT_MODE_INTERP_ONLY` (équivalent de `--interp`). Le JIT sert aux trampolines.
-- **Raison :** vita-mono-port a crashé sur console dans des trampolines générés en mode interpréteur seul ; l'option B (sans JIT) semble une impasse sur ARM sans image AOT. Lecture de `mini/` pour confirmer : à faire (`PHASE0.md`, étape 6).
+- **Raison :** confirmé en G0 (`PHASE0.md`, étape 6). Même en `INTERP_ONLY`, Mono JIT-compile les wrappers `interp_in` et crée des centaines de trampolines. Sans image AOT, l'option B (sans JIT) est impossible.
+- **Mise en œuvre prévue :** arène `sceKernelAllocMemBlockForVM`, et W^X branché sur les points d'accroche existants `mono_codeman_enable_write` / `mono_codeman_disable_write`.
 - `PKPROBE_JIT=1` passe en JIT complet (G4). Ne marche pas encore en G0 (`PHASE0.md`, découverte 6).
 
 ## D4 — Liaison statique et P/Invoke statique
@@ -67,4 +68,11 @@
 - **Contexte :** `MsieurPafi/PKForge-vita` contenait une copie de PKForge 3.2.4.
 - **Options :** probe dans un sous-dossier de la copie ; repo dédié au probe avec PKForge en sous-module.
 - **Choix :** le repo ne contient que le probe (validé par Côme le 20/12/2026). La copie de PKForge reste dans l'historique et sous le tag `v3.2.4` (`8014a25`), donc pas besoin de branche d'archive.
-- **À faire (phase 5) :** ajouter `external/PKForge` en sous-module. L'URL amont est `sofianeelhor/PKForge` ; vérifier que le commit `8014a25` y existe avant de l'épingler.
+- **PKForge :** cloné par `tools/fetch.sh` dans `external/PKForge` (amont `sofianeelhor/PKForge` @ `8014a25`, qui y est bien la v3.2.4), avec ses sous-modules PKHeX et PKHeX-Plugins. Pas de sous-module git dans ce repo, puisque `external/` est ignoré et recréé par les scripts, comme le VMR.
+
+## D13 — G5 passe par `SaveEngine`
+
+- **Contexte :** G5 doit appeler « un vrai service PKForge ».
+- **Options :** `SaveSessionService` (Infrastructure, demande un accès fichiers et un store d'identités) ; `SaveEngine` (Engine).
+- **Choix :** `PKForge.Engine.SaveEngine` : `Open(bytes)` pour le `SaveSnapshot`, `OpenSession(bytes).Serialize()` pour le round-trip.
+- **Raison :** c'est l'objet que l'app crée au démarrage pour ouvrir une save, il ne dépend d'aucun service MAUI, et il charge ALM comme dans l'app.
