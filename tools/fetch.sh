@@ -18,6 +18,10 @@ EXPECTED_COMMIT="${EXPECTED_COMMIT:-70751fcf866e05a69b085a8d9e233b5da81aef80}"
 # android-arm64 : G0 sur un Mac Apple Silicon.
 RIDS="${RIDS:-android-arm android-x64 android-arm64}"
 
+# PKForge au commit de la v3.2.4 (D7, D12). PKHeX et ALM viennent de ses
+# sous-modules, aux commits qu'il épingle.
+PKFORGE_COMMIT="${PKFORGE_COMMIT:-8014a2533e6563fa9c659397c0c7e4ecf5b3960f}"
+
 PACKS="$ROOT/external/packs"
 VMR="$ROOT/external/dotnet"
 mkdir -p "$PACKS"
@@ -75,4 +79,19 @@ if [ "$(git -C "$VMR" rev-parse -q --verify HEAD || true)" != "$commit" ]; then
   git -C "$VMR" checkout -q FETCH_HEAD
 fi
 log "VMR prêt : $(git -C "$VMR" rev-parse HEAD)"
+
+PKF="$ROOT/external/PKForge"
+if [ ! -d "$PKF/.git" ]; then
+  log "init de PKForge"
+  git init -q "$PKF"
+  git -C "$PKF" remote add origin https://github.com/sofianeelhor/PKForge
+fi
+if [ "$(git -C "$PKF" rev-parse -q --verify HEAD || true)" != "$PKFORGE_COMMIT" ]; then
+  log "fetch de PKForge @ $PKFORGE_COMMIT"
+  git -C "$PKF" fetch -q --depth 1 origin "$PKFORGE_COMMIT"
+  git -C "$PKF" checkout -q FETCH_HEAD
+fi
+log "sous-modules de PKForge (PKHeX, PKHeX-Plugins)"
+git -C "$PKF" submodule update -q --init --depth 1 external/PKHeX external/PKHeX-Plugins
+git -C "$PKF" submodule status | sed 's/^/[fetch]   /'
 log "terminé"
