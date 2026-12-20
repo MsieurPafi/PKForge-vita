@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- D7 : le fork PKHeX de PKForge, cloné par tools/fetch.sh. -->
+    <ProjectReference Include="../../external/PKForge/external/PKHeX/PKHeX.Core/PKHeX.Core.csproj" />
+  </ItemGroup>
+</Project>
