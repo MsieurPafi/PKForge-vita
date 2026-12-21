@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Compare deux logs de PkProbe (Mono et l'oracle CoreCLR) : mêmes Pokémon
 # (emplacement, espèce, niveau, PID, OT), mêmes verdicts de légalité, mêmes
-# résultats de round-trip et de PKForge. Les temps et horodatages sont ignorés.
+# résultats de round-trip et de PKForge. Les temps, horodatages et chemins de
+# sortie (« -> saves/emerald.out.sav ») sont ignorés.
 #
 # Usage : tools/compare-oracle.sh <log mono> <log coreclr>
 set -euo pipefail
@@ -9,7 +10,7 @@ set -euo pipefail
 
 norm() {
   # Retire l'horodatage « [   123.4] », les durées et la ligne de mémoire.
-  sed -E 's/^\[ *[0-9.]+\] //; s/ en [0-9.]+ ms//g; s/detectee en [0-9.]+ ms//' "$1" \
+  sed -E 's/^\[ *[0-9.]+\] //; s/ en [0-9.]+ ms//g; s/detectee en [0-9.]+ ms//; s/ -> [^ ]+$//' "$1" \
     | grep -E '^ *(equipe|boite 1|legalite (equipe|boite)|save :|round-trip|edition|PKForge :|G3|G5|boite G4)' \
     | grep -v '^legalite :' || true
 }

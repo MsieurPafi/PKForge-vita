@@ -1,5 +1,60 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 10 : G3, G4 et G5 passent sur la Vita
+
+Eboot `96db9a74…` (commit `42d5a48`). Aucun crash, aucun nouveau dump (106 `.psp2dmp` avant comme après). La save de Côme est intacte (SHA-256 `5e9ee9da…f438` avant et après).
+
+Lancement 1, `PkProbe.dll saves/emerald.sav --pk3 box1.pk3` (interpréteur) :
+
+```
+save : SAV3E, E, OT Come, 131072 octets, detectee en 2047.2 ms
+round-trip : identique a l'octet pres (131072 octets) -> saves/emerald.out.sav
+edition : Poussifeu copie en boite 1 slot 30, relu a l'identique -> saves/emerald.edit.out.sav
+  legalite equipe 1 : legal en 224852.9 ms
+PKForge : SaveEngine.Open -> Gen3, 420 slots, 0 occupes, en 174769.0 ms
+PKForge : session.Serialize identique a l'original en 17007.9 ms
+PKForge : save editee, boite 1 slot 30 = Poussifeu, legal
+G3: OK
+G5: OK
+boite G4 : OK
+legalite : 31 analyses, premiere (a froid) 224852.9 ms, moyenne a chaud 896.8 ms
+memoire : GC 23 Mo, processus 80 Mo ; rapport ecrit
+Main a retourne 0 (temps total 548472.4 ms)
+P/Invoke : 21 symboles resolus statiquement, 0 refuses
+```
+
+- **G3 validé sur console** : save mGBA détectée, réécriture identique à l'octet près (`cmp` sur le Mac).
+- **G5 validé sur console** : PKForge.Engine (avec ALM chargé) ouvre la save, la resérialise à l'identique et juge légal le Pokémon copié. `emerald.edit.out.sav` est identique octet par octet à celui de l'oracle.
+- **Oracle** : mêmes Pokémon, PID et verdicts que CoreCLR (`compare-oracle.sh`, une fois les chemins de sortie ignorés : le script le fait désormais).
+- **G4 (interpréteur)** :
+
+| Mesure | Vita | CoreCLR (Mac) |
+|---|---|---|
+| Init jusqu'à `Main` | 5,2 s | — |
+| Détection de la save | 1,5 s | 27 ms |
+| Première `LegalityAnalysis` (tables à froid) | **225 s** | 82 ms |
+| `LegalityAnalysis` à chaud (30 Pokémon) | 0,90 s | 0,2 ms |
+| `SaveEngine.Open` (PKForge) | **175 s** | 84 ms |
+| Mémoire en fin | GC 23 Mo, tas 80 Mo | GC 47 Mo, 102 Mo |
+| Total | 9 min 8 s | 0,26 s |
+
+  Repères de PLAN.md §1.1 : init < 15 s et pic < 200 Mo tenus, analyse à chaud < 1 s tout juste. Les deux démarrages à froid (225 s et 175 s) sont le vrai problème : ils viennent sans doute du chargement des tables de PKHeX (décompression et parsing des ressources) sous l'interpréteur. À mesurer finement avant de choisir entre JIT et AOT.
+
+Lancement 2, `Battery.dll files` :
+
+```
+  files.readwrite, ms par etape : mkdir 179, random 12842, write1 58, write2 53, read1 72, read2 56, compare 376, open-close1 37, open-close2 36, filestream 72, text 351, fileinfo 145
+PASS files.readwrite (14861.2 ms)
+Battery : 3 PASS, 0 FAIL
+```
+
+- Réponse à la question de Côme : les 128 Ko s'écrivent en 55 ms et se relisent en 60 ms. **12,8 s sur 14,9 s viennent de `Random.NextBytes`**, qui tire 131 072 octets un par un dans du code managé, sous l'interpréteur. La carte mémoire n'y est pour rien.
+
+**Notes :**
+- `tools/coredump.sh` n'existe pas encore dans le dépôt : les dumps ont été comptés par FTP.
+- JIT complet : toujours ouvert (entrée précédente).
+
+
 ## 21/12/2026 (soir) — Phase 5 : PkProbe prêt pour la console (G3, G4, G5)
 
 **Fait :**
