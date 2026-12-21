@@ -4,9 +4,11 @@ add_library(vita-shim STATIC shim.c mman.c fs.c)
 target_include_directories(vita-shim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(vita-shim PRIVATE -Wall)
 
-# Fonctions de newlib enveloppées par fs.c (chemins ux0: et inodes).
+# Fonctions de newlib enveloppées par fs.c (chemins ux0: et inodes) et shim.c.
 set(VITA_SHIM_WRAPPED open close stat lstat fstat opendir mkdir rmdir unlink
-  access chdir chmod truncate utimes realpath rename)
+  access chdir chmod truncate utimes realpath rename
+  # shim.c : réponses de newlib fausses sur la Vita
+  sysconf getrusage)
 set(flags "")
 foreach(f ${VITA_SHIM_WRAPPED})
   string(APPEND flags " -Wl,--wrap=${f}")

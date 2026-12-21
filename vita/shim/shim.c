@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <string.h>
+#include <sys/resource.h>
 
 #include <psp2/kernel/clib.h>
 
@@ -74,4 +76,38 @@ sync (void)
 {
 	static int logged;
 	vita_shim_log_once (&logged, "sync : rien à vider globalement sur la Vita (fsync par fichier)");
+}
+
+/*
+ * sysconf(_SC_PAGESIZE) : newlib de VitaSDK renvoie -1 (run console 5). Les
+ * pages de la Vita font 4 Ko, la même valeur que mono_pagesize
+ * (mono-mmap-vita.c). Les autres noms passent à newlib.
+ */
+long __real_sysconf (int name);
+long
+__wrap_sysconf (int name)
+{
+	if (name == _SC_PAGESIZE)
+		return 4096;
+	return __real_sysconf (name);
+}
+
+/*
+ * getrusage : newlib de VitaSDK renvoie -1/EINVAL (PLAN.md §3.1 bug 6, vu au
+ * run console 5), et SystemNative_GetCpuUtilization fait alors assert(false).
+ * Le noyau ne donne pas de temps CPU par processus : on renvoie des zéros.
+ * Le thread pool lit alors 0 % d'occupation CPU, ce qui ne l'empêche pas
+ * d'ajouter des threads. Logué une fois.
+ */
+int
+__wrap_getrusage (int who, struct rusage *usage)
+{
+	static int logged;
+	vita_shim_log_once (&logged, "getrusage : pas de temps CPU par processus sur la Vita, zéros");
+	if (!usage) {
+		errno = EFAULT;
+		return -1;
+	}
+	memset (usage, 0, sizeof (*usage));
+	return 0;
 }
