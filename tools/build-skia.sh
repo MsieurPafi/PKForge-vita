@@ -65,7 +65,9 @@ else
   # sur 4 octets ou suivis d'un champ aligné sur 4 : même disposition (UI_STUDY.md).
   FLAGS="--target=armv7a-none-eabihf -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -femulated-tls -D__vita__=1 --sysroot=$VITASDK/arm-vita-eabi"
   # Polices du gestionnaire par défaut (SKTypeface.Default) : le dossier d'app.
-  LATE='-fno-pic -DSK_FONT_FILE_PREFIX=\"ux0:data/pkprobe/fonts/\"'
+  # FreeType minimal 2.11.1 sans le drapeau SK_FREETYPE_DLOPEN : FreeType est lié
+  # statiquement, Skia n'a pas à chercher de fonctions par dlopen (absent de la Vita).
+  LATE='-fno-pic -DSK_FONT_FILE_PREFIX=\"ux0:data/pkprobe/fonts/\" -DSK_FREETYPE_MINIMUM_RUNTIME_VERSION=0x020B0100'
   printf '#!/bin/sh\nexec %s %s -isystem %s "$@" %s\n' "$CLANG" "$FLAGS" "$VITASDK/arm-vita-eabi/include" "$LATE" > "$TC/vclang"
   printf '#!/bin/sh\nexec %s++ %s -nostdinc++ -isystem %s -isystem %s/arm-vita-eabi -isystem %s/backward -isystem %s "$@" %s\n' \
     "$CLANG" "$FLAGS" "$CXXINC" "$CXXINC" "$CXXINC" "$VITASDK/arm-vita-eabi/include" "$LATE" > "$TC/vclang++"
