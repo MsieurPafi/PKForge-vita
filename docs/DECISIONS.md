@@ -76,3 +76,37 @@
 - **Options :** `SaveSessionService` (Infrastructure, demande un accès fichiers et un store d'identités) ; `SaveEngine` (Engine).
 - **Choix :** `PKForge.Engine.SaveEngine` : `Open(bytes)` pour le `SaveSnapshot`, `OpenSession(bytes).Serialize()` pour le round-trip.
 - **Raison :** c'est l'objet que l'app crée au démarrage pour ouvrir une save, il ne dépend d'aucun service MAUI, et il charge ALM comme dans l'app.
+
+## D14 — VitaSDK épinglé via l'image Docker officielle
+
+- **Contexte :** l'environnement cloud ne joint pas les releases GitHub de `vitasdk/autobuilds`, mais joint Docker Hub.
+- **Choix :** `tools/fetch-vitasdk.sh` tire l'image `vitasdk/vitasdk` (amd64) par digest, sans Docker, et n'en extrait que `usr/local/vitasdk`. Digest épinglé : `sha256:8bb36fa8…70c3`, canal VitaSDK 2026.08, image du 17/12/2026, GCC 15.2.0.
+- **Raison :** même SDK partout, reproductible. Sur une machine où `$VITASDK` existe déjà (le Mac de Côme), le script ne fait rien. Changer de digest demande une entrée ici.
+
+## D15 — Hôte « vita » dans le CMake du runtime
+
+- **Contexte :** la toolchain VitaSDK garde `CMAKE_SYSTEM_NAME=Generic`, inconnu du CMake de dotnet/runtime.
+- **Options :** se faire passer pour Linux ou Android ; ajouter un OS « vita ».
+- **Choix :** un OS « vita » dans `eng/native/configureplatform.cmake` et dans le CMake de Mono (patch 0001), qui pose `HOST_VITA` et `TARGET_VITA`, unix, ARM, ni PIE ni PIC, tout statique. Les stubs de newlib (fork, pthread_kill, dlopen…) sont forcés à absents.
+- **Raison :** chaque comportement Vita est gardé par `HOST_VITA`, visible et grep-able, sans hériter en silence des chemins Linux (auxv, /proc, signaux).
+
+## D16 — ABI hard-float et ARMv7 fixés
+
+- **Contexte :** Mono ARM choisit son ABI flottante au build. `mono.proj` passe `-DMONO_ARM_FPU=vfp-hard` pour linux-arm, mais pas pour android-arm (softfp). Sans auxv, la détection des capacités à l'exécution donne tout à FALSE.
+- **Choix :** `MONO_ARM_FPU=vfp-hard` et `HAVE_ARMV7` pour la Vita, capacités Cortex-A9 en dur (ARMv7, Thumb-2, VFPv3-D32, sans division entière).
+- **Raison :** VitaSDK compile en hard-float. Avec le défaut softfp, les transitions interpréteur → natif passeraient les flottants dans les mauvais registres.
+
+## D17 — Mémoire de code : arène VM et W^X
+
+- **Contexte :** la Vita n'a ni `mmap` ni `mprotect`. Le seul bloc exécutable pour une app est `sceKernelAllocMemBlockForVM` (16 Mo au plus). Y écrire demande d'ouvrir le « domaine VM », qui est global au processus. La doc ne dit pas si le code reste exécutable pendant que le domaine est ouvert.
+- **Choix :**
+  - mémoire ordinaire par `memalign`, mémoire de code dans une arène VM de 8 Mo découpée en pages de 4 Ko (`MONO_VITA_JIT_ARENA_KB` pour changer) ;
+  - toutes les écritures de code ARM32 encadrées par `MINI_BEGIN_CODEGEN` / `MINI_END_CODEGEN`, comme arm64 le fait pour le W^X d'Apple (patch 0006) ;
+  - sur Vita, ces crochets ouvrent et ferment le domaine avec un compteur global, et le flush d'I-cache passe par `sceKernelSyncVMDomain` ;
+  - mode alternatif `MONO_VITA_JIT_DOMAIN=open` : domaine ouvert une fois pour toutes, plus de bascule.
+- **À trancher sur console :** l'eboot vide appelle du code écrit dans l'arène (domaine fermé, puis réécrit), et, si `ux0:data/pkprobe/vm-open-test` existe, l'appelle aussi domaine ouvert. Si ce dernier test passe, le mode `open` supprime tout risque de bascule pendant qu'un autre thread exécute du code de l'arène.
+
+## D18 — G0 builde l'arbre patché
+
+- **Choix :** `tools/build-runtime-dev.sh` builde `build/vita/runtime-src` (sources épinglées + `patches/runtime/`), comme `tools/build-runtime.sh`.
+- **Raison :** les patchs sont gardés par `HOST_VITA` ou propres à ARM ; G0 vérifie à chaque build qu'ils ne cassent rien sur la machine de dev.
