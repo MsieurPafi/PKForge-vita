@@ -13,6 +13,8 @@
 # Variables : VITASDK (obligatoire), CONFIG=Debug|Release (Debug par défaut),
 #   APP_ARGS : arguments de la première app dans app.txt,
 #   ex. APP_ARGS="saves/emerald.sav --pk3 box1.pk3" tools/build-host.sh PkProbe Battery
+#   APP_ENV : variables NOM=valeur mises devant, lues par l'hôte,
+#   ex. APP_ENV="PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444" tools/build-host.sh SkiaProbe
 # tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
 set -euo pipefail
 
@@ -23,6 +25,8 @@ CONFIG="${CONFIG:-Debug}"
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 
 log() { printf '[build-host] %s\n' "$*"; }
+# shellcheck source=tools/appdata.sh
+. "$ROOT/tools/appdata.sh"
 
 if [ -z "${VITASDK:-}" ] || [ ! -x "$VITASDK/bin/arm-vita-eabi-gcc" ]; then
   echo "ERREUR : VITASDK n'est pas défini ou incomplet (tools/fetch-vitasdk.sh l'installe)" >&2
@@ -56,8 +60,9 @@ for app in "${APPS[@]}"; do
   for d in "$ROOT/managed/$app/"*.pk3; do
     if [ -f "$d" ]; then log "  données : $(basename "$d")"; cp "$d" "$OUT/app/"; fi
   done
+  copy_appdata "$app" "$OUT/app"
 done
-echo "${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
+echo "${APP_ENV:+$APP_ENV }${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
 log "app.txt : $(cat "$OUT/app/app.txt")"
 
 ls -l "$OUT/host/eboot.bin" "$OUT/host/pkprobe.vpk" | sed "s|$ROOT/||"

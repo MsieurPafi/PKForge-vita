@@ -61,6 +61,9 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/build-host.sh` — builde l'eboot de l'hôte et le VPK (titre `PKFP00001`), et prépare `build/vita/app/` (lib/ et apps).
 - `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.
+- `tools/fetch-skia.sh` — piste UI : sources de `mono/skia` au commit de SkiaSharp 3.116.1 dans `external/skia`, puis `patches/skia/` (D23).
+- `tools/build-skia.sh` — piste UI : `libSkiaSharp` raster en statique, pour la Vita (clang) ou la machine de dev (`DEV=1`). L'hôte le lie s'il existe.
+- `tools/compare-oracle.sh` — compare un log de PkProbe sous Mono avec l'oracle CoreCLR.
 - `tools/coredump.sh` — récupère les `.psp2dmp` et `trace.log` de la console et analyse les dumps avec vita-parse-core.
 
 ## Style

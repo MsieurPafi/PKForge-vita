@@ -35,6 +35,9 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+#ifdef PKPROBE_HAVE_SKIA
+#include "skia_bench.h"
+#endif
 
 #ifdef __vita__
 #include <malloc.h>
@@ -44,6 +47,8 @@
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
+#include <vita2d.h>
 
 // Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
 int _newlib_heap_size_user = 192 * 1024 * 1024;
@@ -133,6 +138,50 @@ static double
 icall_uptime_ms (void)
 {
 	return now_ms () - g_t0;
+}
+
+// U1 (SkiaProbe) : une image RGBA 8888 peinte par Skia, affichée telle quelle.
+// Vita : copiée dans une texture vita2d (ABGR dans la nomenclature GXM, soit
+// R, G, B, A en mémoire), dessinée plein écran, sans attente de vsync pour
+// mesurer le vrai débit. vita2d est initialisé à la première image seulement :
+// les autres apps n'ouvrent pas l'affichage. G0 : rien.
+static double
+icall_present (void *pixels, int32_t width, int32_t height, int32_t row_bytes)
+{
+	double t = now_ms ();
+#ifdef __vita__
+	static vita2d_texture *tex;
+	static int tw, th;
+	if (!pixels || width <= 0 || height <= 0)
+		return 0;
+	if (!tex) {
+		vita2d_init ();
+		vita2d_set_clear_color (RGBA8 (0, 0, 0, 255));
+		vita2d_set_vblank_wait (0);
+		tex = vita2d_create_empty_texture_format (width, height, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR);
+		if (!tex) {
+			probe_log ("ERREUR : vita2d_create_empty_texture_format a echoue (%dx%d)", width, height);
+			return -1;
+		}
+		tw = width;
+		th = height;
+		probe_log ("affichage : vita2d, texture %dx%d", tw, th);
+	}
+	if (width != tw || height != th)
+		return -1;
+	uint8_t *dst = vita2d_texture_get_datap (tex);
+	unsigned stride = vita2d_texture_get_stride (tex);
+	for (int y = 0; y < height; y++)
+		memcpy (dst + (size_t) y * stride, (const uint8_t *) pixels + (size_t) y * row_bytes, (size_t) width * 4);
+	vita2d_start_drawing ();
+	vita2d_clear_screen ();
+	vita2d_draw_texture (tex, 0, 0);
+	vita2d_end_drawing ();
+	vita2d_swap_buffers ();
+#else
+	(void) pixels; (void) width; (void) height; (void) row_bytes;
+#endif
+	return now_ms () - t;
 }
 
 // ---------------------------------------------------------------------------
@@ -233,6 +282,41 @@ unhandled_exception (MonoObject *exc, void *user_data)
 	exit (2);
 }
 
+// Fréquence du CPU (U1). La Vita lance les homebrews à 333 MHz par défaut ;
+// PKPROBE_CPU_MHZ=444 dans app.txt la monte (bus et GPU à 222 MHz). En G0 :
+// rien. Retourne 1 si la fréquence vient de changer.
+static int
+cpu_apply (void)
+{
+#ifdef __vita__
+	static int done;
+	const char *mhz = getenv ("PKPROBE_CPU_MHZ");
+	if (!mhz || done)
+		return 0;
+	done = 1;
+	int before = scePowerGetArmClockFrequency ();
+	int rv = scePowerSetArmClockFrequency (atoi (mhz));
+	scePowerSetBusClockFrequency (222);
+	scePowerSetGpuClockFrequency (222);
+	probe_log ("cpu : %d MHz -> %d MHz (demande %s, retour 0x%x)", before, scePowerGetArmClockFrequency (), mhz, rv);
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+static const char *
+cpu_tag (void)
+{
+	static char tag[32];
+#ifdef __vita__
+	snprintf (tag, sizeof (tag), "%d MHz", scePowerGetArmClockFrequency ());
+#else
+	snprintf (tag, sizeof (tag), "G0");
+#endif
+	return tag;
+}
+
 // Tout le probe : init de Mono, puis Main de l'assembly. argv[1] = dossier
 // d'app, argv[2] = assembly, la suite = arguments managés.
 static int
@@ -251,6 +335,17 @@ probe_run (int argc, char **argv)
 		probe_log ("getcwd = %s", getcwd (cwd, sizeof (cwd)) ? cwd : "(erreur)");
 	}
 #endif
+
+#ifdef PKPROBE_HAVE_SKIA
+	// U1 : PKPROBE_SKIA_BENCH=1 mesure Skia en C pur avant Mono, à la
+	// fréquence courante puis, si PKPROBE_CPU_MHZ est donné, à celle-là.
+	if (getenv ("PKPROBE_SKIA_BENCH")) {
+		skia_native_bench (now_ms, cpu_tag ());
+		if (cpu_apply ())
+			skia_native_bench (now_ms, cpu_tag ());
+	}
+#endif
+	cpu_apply ();
 
 	// D5 : pas d'ICU, heure en UTC.
 	setenv ("TZ", "UTC", 1);
@@ -343,6 +438,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::Log", (const void *) icall_log);
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
+	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {

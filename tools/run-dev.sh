@@ -25,6 +25,9 @@ cp "$PACK"/lib/net10.0/*.dll "$RUN/lib/"
 cp "$PACK/native/System.Private.CoreLib.dll" "$RUN/lib/"
 # L'app et ses dépendances (PKHeX.Core…) vont à côté, trouvées via APP_PATHS.
 cp "$ROOT/managed/$APP/bin/Release/net10.0/"*.dll "$RUN/"
+# shellcheck source=tools/appdata.sh
+. "$ROOT/tools/appdata.sh"
+copy_appdata "$APP" "$RUN"
 
 log "lancement"
 exec "$ROOT/build/dev/host/pkprobe" "$RUN" "$APP.dll" "$@"
