@@ -23,7 +23,8 @@ Aucun nouveau dump.
 - Code écrit dans l'arène VM puis exécuté, domaine fermé : **OK sur console**. Réécrit puis réexécuté : la synchronisation d'I-cache par `sceKernelSyncVMDomain` fonctionne (bugs n°17 et 18).
 - printf de newlib : `%llu` et `%lld` corrects, **`%zu` et `%jd` non gérés**. Mono utilise `%zu` à quelques endroits (sgen-gc.c, sgen-descriptor.c, mono-threads.c, interp-pgo.c…). Ce sont des chemins rares, mais à corriger avant qu'un message d'erreur ne fasse planter le process. Piste : remplacer les `%zu` de ces fichiers par un patch, ou faire passer eglib par son propre formatage.
 - La version affichée de Mono est le placeholder du build CMake (`6.0.0.0 … @Commit: AAA`), comme en G0.
-- Pas encore testé : l'exécution de code pendant que le domaine VM est ouvert (`vm-open-test`, D17).
+- Run 3 (même eboot, fichier `ux0:data/pkprobe/vm-open-test` créé puis supprimé) : le code de l'arène s'exécute **avec le domaine VM ouvert**, sans crash ni dump. Le mode `MONO_VITA_JIT_DOMAIN=open` est donc possible (D17).
+  P1: appel domaine ouvert -> 7 : MONO_VITA_JIT_DOMAIN=open est possible
 
 
 ## 21/12/2026 — Phase 1 : Mono compilé pour la Vita, eboot vide lié
