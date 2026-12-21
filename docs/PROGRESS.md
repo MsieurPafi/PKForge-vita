@@ -1,5 +1,40 @@
 # Journal
 
+## 21/12/2026 (nuit) — U2 : Skia au GPU par PVR_PSP2, prêt pour la console
+
+**Contexte :** U1 conclut que Skia au CPU plafonne sous 4 i/s sur la Vita. Côme fait tourner LÖVE sur la Vita avec PVR_PSP2 (GLES2, dépôt `MsieurPafi/love-vita`). Go de Côme pour un probe GPU, **sans rien envoyer à la console avant son accord**. Décision D24.
+
+**Fait :**
+- `tools/fetch-pvr.sh` : PVR_PSP2 v3.9 dans `external/pvr` (modules, stubs, en-têtes), vérifié par empreinte, comme love-vita.
+- `GPU=1 tools/build-skia.sh` : Skia avec Ganesh GLES2 par EGL, dans `build/<cible>/skia-gl`. Le build Vita passe à la première approche, sans patch de Skia.
+- `host/gpu.c` : chargement du pilote et contexte EGL (Vita : `Psp2NativeWindow` 960×544 comme SDL2 ; G0 : Mesa sans fenêtre). Le banc en C tourne aussi au GPU (`skia natif [GPU …]`), avec une nouvelle mesure `scene` (fond, voile dégradé, 360 icônes, 30 lignes de texte : l'équivalent de la vue des boîtes en C). SkiaProbe dessine au GPU si l'hôte a un contexte (`Native.GpuInit`, `Native.GpuSwap`), et le gate s'appelle alors U2.
+- Avec le build GPU : tas newlib 128 Mo et `sceLibcHeapSize` 64 Mo (valeurs de love-vita).
+- `GPU=1 tools/build-host.sh` : hôte lié au build GPU, modules dans `app/module/` (→ `ux0:data/pkprobe/module`). L'eboot fait 5,7 Mo.
+
+**G0 (Mesa llvmpipe, donc sans valeur de performance) :** le chemin complet marche, et l'image produite au GPU est identique à celle du raster.
+
+```
+gpu : EGL 1.5, OpenGL ES 3.2 Mesa 25.2.8, llvmpipe (LLVM 20.1.2, 256 bits)
+skia natif [G0] scene      :    8.79 ms par image
+skia GPU : GrDirectContext en 0.2 ms, texture max 16384
+skia GPU : images en textures en 4.0 ms
+skia natif [GPU G0] scene      :    7.87 ms par image
+rendu : GPU (Ganesh GLES2), contexte en 1.2 ms
+statique : 60 images en 1310 ms, 45.8 i/s (peinture 6.1 ms, affichage 15.7 ms par image)
+U2: OK
+```
+
+**Run console 14 (à lancer seulement avec l'accord de Côme) :**
+- Mac : `git pull`, `tools/fetch-pvr.sh`, `VITASDK=~/vitasdk-2026 GPU=1 tools/build-skia.sh` (environ 15 min la première fois), puis `VITASDK=~/vitasdk-2026 GPU=1 APP_ENV="PKPROBE_SKIA_BENCH=1 PKPROBE_GPU=1 PKPROBE_CPU_MHZ=444" tools/build-host.sh SkiaProbe PkProbe Battery Hello` et `tools/deploy.sh --no-lib` (qui envoie aussi `module/`).
+- Attendu : cinq lignes `gpu : module … -> 0x…` positives, `gpu : apphints`, `gpu : EGL 1.4, OpenGL ES 2.0 build 1.8@869593, …`. Puis le banc au CPU et au GPU, à 333 puis à 444 MHz (`skia natif [GPU 444 MHz] scene`), et SkiaProbe : `rendu : GPU`, les lignes `statique` et `defilement`, puis `U2: OK` ou `U2: LENT`. Récupérer `log.txt`, `skia.json` et `frame.png`.
+- Lecture : le critère est `scene` au GPU à 444 MHz sous 50 ms (20 i/s). Si SkiaProbe reste lent alors que `scene` passe, le reste vient du code managé, que l'AOT réglerait.
+- Signes d'échec :
+  - un module en erreur (`0x8…`) : chemin `ux0:data/pkprobe/module`, ou chargement refusé depuis ux0 ;
+  - `eglCreateWindowSurface` en erreur : mémoire (tas de 128 + 64 Mo) ou apphints ;
+  - `gr_direct_context_make_gl a echoue` : une extension GLES2 que Ganesh exige ;
+  - du texte manquant sur `frame.png` : l'atlas de glyphes (K8 de love-vita) ;
+  - un crash : lire le dump (règle 11).
+
 ## 21/12/2026 (nuit) — Run console 13 : Skia en C pur sur la Vita, U1 conclu
 
 **Commit** `2ccc7f0`, eboot sha256 `9cfed585…` (4 636 577 octets). `app.txt` = `PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444 Hello.dll`. Pas de crash, aucun nouveau dump, Hello `G1b: OK`.
