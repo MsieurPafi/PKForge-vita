@@ -1,13 +1,18 @@
 // pkprobe : hôte d'embedding Mono pour le probe PKForge → PS Vita.
 //
-// Le même fichier sert à G0 (machine de dev) et, plus tard, à la Vita
-// (#ifdef __vita__). Séquence d'init reprise de
+// Le même fichier sert à G0 (machine de dev) et à la Vita (#ifdef __vita__,
+// phase 3). Séquence d'init reprise de
 // src/tasks/AndroidAppBuilder/Templates/monodroid.c au commit épinglé,
 // noms d'API vérifiés dans src/native/public/mono/.
 //
 // Usage (dev) : pkprobe <dossier_app> <assembly.dll> [args managés...]
 //   <dossier_app> contient lib/ (BCL + CoreLib) et l'assembly à lancer.
 //   Le log est écrit sur stdout et dans <dossier_app>/log.txt.
+//
+// Sur la Vita : dossier d'app ux0:data/pkprobe (D8), assembly et arguments
+// lus dans ux0:data/pkprobe/app.txt (une ligne, « Hello.dll » par défaut).
+// Mono tourne dans un pthread à pile de 8 Mo. Le log va dans log.txt et
+// sur sceClibPrintf.
 
 #include <mono/jit/jit.h>
 #include <mono/jit/mono-private-unstable.h>
@@ -30,6 +35,22 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+
+#ifdef __vita__
+#include <malloc.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <psp2/ctrl.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+
+// Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
+int _newlib_heap_size_user = 192 * 1024 * 1024;
+
+#define VITA_APP_DIR "ux0:data/pkprobe"
+#define VITA_MONO_STACK (8 * 1024 * 1024)
+#endif
 
 // ---------------------------------------------------------------------------
 // Logs (D6). Sur Vita : sceClibPrintf + UDP + fichier. En G0 : stdout + fichier.
@@ -55,8 +76,13 @@ probe_log (const char *fmt, ...)
 	vsnprintf (buf, sizeof (buf), fmt, ap);
 	va_end (ap);
 	double t = now_ms () - g_t0;
+#ifdef __vita__
+	// %f passe bien dans le printf de newlib, contrairement à %zu (PROGRESS.md).
+	sceClibPrintf ("[pkprobe %9.1f] %s\n", t, buf);
+#else
 	printf ("[%9.1f] %s\n", t, buf);
 	fflush (stdout);
+#endif
 	if (g_log_file) {
 		fprintf (g_log_file, "[%9.1f] %s\n", t, buf);
 		fflush (g_log_file); // un crash ne doit pas emporter les dernières lignes
@@ -87,7 +113,10 @@ static int64_t
 icall_system_memory_used (void)
 {
 #ifdef __vita__
-	return -1; // TODO phase 3 : sceKernelGetFreeMemorySize
+	// Octets alloués dans le tas newlib (tout passe par malloc sur la Vita,
+	// sauf l'arène de code VM de 8 Mo, D17).
+	struct mallinfo mi = mallinfo ();
+	return (int64_t) mi.uordblks;
 #else
 	long pages = 0, resident = 0;
 	FILE *f = fopen ("/proc/self/statm", "r");
@@ -104,6 +133,22 @@ static double
 icall_uptime_ms (void)
 {
 	return now_ms () - g_t0;
+}
+
+// ---------------------------------------------------------------------------
+// liblog : System.Private.CoreLib du pack android appelle __android_log_print
+// (PHASE0.md, étape 2). On le redirige vers le log de l'hôte.
+
+int
+probe_android_log_print (int prio, const char *tag, const char *fmt, ...)
+{
+	char buf[1024];
+	va_list ap;
+	va_start (ap, fmt);
+	vsnprintf (buf, sizeof (buf), fmt ? fmt : "", ap);
+	va_end (ap);
+	probe_log ("logcat[%d/%s] %s", prio, tag ? tag : "-", buf);
+	return 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,14 +233,11 @@ unhandled_exception (MonoObject *exc, void *user_data)
 	exit (2);
 }
 
-int
-main (int argc, char **argv)
+// Tout le probe : init de Mono, puis Main de l'assembly. argv[1] = dossier
+// d'app, argv[2] = assembly, la suite = arguments managés.
+static int
+probe_run (int argc, char **argv)
 {
-	g_t0 = now_ms ();
-	if (argc < 3) {
-		fprintf (stderr, "usage : %s <dossier_app> <assembly.dll> [args...]\n", argv[0]);
-		return 1;
-	}
 	if (chdir (argv[1]) != 0) {
 		fprintf (stderr, "chdir %s : %s\n", argv[1], strerror (errno));
 		return 1;
@@ -203,6 +245,12 @@ main (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
+#ifdef __vita__
+	{
+		char cwd[256];
+		probe_log ("getcwd = %s", getcwd (cwd, sizeof (cwd)) ? cwd : "(erreur)");
+	}
+#endif
 
 	// D5 : pas d'ICU, heure en UTC.
 	setenv ("TZ", "UTC", 1);
@@ -296,12 +344,109 @@ main (int argc, char **argv)
 	char **margv = argv + 2;
 	rv = mono_jit_exec (domain, assembly, margc, margv);
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
+#ifndef __vita__
 	pinvoke_report ();
+#endif
 
 	// Sur Vita, mono_jit_cleanup n'est pas fiable (vita-mono-port) : on sort
 	// directement après avoir vidé les logs.
+	return rv;
+}
+
+#ifdef __vita__
+typedef struct {
+	int argc;
+	char **argv;
+	int rv;
+} VitaRun;
+
+static void *
+vita_mono_thread (void *arg)
+{
+	VitaRun *run = arg;
+	run->rv = probe_run (run->argc, run->argv);
+	return NULL;
+}
+
+// app.txt : « Assembly.dll arg1 arg2… » sur une ligne. Défaut : Hello.dll.
+static int
+vita_read_app (char *line, size_t size, char **argv, int max)
+{
+	int argc = 0;
+	FILE *f = fopen (VITA_APP_DIR "/app.txt", "r");
+	if (!f || !fgets (line, (int) size, f))
+		snprintf (line, size, "Hello.dll");
+	if (f)
+		fclose (f);
+	argv[argc++] = "pkprobe";
+	argv[argc++] = VITA_APP_DIR;
+	for (char *tok = strtok (line, " \t\r\n"); tok && argc < max - 1; tok = strtok (NULL, " \t\r\n"))
+		argv[argc++] = tok;
+	argv[argc] = NULL;
+	return argc;
+}
+
+int
+main (void)
+{
+	static char line[512];
+	static char *argv[32];
+	VitaRun run;
+	pthread_attr_t attr;
+	pthread_t thread;
+	SceCtrlData pad;
+
+	g_t0 = now_ms ();
+	mkdir (VITA_APP_DIR, 0777);
+	run.argc = vita_read_app (line, sizeof (line), argv, 32);
+	run.argv = argv;
+	run.rv = -1;
+	if (run.argc < 3) {
+		sceClibPrintf ("[pkprobe] app.txt vide\n");
+		sceKernelExitProcess (1);
+	}
+
+	// Pile de 8 Mo : celle du thread principal de la Vita est trop petite
+	// pour l'interpréteur (PLAN.md, phase 3).
+	pthread_attr_init (&attr);
+	pthread_attr_setstacksize (&attr, VITA_MONO_STACK);
+	if (pthread_create (&thread, &attr, vita_mono_thread, &run) != 0) {
+		sceClibPrintf ("[pkprobe] pthread_create a echoue\n");
+		sceKernelExitProcess (1);
+	}
+	pthread_join (thread, NULL);
+	probe_log ("fin : code %d. Appuie sur une touche pour quitter (sortie seule dans 30 s).", run.rv);
+	pinvoke_report ();
+	if (g_log_file)
+		fclose (g_log_file);
+	g_log_file = NULL;
+
+	// Attendre une touche, pour que Côme lise l'écran, sans bloquer un run
+	// lancé à distance par vitacompanion.
+	sceCtrlSetSamplingMode (SCE_CTRL_MODE_DIGITAL);
+	for (int i = 0; i < 300; i++) {
+		memset (&pad, 0, sizeof (pad));
+		sceCtrlPeekBufferPositive (0, &pad, 1);
+		if (pad.buttons)
+			break;
+		sceKernelDelayThread (100 * 1000);
+	}
+	sceKernelExitProcess (run.rv);
+	return 0;
+}
+#else
+int
+main (int argc, char **argv)
+{
+	g_t0 = now_ms ();
+	if (argc < 3) {
+		fprintf (stderr, "usage : %s <dossier_app> <assembly.dll> [args...]\n", argv[0]);
+		return 1;
+	}
+	int rv = probe_run (argc, argv);
 	if (g_log_file)
 		fclose (g_log_file);
 	fflush (stdout);
 	_exit (rv);
 }
+#endif
