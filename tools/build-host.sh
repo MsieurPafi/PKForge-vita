@@ -4,12 +4,15 @@
 #   build/vita/app/            -> ux0:data/pkprobe/
 #     lib/*.dll                BCL du pack android-arm + CoreLib (D8 : chemins relatifs)
 #     Hello.dll…               apps managées (managed/<App>), côte à côte
-#     app.txt                  « <App>.dll » : la première app est lancée
+#     box1.pk3…                données des apps (managed/<App>/*.pk3)
+#     app.txt                  « <App>.dll [APP_ARGS] » : la première app est lancée
 #
 # Usage : tools/build-host.sh [App...]   (Hello par défaut)
 #   ex. tools/build-host.sh Hello Battery : Hello est lancée, Battery est
 #   prête (écrire « Battery.dll » dans app.txt sur la console pour la lancer).
-# Variables : VITASDK (obligatoire), CONFIG=Debug|Release (Debug par défaut).
+# Variables : VITASDK (obligatoire), CONFIG=Debug|Release (Debug par défaut),
+#   APP_ARGS : arguments de la première app dans app.txt,
+#   ex. APP_ARGS="saves/emerald.sav --pk3 box1.pk3" tools/build-host.sh PkProbe Battery
 # tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
 set -euo pipefail
 
@@ -50,8 +53,12 @@ for app in "${APPS[@]}"; do
   dotnet build "$ROOT/managed/$app" -c Release -nologo -v q > "$OUT/$app-build.log" 2>&1 \
     || { tail -20 "$OUT/$app-build.log"; exit 1; }
   cp "$ROOT/managed/$app/bin/Release/net10.0/"*.dll "$OUT/app/"
+  for d in "$ROOT/managed/$app/"*.pk3; do
+    if [ -f "$d" ]; then log "  données : $(basename "$d")"; cp "$d" "$OUT/app/"; fi
+  done
 done
-echo "${APPS[0]}.dll" > "$OUT/app/app.txt"
+echo "${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
+log "app.txt : $(cat "$OUT/app/app.txt")"
 
 ls -l "$OUT/host/eboot.bin" "$OUT/host/pkprobe.vpk" | sed "s|$ROOT/||"
 log "$(ls "$OUT/app/lib" | wc -l | tr -d ' ') assemblies dans lib/, $(du -sh "$OUT/app" | cut -f1) en tout"

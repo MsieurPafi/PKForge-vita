@@ -8,6 +8,10 @@
 //                                  Écrit aussi box1.pk3 (30 × 100 octets).
 //         PkProbe --pk3 box1.pk3   même chose, avec les Pokémon de box1.pk3 : sert à comparer
 //                                  Mono et CoreCLR sur exactement les mêmes données (PID aléatoires).
+//         PkProbe <save.sav> --pk3 box1.pk3
+//                                  les deux dans le même lancement (run console : G3, G4 et G5).
+//
+// Rapport : report.json (report-jit.json en JIT complet, PKPROBE_JIT=1 dans app.txt).
 //
 // Le même programme tourne sous CoreCLR (oracle) : les sorties doivent être identiques.
 using System;
@@ -38,107 +42,103 @@ public static class Program
         report["pkhex_load_ms"] = sw.Elapsed.TotalMilliseconds;
         Out.Log($"PKHeX.Core charge en {sw.Elapsed.TotalMilliseconds:F1} ms ({asm.GetName().Version})");
 
-        SaveFile sav;
-        byte[]? original = null;
-        string? input = null;
-        if (args.Length > 0 && (args[0] == "--synthetic" || args[0] == "--pk3"))
+        // Arguments : [save] [--pk3 box1.pk3 | --synthetic]. Avec une save et --pk3, les deux
+        // passent dans le même lancement (un run console coûte cher, CLAUDE.md règle 2) :
+        // la save pour G3 et G5, la boîte de box1.pk3 pour les 30 analyses de G4.
+        string? input = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal) && !a.EndsWith(".pk3", StringComparison.Ordinal));
+        int pk3At = Array.IndexOf(args, "--pk3");
+        string? pk3 = pk3At >= 0 && pk3At + 1 < args.Length ? args[pk3At + 1] : null;
+        bool synthetic = args.Contains("--synthetic");
+        if (input == null && pk3 == null && !synthetic)
         {
-            sw.Restart();
-            sav = args[0] == "--pk3" && args.Length > 1 ? LoadPk3Box(args[1]) : MakeSyntheticSave();
-            report["synthetic_build_ms"] = sw.Elapsed.TotalMilliseconds;
+            Out.Log("usage : PkProbe [<save.sav>] [--pk3 box1.pk3 | --synthetic]");
+            return 2;
         }
-        else if (args.Length > 0)
+        report["exec"] = AppContext.GetData("PKPROBE_EXEC") as string ?? (Out.OnMono ? "?" : "coreclr");
+
+        var legality = new List<double>();
+        bool ok = true;
+        bool g5 = true;
+        if (input != null)
         {
             // 1. Détection.
-            input = args[0];
-            original = File.ReadAllBytes(input);
+            byte[] original = File.ReadAllBytes(input);
             sw.Restart();
-            if (!SaveUtil.TryGetSaveFile(original.ToArray(), out var detected, input))
+            if (!SaveUtil.TryGetSaveFile(original.ToArray(), out var sav, input))
             {
                 Out.Log($"G3: ECHEC, save non reconnue ({original.Length} octets)");
                 return 1;
             }
-            sav = detected;
             report["detect_ms"] = sw.Elapsed.TotalMilliseconds;
             Out.Log($"save : {sav.GetType().Name}, {sav.Version}, OT {sav.OT}, {original.Length} octets, detectee en {sw.Elapsed.TotalMilliseconds:F1} ms");
-        }
-        else
-        {
-            Out.Log("usage : PkProbe <save.sav> | --synthetic");
-            return 2;
-        }
 
-        // 2. Équipe et boîte 1.
-        var mons = new List<(string Where, PKM Pk)>();
-        var party = sav.PartyData;
-        for (int i = 0; i < party.Count; i++)
-            AddMon(mons, $"equipe {i + 1}", party[i]);
-        var box = sav.GetBoxData(0);
-        for (int i = 0; i < box.Length; i++)
-            AddMon(mons, $"boite 1, slot {i + 1,2}", box[i]);
-        Out.Log($"equipe : {party.Count} Pokemon, boite 1 : {mons.Count - party.Count} Pokemon");
+            // 2. Équipe et boîte 1.
+            var mons = ListMons(sav, withParty: true);
 
-        // 3. Round-trip sans modification, jamais par-dessus l'original.
-        bool identical = false;
-        if (original != null && input != null)
-        {
+            // 3. Round-trip sans modification, jamais par-dessus l'original.
             sw.Restart();
             byte[] written = sav.Write().ToArray();
             report["write_ms"] = sw.Elapsed.TotalMilliseconds;
             string outPath = Path.ChangeExtension(input, ".out.sav");
             File.WriteAllBytes(outPath, written);
             int firstDiff = FirstDifference(original, written);
-            identical = firstDiff < 0;
+            bool identical = firstDiff < 0;
             report["roundtrip_identical"] = identical;
             Out.Log(identical
                 ? $"round-trip : identique a l'octet pres ({written.Length} octets) -> {outPath}"
                 : $"round-trip : DIFFERENT (tailles {original.Length}/{written.Length}, premier ecart a 0x{firstDiff:X})");
-        }
-        else
-            Out.Log("round-trip : non teste (mode synthetique)");
 
-        // 3 bis. Écriture avec modification : le premier Pokémon de l'équipe est copié dans
-        // le dernier slot de la boîte 1, puis la save écrite est relue et vérifiée.
-        bool edited = true;
-        if (original != null && input != null && party.Count > 0)
-            edited = EditRoundTrip(original, input, report);
+            // 3 bis. Écriture avec modification : le premier Pokémon de l'équipe est copié dans
+            // le dernier slot de la boîte 1, puis la save écrite est relue et vérifiée.
+            bool edited = sav.PartyData.Count == 0 || EditRoundTrip(original, input, report);
 
-        // 4. LegalityAnalysis : premier Pokémon à froid, puis les suivants.
-        var timings = new List<double>();
-        int valid = 0;
-        foreach (var (where, pk) in mons)
-        {
-            sw.Restart();
-            var la = new LegalityAnalysis(pk);
-            double ms = sw.Elapsed.TotalMilliseconds;
-            timings.Add(ms);
-            if (la.Valid) valid++;
-            Out.Log($"  legalite {where} : {(la.Valid ? "legal" : "ILLEGAL")} en {ms:F1} ms");
-        }
-        if (timings.Count > 0)
-        {
-            report["legality_first_ms"] = timings[0];
-            report["legality_warm_avg_ms"] = timings.Count > 1 ? timings.Skip(1).Average() : timings[0];
-            report["legality_valid"] = valid;
-            report["legality_count"] = timings.Count;
-            Out.Log($"legalite : {valid}/{timings.Count} legaux, premier {timings[0]:F1} ms, moyenne a chaud {report["legality_warm_avg_ms"]:F1} ms");
-        }
+            // 4. LegalityAnalysis : le premier Pokémon paie le chargement à froid des tables.
+            report["save_legality_valid"] = Legality(mons, legality);
+            report["save_mons"] = mons.Count;
 
-        // 5. G5 : le même travail par le moteur de PKForge (D13).
-        bool g5 = true;
-        if (original != null && input != null)
+            // 5. G5 : le même travail par le moteur de PKForge (D13).
             g5 = PkForgeEngine(original, Path.ChangeExtension(input, ".edit.out.sav"), report);
+            ok = mons.Count > 0 && identical && edited;
+            Out.Log(ok ? "G3: OK" : "G3: ECHEC");
+            Out.Log(g5 ? "G5: OK" : "G5: ECHEC");
+        }
+
+        if (pk3 != null || synthetic)
+        {
+            // G4 : 30 Pokémon dans la boîte 1. box1.pk3 vient de --synthetic sous CoreCLR :
+            // Mono et l'oracle analysent exactement les mêmes données.
+            sw.Restart();
+            var box = pk3 != null ? LoadPk3Box(pk3) : MakeSyntheticSave();
+            report["synthetic_build_ms"] = sw.Elapsed.TotalMilliseconds;
+            var mons = ListMons(box, withParty: false);
+            int before = legality.Count;
+            int valid = Legality(mons, legality);
+            report["box_legality_valid"] = valid;
+            report["box_mons"] = mons.Count;
+            bool boxOk = mons.Count > 0 && valid == mons.Count;
+            ok &= boxOk;
+            if (before > 0 && mons.Count > 0)
+                report["box_legality_avg_ms"] = legality.Skip(before).Average();
+            Out.Log(boxOk ? "boite G4 : OK" : "boite G4 : ECHEC");
+        }
+
+        if (legality.Count > 0)
+        {
+            // Premier = à froid (tables de légalité et d'encounters), puis moyenne des suivants.
+            report["legality_first_ms"] = legality[0];
+            report["legality_warm_avg_ms"] = legality.Count > 1 ? legality.Skip(1).Average() : legality[0];
+            report["legality_count"] = legality.Count;
+            Out.Log($"legalite : {legality.Count} analyses, premiere (a froid) {legality[0]:F1} ms, moyenne a chaud {report["legality_warm_avg_ms"]:F1} ms");
+        }
 
         report["gc_heap_mb"] = Mb(GC.GetTotalMemory(false));
         report["process_mb"] = Mb(Out.ProcessMemory());
         report["total_ms"] = Out.UptimeMs() - t0;
-        File.WriteAllText("report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-        Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport dans report.json");
+        File.WriteAllText(report["exec"] as string == "jit" ? "report-jit.json" : "report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport ecrit");
 
-        bool ok = mons.Count > 0 && (original == null || (identical && edited));
-        if (original != null) Out.Log(g5 ? "G5: OK" : "G5: ECHEC");
-        Out.Log(original == null ? (ok ? "G3 (synthetique, sans detection ni round-trip): OK" : "G3: ECHEC") : (ok ? "G3: OK" : "G3: ECHEC"));
-        return ok ? 0 : 1;
+        Out.Log(ok && g5 ? "PkProbe : OK" : "PkProbe : ECHEC");
+        return ok && g5 ? 0 : 1;
     }
 
     // Save Émeraude vierge, boîte 1 remplie de Pokémon que PKHeX génère depuis
@@ -174,6 +174,38 @@ public static class Program
             sav.SetBoxSlotAtIndex(new PK3(raw.AsMemory(i * 100, 100).ToArray()), 0, i);
         Out.Log($"save synthetique : {sav.GetType().Name}, {raw.Length / 100} Pokemon lus dans {path}");
         return sav;
+    }
+
+    static List<(string Where, PKM Pk)> ListMons(SaveFile sav, bool withParty)
+    {
+        var mons = new List<(string, PKM)>();
+        int party = 0;
+        if (withParty)
+        {
+            var data = sav.PartyData;
+            for (int i = 0; i < data.Count; i++) AddMon(mons, $"equipe {i + 1}", data[i]);
+            party = mons.Count;
+        }
+        var box = sav.GetBoxData(0);
+        for (int i = 0; i < box.Length; i++) AddMon(mons, $"boite 1, slot {i + 1,2}", box[i]);
+        Out.Log(withParty ? $"equipe : {party} Pokemon, boite 1 : {mons.Count - party} Pokemon" : $"boite 1 : {mons.Count} Pokemon");
+        return mons;
+    }
+
+    static int Legality(List<(string Where, PKM Pk)> mons, List<double> timings)
+    {
+        var sw = new Stopwatch();
+        int valid = 0;
+        foreach (var (where, pk) in mons)
+        {
+            sw.Restart();
+            var la = new LegalityAnalysis(pk);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            timings.Add(ms);
+            if (la.Valid) valid++;
+            Out.Log($"  legalite {where} : {(la.Valid ? "legal" : "ILLEGAL")} en {ms:F1} ms");
+        }
+        return valid;
     }
 
     static void AddMon(List<(string, PKM)> mons, string where, PKM pk)

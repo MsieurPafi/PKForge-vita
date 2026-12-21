@@ -8,8 +8,11 @@
 #
 # Rien d'autre n'est écrit ni supprimé sur la console.
 #
-# Usage : tools/deploy.sh [--no-launch] [--no-lib]
+# Usage : tools/deploy.sh [--no-launch] [--no-lib] [--save <fichier>]
 #   --no-lib : n'envoie pas lib/ (172 fichiers, ~23 Mo) s'il est déjà à jour.
+#   --save   : copie une save (jamais déplacée ni modifiée) vers
+#              ux0:data/pkprobe/saves/emerald.sav. Si ce fichier existe déjà sur la
+#              console, il n'est jamais écrasé : identique, on passe ; différent, erreur.
 # Variables : VITA_IP (10.0.0.140 par défaut), VITA_FTP_PORT (1337),
 #             VITA_CMD_PORT (1338).
 set -euo pipefail
@@ -21,14 +24,17 @@ CMD_PORT="${VITA_CMD_PORT:-1338}"
 EBOOT="$ROOT/build/vita/host/eboot.bin"
 APPDIR="$ROOT/build/vita/app"
 BACKUP="$ROOT/build/vita/deploy-backup"
-LAUNCH=1; LIB=1
-for a in "$@"; do
-  case "$a" in
+LAUNCH=1; LIB=1; SAVE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --no-launch) LAUNCH=0 ;;
     --no-lib) LIB=0 ;;
-    *) echo "ERREUR : option inconnue $a" >&2; exit 1 ;;
+    --save) SAVE="${2:?--save demande un fichier}"; shift ;;
+    *) echo "ERREUR : option inconnue $1" >&2; exit 1 ;;
   esac
+  shift
 done
+[ -z "$SAVE" ] || [ -f "$SAVE" ] || { echo "ERREUR : save introuvable : $SAVE" >&2; exit 1; }
 
 log() { printf '[deploy] %s\n' "$*"; }
 [ -f "$EBOOT" ] && [ -d "$APPDIR/lib" ] || { echo "ERREUR : lance d'abord tools/build-host.sh" >&2; exit 1; }
@@ -47,6 +53,24 @@ for f in "$APPDIR"/*; do
   log "data/pkprobe/$(basename "$f")"
   put "$f" "ux0:/data/pkprobe/$(basename "$f")"
 done
+if [ -n "$SAVE" ]; then
+  # Règle 9 : jamais par-dessus une save.
+  remote="ux0:/data/pkprobe/saves/emerald.sav"
+  tmp="$(mktemp)"
+  if curl -sSf "$FTP/$remote" -o "$tmp" 2>/dev/null; then
+    if cmp -s "$tmp" "$SAVE"; then
+      log "saves/emerald.sav : déjà sur la console, identique"
+    else
+      rm -f "$tmp"
+      echo "ERREUR : $remote existe déjà et diffère de $SAVE : rien n'est écrasé" >&2
+      exit 1
+    fi
+  else
+    log "saves/emerald.sav <- $(basename "$SAVE") ($(wc -c < "$SAVE" | tr -d ' ') octets)"
+    put "$SAVE" "$remote"
+  fi
+  rm -f "$tmp"
+fi
 if [ "$LIB" = 1 ]; then
   n=0
   for f in "$APPDIR"/lib/*.dll; do

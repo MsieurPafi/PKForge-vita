@@ -1,5 +1,90 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 10 : G3, G4 et G5 passent sur la Vita
+
+Eboot `96db9a74…` (commit `42d5a48`). Aucun crash, aucun nouveau dump (106 `.psp2dmp` avant comme après). La save de Côme est intacte (SHA-256 `5e9ee9da…f438` avant et après).
+
+Lancement 1, `PkProbe.dll saves/emerald.sav --pk3 box1.pk3` (interpréteur) :
+
+```
+save : SAV3E, E, OT Come, 131072 octets, detectee en 2047.2 ms
+round-trip : identique a l'octet pres (131072 octets) -> saves/emerald.out.sav
+edition : Poussifeu copie en boite 1 slot 30, relu a l'identique -> saves/emerald.edit.out.sav
+  legalite equipe 1 : legal en 224852.9 ms
+PKForge : SaveEngine.Open -> Gen3, 420 slots, 0 occupes, en 174769.0 ms
+PKForge : session.Serialize identique a l'original en 17007.9 ms
+PKForge : save editee, boite 1 slot 30 = Poussifeu, legal
+G3: OK
+G5: OK
+boite G4 : OK
+legalite : 31 analyses, premiere (a froid) 224852.9 ms, moyenne a chaud 896.8 ms
+memoire : GC 23 Mo, processus 80 Mo ; rapport ecrit
+Main a retourne 0 (temps total 548472.4 ms)
+P/Invoke : 21 symboles resolus statiquement, 0 refuses
+```
+
+- **G3 validé sur console** : save mGBA détectée, réécriture identique à l'octet près (`cmp` sur le Mac).
+- **G5 validé sur console** : PKForge.Engine (avec ALM chargé) ouvre la save, la resérialise à l'identique et juge légal le Pokémon copié. `emerald.edit.out.sav` est identique octet par octet à celui de l'oracle.
+- **Oracle** : mêmes Pokémon, PID et verdicts que CoreCLR (`compare-oracle.sh`, une fois les chemins de sortie ignorés : le script le fait désormais).
+- **G4 (interpréteur)** :
+
+| Mesure | Vita | CoreCLR (Mac) |
+|---|---|---|
+| Init jusqu'à `Main` | 5,2 s | — |
+| Détection de la save | 1,5 s | 27 ms |
+| Première `LegalityAnalysis` (tables à froid) | **225 s** | 82 ms |
+| `LegalityAnalysis` à chaud (30 Pokémon) | 0,90 s | 0,2 ms |
+| `SaveEngine.Open` (PKForge) | **175 s** | 84 ms |
+| Mémoire en fin | GC 23 Mo, tas 80 Mo | GC 47 Mo, 102 Mo |
+| Total | 9 min 8 s | 0,26 s |
+
+  Repères de PLAN.md §1.1 : init < 15 s et pic < 200 Mo tenus, analyse à chaud < 1 s tout juste. Les deux démarrages à froid (225 s et 175 s) sont le vrai problème : ils viennent sans doute du chargement des tables de PKHeX (décompression et parsing des ressources) sous l'interpréteur. À mesurer finement avant de choisir entre JIT et AOT.
+
+Lancement 2, `Battery.dll files` :
+
+```
+  files.readwrite, ms par etape : mkdir 179, random 12842, write1 58, write2 53, read1 72, read2 56, compare 376, open-close1 37, open-close2 36, filestream 72, text 351, fileinfo 145
+PASS files.readwrite (14861.2 ms)
+Battery : 3 PASS, 0 FAIL
+```
+
+- Réponse à la question de Côme : les 128 Ko s'écrivent en 55 ms et se relisent en 60 ms. **12,8 s sur 14,9 s viennent de `Random.NextBytes`**, qui tire 131 072 octets un par un dans du code managé, sous l'interpréteur. La carte mémoire n'y est pour rien.
+
+**Notes :**
+- `tools/coredump.sh` n'existe pas encore dans le dépôt : les dumps ont été comptés par FTP.
+- JIT complet : toujours ouvert (entrée précédente).
+
+
+## 21/12/2026 (soir) — Phase 5 : PkProbe prêt pour la console (G3, G4, G5)
+
+**Fait :**
+- `PkProbe <save> --pk3 box1.pk3` fait tout en **un seul lancement** (règle 2) : la save mGBA pour G3 et G5, puis les 30 Pokémon de `box1.pk3` pour G4. La save de Côme a les boîtes vides, d'où la boîte de référence (D22).
+- `managed/PkProbe/box1.pk3` est versionné (30 × 100 octets, généré par `--synthetic` sous CoreCLR). `tools/build-host.sh` le copie dans le dossier d'app.
+- `report.json` : `detect_ms`, `write_ms`, `roundtrip_identical`, `edit_roundtrip_*`, `pkforge_*`, `legality_first_ms` (à froid, tables comprises), `legality_warm_avg_ms`, `box_legality_avg_ms`, `gc_heap_mb`, `process_mb`, `total_ms`, `exec`.
+- `tools/compare-oracle.sh <log mono> <log coreclr>` : compare emplacements, espèces, niveaux, PID, OT et verdicts, sans les temps.
+- `files.readwrite` logue ses temps par étape (question de Côme sur les 14 s du run 9) : écriture et relecture faites deux fois, pour séparer le code froid de la carte mémoire, plus `open-close` seul.
+- `app.txt` accepte des `NOM=valeur` avant l'assembly (variables d'environnement, que la Vita n'a pas). L'hôte passe `PKPROBE_EXEC` (`interp` ou `jit`) au code managé.
+- `tools/deploy.sh --save <fichier>` copie la save vers `ux0:data/pkprobe/saves/emerald.sav`, et refuse d'écraser un fichier différent (règle 9).
+
+**G0** (Linux x64, interpréteur) : `--pk3 box1.pk3` sous Mono est identique à CoreCLR sur les 30 Pokémon (`compare-oracle.sh` : 62 lignes, `IDENTIQUE`). Batterie `files` : 3/3.
+
+**Toujours ouvert :** le JIT complet (`PKPROBE_JIT=1`) plante toujours en G0, même sur Hello, et même avec `MONO_DEBUG=explicit-null-checks` (`PHASE0.md`, découverte 6). Le run console se fait donc à l'interpréteur seul. Le deuxième point de mesure de G4 reste à faire.
+
+**Run console à faire (run 10) :**
+- Mac : oracle CoreCLR sur une **copie** de la save, puis `APP_ARGS="saves/emerald.sav --pk3 box1.pk3" tools/build-host.sh PkProbe Battery` et `tools/deploy.sh --save <copie de la save>`.
+- Lancement 1, `PkProbe.dll saves/emerald.sav --pk3 box1.pk3`. Attendu :
+  - `save : SAV3E, … OT Come`, l'équipe avec Poussifeu, et `round-trip : identique a l'octet pres (131072 octets)` ;
+  - `edition : … relu a l'identique`, `PKForge : session.Serialize identique a l'original`, puis `G3: OK` et `G5: OK` ;
+  - `boite G4 : OK` (30/30 légaux) et `PkProbe : OK` ;
+  - `compare-oracle.sh` : `IDENTIQUE`.
+- Lancement 2, `Battery.dll files` : la ligne `files.readwrite, ms par etape`, puis 3 PASS.
+- Signes d'échec :
+  - `G3: ECHEC, save non reconnue` : la save n'a pas été copiée entière ;
+  - `round-trip : DIFFERENT` : un écart d'écriture (checksum ou secteur) ;
+  - crash ou absence de `G5` : le chargement d'ALM ou de PKForge.Engine. Lire le dump avant tout (règle 11) ;
+  - mémoire au-delà de 150 Mo dans `report.json`.
+
+
 ## 21/12/2026 (soir) — Run console 9 : G2 passe sur la Vita
 
 Eboot `52574976…` (commit `52ab8a5`). Aucun crash ni nouveau dump.
