@@ -135,7 +135,7 @@ index fa18993..0709ee0 100644
  void
 diff --git a/src/mono/mono/utils/mono-threads-vita.c b/src/mono/mono/utils/mono-threads-vita.c
 new file mode 100644
-index 0000000..abe500b
+index 0000000..b591036
 --- /dev/null
 +++ b/src/mono/mono/utils/mono-threads-vita.c
 @@ -0,0 +1,58 @@
@@ -177,7 +177,7 @@ index 0000000..abe500b
 +		if (sp < lo && sp >= lo - size) {
 +			lo -= size;
 +		} else {
-+			g_error ("%s: pile du thread incohérente (stack=%p taille=%zu sp=%p)", __func__, info.stack, size, sp);
++			g_error ("%s: pile du thread incohérente (stack=%p taille=%u sp=%p)", __func__, info.stack, (unsigned)size, sp);
 +		}
 +	}
 +	*staddr = lo;

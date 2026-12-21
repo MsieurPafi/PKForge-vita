@@ -18,10 +18,10 @@ Content-Transfer-Encoding: 8bit
  src/mono/mono/mini/mini-arm.c        |   5 +
  src/mono/mono/utils/CMakeLists.txt   |   2 +
  src/mono/mono/utils/mono-codeman.c   |   6 +
- src/mono/mono/utils/mono-mmap-vita.c | 347 +++++++++++++++++++++++++++
+ src/mono/mono/utils/mono-mmap-vita.c | 350 +++++++++++++++++++++++++++
  src/mono/mono/utils/mono-mmap-vita.h |  26 ++
  src/mono/mono/utils/mono-mmap.c      |   4 +
- 6 files changed, 390 insertions(+)
+ 6 files changed, 393 insertions(+)
  create mode 100644 src/mono/mono/utils/mono-mmap-vita.c
  create mode 100644 src/mono/mono/utils/mono-mmap-vita.h
 
@@ -94,10 +94,10 @@ index 26f8715..fc164f6 100644
  #endif
 diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
 new file mode 100644
-index 0000000..f6b0142
+index 0000000..f62f5bb
 --- /dev/null
 +++ b/src/mono/mono/utils/mono-mmap-vita.c
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,350 @@
 +/**
 + * \file
 + * Mémoire virtuelle de Mono sur la PS Vita (arm-vita-eabi, newlib).
@@ -144,6 +144,9 @@ index 0000000..f6b0142
 +#include "mono-mmap-internals.h"
 +#include "mono-mmap-vita.h"
 +
++/* Attention : le printf de newlib de VitaSDK ne connaît pas %zu. Il
++ * n'en consomme pas l'argument, ce qui décale les suivants (crash console
++ * du 21/12/2026 dans strlen). Toujours caster en unsigned et utiliser %u. */
 +#define VITA_PAGE_SIZE 4096
 +/* Taille maximale d'un bloc VM (doc VitaSDK de sceKernelAllocMemBlockForVM). */
 +#define VITA_JIT_ARENA_MAX (16 * 1024 * 1024)
@@ -212,7 +215,7 @@ index 0000000..f6b0142
 +	arena_size = arena_size_from_env ();
 +	arena_block = sceKernelAllocMemBlockForVM ("mono-jit", arena_size);
 +	if (arena_block < 0)
-+		g_error ("sceKernelAllocMemBlockForVM(%zu) a échoué : 0x%08x", arena_size, (unsigned)arena_block);
++		g_error ("sceKernelAllocMemBlockForVM(%u) a échoué : 0x%08x", (unsigned)arena_size, (unsigned)arena_block);
 +	res = sceKernelGetMemBlockBase (arena_block, &base);
 +	if (res < 0 || !base)
 +		g_error ("sceKernelGetMemBlockBase a échoué : 0x%08x", (unsigned)res);
@@ -229,8 +232,8 @@ index 0000000..f6b0142
 +		if (res < 0)
 +			g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
 +	}
-+	g_message ("vita-jit : arène de %zu Ko à %p (bloc 0x%08x), domaine VM %s",
-+		   arena_size / 1024, arena_base, (unsigned)arena_block,
++	g_message ("vita-jit : arène de %u Ko à %p (bloc 0x%08x), domaine VM %s",
++		   (unsigned)(arena_size / 1024), arena_base, (unsigned)arena_block,
 +		   domain_always_open ? "ouvert en permanence" : "ouvert à chaque écriture");
 +}
 +
@@ -266,7 +269,7 @@ index 0000000..f6b0142
 +	pthread_mutex_unlock (&arena_lock);
 +
 +	if (!res) {
-+		g_warning ("vita-jit : arène pleine (%zu pages demandées, %zu/%zu occupées)", n, arena_used_pages, arena_pages);
++		g_warning ("vita-jit : arène pleine (%u pages demandées, %u/%u occupées)", (unsigned)n, (unsigned)arena_used_pages, (unsigned)arena_pages);
 +		return NULL;
 +	}
 +
@@ -349,7 +352,7 @@ index 0000000..f6b0142
 +	}
 +	res = sceKernelSyncVMDomain (arena_block, addr, size);
 +	if (res < 0)
-+		g_error ("sceKernelSyncVMDomain(%p, %zu) a échoué : 0x%08x", addr, size, (unsigned)res);
++		g_error ("sceKernelSyncVMDomain(%p, %u) a échoué : 0x%08x", addr, (unsigned)size, (unsigned)res);
 +}
 +
 +void
