@@ -1,5 +1,26 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 5 : horloges et aléa OK, abort dans getrusage
+
+Eboot `dd08d261…` (commit `6f99740`, patch 0012 inclus).
+
+```
+P2: horloges monotones OK : 100 ms attendus : hires 100 ms (fréq 1000000000), lowres 100 ms
+P2: GetSystemTimeAsTicks ECHEC : année ~57
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK : retour 0, 99 octets non nuls sur 100
+P2: aléa non cryptographique OK : 99 octets non nuls sur 100
+P2: SysConf ECHEC : page -1, clk_tck 1000000
+P2: GetEnv(HOME) = (null)
+P2: getrusage (bug 6) ECHEC : getrusage -1 errno 22, user 0.000000 s
+```
+
+- Le patch 0012 marche : les deux horloges mesurent bien 100 ms.
+- `GetSystemTimeAsTicks` : l'erreur venait du test. La fonction compte depuis 1970, pas depuis l'an 1, donc « ~57 » veut dire 2026 et l'heure est juste. Test corrigé.
+- `sysconf(_SC_PAGESIZE)` vaut -1 avec newlib : le shim renvoie 4096 (`--wrap=sysconf`).
+- Bug 6 confirmé sur console : `getrusage` renvoie EINVAL, et `GetCpuUtilization` fait `assert(false)`, d'où l'abort (dump `psp2core-1797870634…`, pile `abort` ← `__assert_func` ← `SystemNative_GetCpuUtilization`). Le shim renvoie maintenant des zéros (`--wrap=getrusage`), loggés une fois.
+- `test_monitor` n'a pas tourné : ce sera le run 6.
+
+
 ## 21/12/2026 (fin d'après-midi) — Run console 4 : fichiers OK, abort dans les horloges
 
 Build sur le Mac de Côme avec VitaSDK `sdk-snapshot-20260825.611.1` installé dans `~/vitasdk-2026` (gcc 15.2.0, mêmes newlib `64aa7aa` et pthread-embedded `11d2e57` que l'épinglage). Le VitaSDK de 2024 du Mac (gcc 10.3) ne compile pas `semaphore.h` seul : Mono partait dans sa branche Windows. Eboot `97077fe5…` (commit `65c6b46`).
