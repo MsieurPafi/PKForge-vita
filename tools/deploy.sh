@@ -4,7 +4,7 @@
 # on remplace seulement son eboot.bin.
 #
 #   build/vita/host/eboot.bin -> ux0:app/PKFP00001/eboot.bin (ancien sauvegardé)
-#   build/vita/app/*          -> ux0:data/pkprobe/ (lib/, apps, app.txt)
+#   build/vita/app/*          -> ux0:data/pkprobe/ (lib/, apps, app.txt, données des apps)
 #
 # Rien d'autre n'est écrit ni supprimé sur la console.
 #
@@ -52,6 +52,16 @@ for f in "$APPDIR"/*; do
   [ -f "$f" ] || continue
   log "data/pkprobe/$(basename "$f")"
   put "$f" "ux0:/data/pkprobe/$(basename "$f")"
+done
+# Sous-dossiers de données des apps (fonts/, ui/… de managed/<App>/appdata.txt), lib/ à part.
+for d in "$APPDIR"/*/; do
+  name="$(basename "$d")"
+  [ "$name" = lib ] && continue
+  find "$d" -type f | while read -r f; do
+    rel="${f#$APPDIR/}"
+    log "data/pkprobe/$rel"
+    put "$f" "ux0:/data/pkprobe/$rel"
+  done
 done
 if [ -n "$SAVE" ]; then
   # Règle 9 : jamais par-dessus une save.
