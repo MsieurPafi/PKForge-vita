@@ -11,6 +11,9 @@
  * que si ux0:data/pkprobe/vm-open-test existe : s'il plante, on sait que le
  * mode MONO_VITA_JIT_DOMAIN=open est impossible. Il passe en dernier.
  *
+ * Phase 2 : p2_native.c appelle System.Native directement (fichiers, horloges,
+ * aléa, verrous), avec la table P/Invoke complète liée dans l'eboot.
+ *
  * Log : ux0:data/pkprobe/empty.log, et sceClibPrintf (visible dans Vita3K).
  */
 #include <stdarg.h>
@@ -42,7 +45,7 @@ int _newlib_heap_size_user = 192 * 1024 * 1024;
 #define DATA_DIR "ux0:data/pkprobe"
 static FILE *logf;
 
-static void
+void
 plog (const char *fmt, ...)
 {
 	char buf [512];
@@ -65,6 +68,8 @@ file_exists (const char *path)
 }
 
 typedef int (*int_fn) (void);
+
+int p2_run (void);
 
 int
 main (int argc, char **argv)
@@ -128,6 +133,8 @@ main (int argc, char **argv)
 	}
 	mono_vfree (code, 4096, MONO_MEM_ACCOUNT_CODE);
 	plog ("P1: OK");
+
+	p2_run ();
 
 out:
 	if (logf)

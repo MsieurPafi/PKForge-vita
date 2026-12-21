@@ -1,5 +1,109 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 6 : P2 passe en entier
+
+Eboot `5bf14b97…` (commit `4fe6f5d`). Pas de nouveau dump.
+
+```
+P2: horloges monotones OK : 100 ms attendus : hires 100 ms (fréq 1000000000), lowres 101 ms
+P2: GetSystemTimeAsTicks OK : année ~2026
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK : retour 0, 100 octets non nuls sur 100
+P2: SysConf OK : page 4096, clk_tck 1000000
+P2: getrusage (bug 6, shim : zéros) OK : getrusage 0 errno 0, user 0.000000 s
+P2: GetCpuUtilization OK : 0 %
+P2: identifiant de thread OK : cpu -1, tid 1073807363 (noyau 0x40010003)
+P2: stub réseau bruyant OK : retour -1, errno 88 (ENOSYS = 88)
+P2: LowLevelMonitor_TimedWait (bug 9) OK : signalé 0, 101 ms (attendu 0 et ~100 ms)
+P2: OK (0 échec)
+```
+
+**Livrable de la phase 2 atteint** : eboot lié sans aucun symbole manquant, et System.Native vérifié sur console (fichiers, dossiers, horloges, aléa, verrous de threads). Les bugs 6, 9 et 12 à 16 de §3.1 sont réglés ou absents.
+
+À retenir pour la phase 3 :
+- `getcwd` vaut `app0:` : l'hôte doit faire `chdir("ux0:data/pkprobe")` (D8).
+- `HOME` n'est pas défini : l'hôte doit le fixer s'il faut un dossier personnel à la BCL.
+- `SchedGetCpu` vaut -1 : la BCL le gère (pas de `sched_getcpu`).
+- Build Mac : VitaSDK `sdk-snapshot-20260825.611.1` dans `~/vitasdk-2026` (`VITASDK=~/vitasdk-2026 tools/build-runtime.sh`).
+
+
+## 21/12/2026 (soir) — Run console 5 : horloges et aléa OK, abort dans getrusage
+
+Eboot `dd08d261…` (commit `6f99740`, patch 0012 inclus).
+
+```
+P2: horloges monotones OK : 100 ms attendus : hires 100 ms (fréq 1000000000), lowres 100 ms
+P2: GetSystemTimeAsTicks ECHEC : année ~57
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK : retour 0, 99 octets non nuls sur 100
+P2: aléa non cryptographique OK : 99 octets non nuls sur 100
+P2: SysConf ECHEC : page -1, clk_tck 1000000
+P2: GetEnv(HOME) = (null)
+P2: getrusage (bug 6) ECHEC : getrusage -1 errno 22, user 0.000000 s
+```
+
+- Le patch 0012 marche : les deux horloges mesurent bien 100 ms.
+- `GetSystemTimeAsTicks` : l'erreur venait du test. La fonction compte depuis 1970, pas depuis l'an 1, donc « ~57 » veut dire 2026 et l'heure est juste. Test corrigé.
+- `sysconf(_SC_PAGESIZE)` vaut -1 avec newlib : le shim renvoie 4096 (`--wrap=sysconf`).
+- Bug 6 confirmé sur console : `getrusage` renvoie EINVAL, et `GetCpuUtilization` fait `assert(false)`, d'où l'abort (dump `psp2core-1797870634…`, pile `abort` ← `__assert_func` ← `SystemNative_GetCpuUtilization`). Le shim renvoie maintenant des zéros (`--wrap=getrusage`), loggés une fois.
+- `test_monitor` n'a pas tourné : ce sera le run 6.
+
+
+## 21/12/2026 (fin d'après-midi) — Run console 4 : fichiers OK, abort dans les horloges
+
+Build sur le Mac de Côme avec VitaSDK `sdk-snapshot-20260825.611.1` installé dans `~/vitasdk-2026` (gcc 15.2.0, mêmes newlib `64aa7aa` et pthread-embedded `11d2e57` que l'épinglage). Le VitaSDK de 2024 du Mac (gcc 10.3) ne compile pas `semaphore.h` seul : Mono partait dans sa branche Windows. Eboot `97077fe5…` (commit `65c6b46`).
+
+```
+P2: table P/Invoke OK : 253 entrées (attendu 253), Open trouvé
+P2: chemins normalisés OK : 5 cas
+P2: getcwd = [app0:]
+P2: Open (chemin doublé) OK : fd 4, errno 0
+P2: Write/LSeek/PRead OK : write 17, lseek 0, pread 17 [PKForge sur Vita]
+P2: FLock OK : 0 (bug 12, verrou simulé)
+P2: FTruncate/FStat OK : ftruncate 0, fstat 0, taille 4
+P2: inodes distincts OK : a 61209 (fstat 61209), b 23006, stat 0/0
+P2: OpenDir/ReadDir finit OK : 2 entrées, fin -1, a 1, b 1
+P2: Rename/Unlink/RmDir OK : rename 0, unlink 0/0, rmdir 0
+P2: Stat d'un absent -> ENOENT OK : stat -1, erreur PAL 0x1002d (ENOENT = 0x1002d)
+```
+
+- Bugs 12 à 16 réglés sur console. `readdir` de newlib se termine (bug 16 absent avec ce VitaSDK).
+- `getcwd` vaut `app0:` : le répertoire courant n'est pas `ux0:data/pkprobe`. L'hôte de la phase 3 devra faire son `chdir` (D8).
+- **Abort** juste après, dans le test des horloges. Dump `psp2core-1797870338…` : undefined instruction dans `_kill_r`. La pile remonte à `abort` ← `__assert_func` ← `minipal_lowres_ticks` (`time.c:123`). `CLOCK_MONOTONIC_COARSE` est défini par newlib mais refusé par `clock_gettime`, comme sur emscripten. Corrigé par le patch 0012, qui repasse par `CLOCK_MONOTONIC` comme emscripten. Mono utilise aussi minipal : sans ce patch, il aurait fait abort en phase 3.
+- Les tests suivants (aléa, getrusage, LowLevelMonitor) n'ont pas tourné : ce sera le run 5.
+
+
+## 21/12/2026 (soir) — Phase 2 : System.Native lié dans l'eboot
+
+**Fait :**
+- System.Native compilé pour la Vita avec un `pal_config.h` écrit à la main (D19), sans le réseau.
+- 78 points d'entrée réseau remplacés par des stubs bruyants générés. L'eboot lie la table P/Invoke complète (253 entrées) **sans aucun symbole manquant**.
+- Deux patchs runtime de plus (0010 minipal, 0011 System.Native), et un shim libc pour les chemins `ux0:` et les inodes (`vita/shim/fs.c`).
+- Tests P2 dans l'eboot vide (`vita/empty/p2_native.c`), qui appellent System.Native depuis le C, sans Mono.
+- G0 refait sur l'arbre patché : batterie 39/39, G2 OK.
+- La normalisation des chemins est testée sur la machine de dev (6 cas, 0 échec).
+
+**Run console à faire** (eboot `b2ff68e2…`, même app PKFP00001) :
+- À déployer : remplacer `ux0:app/PKFP00001/eboot.bin`, lancer `PKFP00001`, attendre 15 s, lire `ux0:data/pkprobe/empty.log`. Le test écrit et supprime seulement `ux0:data/pkprobe/p2/`.
+- Attendu : les lignes P1 du run 2, puis une ligne `P2: … OK` par test et `P2: OK (0 échec)`. Notamment :
+
+```
+P2: table P/Invoke OK : 253 entrées (attendu 253), Open trouvé
+P2: chemins normalisés OK : 5 cas
+P2: Open (chemin doublé) OK
+P2: inodes distincts OK
+P2: OpenDir/ReadDir finit OK
+P2: horloges monotones OK
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK
+P2: LowLevelMonitor_TimedWait (bug 9) OK
+P2: OK (0 échec)
+```
+
+- Échecs possibles et ce qu'ils voudraient dire :
+  - `ReadDir` sans fin (50 entrées) : bug 16, passer à `sceIoDread`.
+  - `getrusage` en échec : bug 6, shim qui renvoie des zéros.
+  - TimedWait à 0 ms ou très long : bug 9 pas réglé.
+  - inodes égaux : le `--wrap` de `stat` n'agit pas.
+  - un crash : lire le dump (`tools/coredump.sh`).
+
 ## 21/12/2026 (après-midi) — P1 : l'eboot vide passe sur console
 
 Premiers runs sur la Vita de Côme (PCH-1000, FW 3.65), déployés par vitacompanion (FTP `10.0.0.140:1337`, commandes `1338`). L'app a été installée par `promote` d'un dossier `ux0:data/`, puis mise à jour en remplaçant `ux0:app/PKFP00001/eboot.bin`.

@@ -3,10 +3,12 @@
 # Lit les symboles SystemNative_* exportés par libSystem.Native.a et écrit
 # un fichier C qui associe chaque nom à son adresse.
 #
-# Usage : tools/gen-pinvoke-table.sh <libSystem.Native.a> <sortie.c> [nm]
+# Usage : tools/gen-pinvoke-table.sh <libSystem.Native.a> <sortie.c> [nm] [autres .a...]
+# Les .a supplémentaires (ex. libSystem.Native-stubs.a sur la Vita) sont lus aussi.
 set -euo pipefail
 LIB="$1"; OUT="$2"; NM="${3:-nm}"
-syms="$("$NM" -g --defined-only "$LIB" | awk '$2=="T"{print $3}' | sed 's/^_//' | grep '^SystemNative_' | sort -u)"
+shift $(( $# < 3 ? $# : 3 ))
+syms="$(for l in "$LIB" "$@"; do "$NM" -g --defined-only "$l"; done | awk '$2=="T"{print $3}' | sed 's/^_//' | grep '^SystemNative_' | sort -u)"
 count="$(printf '%s\n' "$syms" | grep -c .)"
 {
   echo "// Généré par tools/gen-pinvoke-table.sh depuis $(basename "$LIB"). Ne pas éditer."

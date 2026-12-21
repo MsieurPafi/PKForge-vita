@@ -111,3 +111,14 @@
 
 - **Choix :** `tools/build-runtime-dev.sh` builde `build/vita/runtime-src` (sources épinglées + `patches/runtime/`), comme `tools/build-runtime.sh`.
 - **Raison :** les patchs sont gardés par `HOST_VITA` ou propres à ARM ; G0 vérifie à chaque build qu'ils ne cassent rien sur la machine de dev.
+
+## D19 — System.Native pour la Vita
+
+- **Contexte :** phase 2. Le `configure.cmake` de `src/native/libs` teste les fonctions par compilation et lien. Or newlib de VitaSDK déclare et lie beaucoup de fonctions POSIX qui ne font rien d'utile, et `ino_t` n'y fait que 16 bits.
+- **Choix :**
+  - **`pal_config.h` écrit à la main** (`vita/native/pal_config.h`) : tout à 0, sauf 16 entrées justifiées en commentaire. `HAVE_PTHREAD_CONDATTR_SETCLOCK = 0` (bug 9 : `LowLevelMonitor_TimedWait` calcule alors sa deadline avec `gettimeofday`, en temps réel, comme pthread de VitaSDK).
+  - **Build dédié** `vita/native/CMakeLists.txt`, sur les sources patchées. Variantes WASI pour processus, signaux, `dlopen`, montages et uid (elles renvoient déjà des erreurs propres). Headers de compatibilité `sys/mman.h`, `sys/ioctl.h`, `sys/uio.h` dans `vita/native/compat/`.
+  - **Réseau non compilé** (règle 8). `tools/gen-native-stubs.sh` compare `entrypoints.c` à la bibliothèque et génère un stub bruyant pour chaque manquant : 78, tous réseau. La table P/Invoke couvre ainsi les 253 points d'entrée.
+  - **Patchs** 0010 (minipal : id de thread par `sceKernelGetThreadId`, aléa cryptographique par `sceKernelGetRandomNumber`) et 0011 (System.Native : `FLock` et `LockFileRegion` simulés, bug 12 ; `MkNod` ENOTSUP ; `GetFileSystemType` = inconnu).
+  - **Chemins et inodes dans le shim libc** (`vita/shim/fs.c`, `ld --wrap`) plutôt que dans System.Native : un seul endroit, qui couvre aussi les accès de Mono. Le chemin est gardé à partir du dernier préfixe `xxx:` (bug 13). `st_ino` est un hachage du chemin normalisé, noté aussi par fd pour `fstat` (bug 14).
+- **Limites connues :** inode sur 16 bits, donc une collision possible sur 65 536 entre deux fichiers. Ça ne gêne que la détection « même fichier » (copie sur soi-même), pas PKHeX. `readdir` reste celui de newlib : le test P2 vérifie sur console qu'il se termine (bug 16) avant d'envisager `sceIoDread`.

@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: pkforge-vita <pkforge-vita@invalid>
 Date: Mon, 21 Dec 2026 10:34:31 +0000
-Subject: [PATCH 4/9] =?UTF-8?q?arm=20:=20ARMv7,=20Thumb-2=20et=20VFP=20har?=
- =?UTF-8?q?d-float=20fix=C3=A9s=20pour=20la=20Vita?=
+Subject: [PATCH] =?UTF-8?q?arm=20:=20ARMv7,=20Thumb-2=20et=20VFP=20hard-fl?=
+ =?UTF-8?q?oat=20fix=C3=A9s=20pour=20la=20Vita?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
