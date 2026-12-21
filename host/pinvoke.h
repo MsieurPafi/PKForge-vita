@@ -8,6 +8,10 @@ typedef struct {
 
 // Table générée par tools/gen-pinvoke-table.sh.
 extern const PinvokeEntry probe_system_native_table[];
+#ifdef PKPROBE_HAVE_SKIA
+// libSkiaSharp lié dans l'hôte (U1, host/skia.cmake).
+extern const PinvokeEntry probe_skiasharp_table[];
+#endif
 
 // Branché sur Mono via la propriété PINVOKE_OVERRIDE de monovm_initialize.
 void *probe_pinvoke_override (const char *library, const char *entrypoint);

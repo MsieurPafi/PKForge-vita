@@ -1,0 +1,31 @@
+# Piste UI (U1) : libSkiaSharp lié statiquement dans l'hôte, avec sa table
+# P/Invoke (bibliothèque « libSkiaSharp »). Facultatif : sans build de Skia
+# (tools/build-skia.sh), l'hôte se construit comme avant.
+#
+# pkprobe_link_skia(<cible> <dossier du build Skia> <nm> [libs système…])
+function(pkprobe_link_skia target skia_build nm)
+  set(skia_libs
+    "${skia_build}/libSkiaSharp.a" "${skia_build}/libskottie.a" "${skia_build}/libsksg.a"
+    "${skia_build}/libskshaper.a" "${skia_build}/libskresources.a" "${skia_build}/libskia.a"
+    "${skia_build}/libskcms.a")
+  if(NOT EXISTS "${skia_build}/libskia.a")
+    message(STATUS "Skia absent (${skia_build}) : hôte sans SkiaSharp")
+    return()
+  endif()
+  message(STATUS "Skia : ${skia_build}")
+  list(APPEND skia_libs "${skia_build}/libSkiaSharp-stubs.a")
+  set(table "${CMAKE_CURRENT_BINARY_DIR}/pinvoke_skiasharp.c")
+  set(others ${skia_libs})
+  list(REMOVE_AT others 0)
+  add_custom_command(
+    OUTPUT "${table}"
+    COMMAND ${CMAKE_COMMAND} -E env "PINVOKE_PREFIX=^(sk|gr|skottie|sksg|skresources)_" "PINVOKE_TABLE=probe_skiasharp_table"
+      "${PKPROBE_ROOT}/tools/gen-pinvoke-table.sh" "${skia_build}/libSkiaSharp.a" "${table}" "${nm}" ${others}
+    DEPENDS ${skia_libs} "${PKPROBE_ROOT}/tools/gen-pinvoke-table.sh"
+    COMMENT "table P/Invoke de SkiaSharp"
+    VERBATIM)
+  target_sources(${target} PRIVATE "${table}")
+  target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA=1)
+  # L'API C (dans libskia) appelle skottie, sksg… qui rappellent libskia : un groupe.
+  target_link_libraries(${target} PRIVATE "-Wl,--start-group" ${skia_libs} "-Wl,--end-group" ${ARGN})
+endfunction()

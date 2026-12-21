@@ -9,7 +9,7 @@
 
 #include "pinvoke.h"
 
-#define MAX_TRACKED 512
+#define MAX_TRACKED 1024
 
 typedef struct {
 	char *key;
@@ -57,6 +57,17 @@ probe_pinvoke_override (const char *library, const char *entrypoint)
 			}
 		}
 	}
+#ifdef PKPROBE_HAVE_SKIA
+	// SkiaSharp : [DllImport("libSkiaSharp")], plus de 900 points d'entrée.
+	if (lib_is (library, "SkiaSharp")) {
+		for (const PinvokeEntry *e = probe_skiasharp_table; e->name; e++) {
+			if (!strcmp (e->name, entrypoint)) {
+				already_seen (library, entrypoint, 1);
+				return e->fn;
+			}
+		}
+	}
+#endif
 	// CoreLib du pack android logue par liblog (PHASE0.md, étape 2).
 	if (lib_is (library, "log") && !strcmp (entrypoint, "__android_log_print")) {
 		already_seen (library, entrypoint, 1);

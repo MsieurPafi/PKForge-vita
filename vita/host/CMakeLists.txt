@@ -18,6 +18,14 @@ set(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${PKPROBE_ROOT}/vita/mono-link.cmake")
 
 add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c")
+# U1 : SkiaSharp (tools/build-skia.sh) et l'affichage par vita2d. Les libs de
+# VitaSDK passent avant celles de pkprobe_vita_link (stdc++, pthread, zlib de Mono).
+include("${PKPROBE_ROOT}/host/skia.cmake")
+pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
+# Skia (clang) a des enums de 4 octets, VitaSDK (GCC) des enums « small » :
+# voulu, voir tools/build-skia.sh. On coupe l'avertissement, répété par objet.
+target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
+target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)
