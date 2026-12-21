@@ -23,6 +23,8 @@ CONFIG="${CONFIG:-Debug}"
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 
 log() { printf '[build-host] %s\n' "$*"; }
+# shellcheck source=tools/appdata.sh
+. "$ROOT/tools/appdata.sh"
 
 if [ -z "${VITASDK:-}" ] || [ ! -x "$VITASDK/bin/arm-vita-eabi-gcc" ]; then
   echo "ERREUR : VITASDK n'est pas défini ou incomplet (tools/fetch-vitasdk.sh l'installe)" >&2
@@ -56,6 +58,7 @@ for app in "${APPS[@]}"; do
   for d in "$ROOT/managed/$app/"*.pk3; do
     if [ -f "$d" ]; then log "  données : $(basename "$d")"; cp "$d" "$OUT/app/"; fi
   done
+  copy_appdata "$app" "$OUT/app"
 done
 echo "${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
 log "app.txt : $(cat "$OUT/app/app.txt")"

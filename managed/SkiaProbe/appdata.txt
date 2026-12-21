@@ -1,0 +1,5 @@
+# Données copiées dans le dossier d'app par tools/build-host.sh (et run-dev.sh) :
+# <source, relative à external/PKForge/src/PKForge.App/Resources> <destination>
+Fonts/MPLUSRounded1c-Bold.ttf fonts/MPLUSRounded1c-Bold.ttf
+Showdown/icons.png ui/icons.png
+GameArt/emerald.png ui/wallpaper.png

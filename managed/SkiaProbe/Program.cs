@@ -1,0 +1,154 @@
+// U1 (PLAN.md, phase 6.3) : SkiaSharp managé, sur le Mono de la piste runtime, peint une
+// vraie vue de PKForge.Chrome (la vue d'ensemble des boîtes, BankOverviewPaint) dans un
+// buffer 960×544, que l'hôte affiche (vita2d sur la Vita, rien en G0).
+//
+// Mesures : chargement de la police et des icônes, première peinture (à froid), images
+// par seconde sur une vue statique et pendant un défilement, coût du raster seul, mémoire.
+// Repères (PLAN.md) : ≥ 30 i/s en statique, ≥ 20 i/s en animation.
+//
+// Données (copiées par tools/build-host.sh, voir appdata.txt) : fonts/, ui/icons.png,
+// ui/wallpaper.png. Sorties : frame.png (première image) et skia.json.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using PKForge.Chrome;
+using SkiaSharp;
+
+namespace PkProbe;
+
+public static class Program
+{
+    const int Width = 960, Height = 544;
+    const int Boxes = 12;
+
+    public static int Main(string[] args)
+    {
+        var report = new Dictionary<string, object>();
+        double t0 = Out.UptimeMs();
+        Out.Log($"SkiaProbe : debut ({(Out.OnMono ? "mono" : "coreclr")}), memoire {Mb(Out.ProcessMemory())} Mo");
+
+        // 1. SkiaSharp lui-même : premier P/Invoke, version du natif.
+        var sw = Stopwatch.StartNew();
+        string native = SkiaSharpVersion.Native.ToString();
+        report["skiasharp_init_ms"] = sw.Elapsed.TotalMilliseconds;
+        Out.Log($"SkiaSharp {typeof(SKCanvas).Assembly.GetName().Version}, natif {native}, en {sw.Elapsed.TotalMilliseconds:F1} ms");
+
+        // 2. Ressources à froid : police (FreeType) et planche d'icônes (PNG).
+        sw.Restart();
+        using var face = SKTypeface.FromFile(Path.Combine("fonts", "MPLUSRounded1c-Bold.ttf"));
+        report["font_ms"] = sw.Elapsed.TotalMilliseconds;
+        if (face == null) { Out.Log("U1: ECHEC, police illisible"); return 1; }
+        Out.Log($"police : {face.FamilyName}, en {sw.Elapsed.TotalMilliseconds:F1} ms");
+
+        sw.Restart();
+        using var sheetBitmap = SKBitmap.Decode(Path.Combine("ui", "icons.png"));
+        using var wallBitmap = SKBitmap.Decode(Path.Combine("ui", "wallpaper.png"));
+        report["png_decode_ms"] = sw.Elapsed.TotalMilliseconds;
+        if (sheetBitmap == null || wallBitmap == null) { Out.Log("U1: ECHEC, PNG illisible"); return 1; }
+        Out.Log($"PNG : icones {sheetBitmap.Width}x{sheetBitmap.Height}, fond {wallBitmap.Width}x{wallBitmap.Height}, decodes en {sw.Elapsed.TotalMilliseconds:F1} ms");
+
+        // 3. La scène : 12 boîtes de 30 icônes (40×30), comme une Bank remplie.
+        sw.Restart();
+        using var sheet = SKImage.FromBitmap(sheetBitmap);
+        using var wallpaper = SKImage.FromBitmap(wallBitmap);
+        int perRow = sheet.Width / 40, iconCount = perRow * (sheet.Height / 30);
+        var icons = new List<SKImage>();
+        for (int i = 0; i < Boxes * 30; i++)
+        {
+            int n = 1 + (i * 7) % (iconCount - 1);
+            icons.Add(sheet.Subset(new SKRectI(n % perRow * 40, n / perRow * 30, n % perRow * 40 + 40, n / perRow * 30 + 30)));
+        }
+        var cards = Enumerable.Range(0, Boxes).Select(b => new BankOverviewCard(
+            b, $"Boite {b + 1}", 30 - b, Locked: false, LivingDex: b == 0,
+            Icons: icons.Skip(b * 30).Take(30).Select(x => (SKImage?)x).ToList(),
+            Wallpaper: b % 3 == 0 ? wallpaper : null,
+            WallpaperAverage: StoragePaint.AverageColor(wallBitmap),
+            Tone: SKColor.FromHsl(b * 30 % 360, 55, 45))).ToList();
+        var runs = new List<BankOverviewRun> { new("Kanto", Enumerable.Range(0, 4).ToList()), new(null, Enumerable.Range(4, Boxes - 4).ToList()) };
+        var layout = BankOverviewPaint.Layout(runs, new SKSizeI(Width, Height));
+        float maxScroll = Math.Max(0, layout.ContentHeight - layout.Viewport.Height);
+        BankOverviewScene Scene(int cursor, float scroll) => new(cards, runs, "All boxes", true, cursor, scroll, null, false,
+            $"{Boxes} boites", new List<(string, string)> { ("A", "Open"), ("Y", "Move"), ("B", "Back") }, StoragePaint.WallpaperStyle.Veiled, null);
+        report["scene_ms"] = sw.Elapsed.TotalMilliseconds;
+        Out.Log($"scene : {Boxes} boites, {icons.Count} icones, defilement max {maxScroll:F0}, preparee en {sw.Elapsed.TotalMilliseconds:F1} ms");
+
+        var info = new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var surface = SKSurface.Create(info);
+        if (surface == null) { Out.Log("U1: ECHEC, SKSurface.Create raster a echoue"); return 1; }
+        var canvas = surface.Canvas;
+        using var pixmap = surface.PeekPixels();
+
+        // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
+        sw.Restart();
+        canvas.Clear(SKColors.Black);
+        BankOverviewPaint.Paint(canvas, info, Scene(0, 0), face);
+        canvas.Flush();
+        double first = sw.Elapsed.TotalMilliseconds;
+        report["first_paint_ms"] = first;
+        Present(pixmap);
+        Out.Log($"premiere peinture : {first:F1} ms");
+        using (var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100))
+            File.WriteAllBytes("frame.png", png.ToArray());
+
+        // 5. Vue statique : la même scène repeinte, 60 images ou 20 s au plus.
+        var stat = Frames("statique", 60, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, Scene(0, 0), face); }, pixmap);
+        report["static_fps"] = stat.Fps; report["static_paint_ms"] = stat.Paint; report["present_ms"] = stat.Present;
+
+        // 6. Animation : défilement de haut en bas, le curseur suit, 120 images ou 30 s au plus.
+        var anim = Frames("defilement", 120, 30000, i =>
+        {
+            float t = (i % 60) / 59f;
+            canvas.Clear(SKColors.Black);
+            BankOverviewPaint.Paint(canvas, info, Scene((int)(t * (Boxes - 1)), t * maxScroll), face);
+        }, pixmap);
+        report["anim_fps"] = anim.Fps; report["anim_paint_ms"] = anim.Paint;
+
+        // 7. Raster seul, presque sans code managé : dégradé plein écran et image mise à l'échelle.
+        using var grad = new SKPaint { Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(Width, Height),
+            new[] { SKColors.MidnightBlue, SKColors.Teal }, SKShaderTileMode.Clamp) };
+        var raster = Frames("raster seul", 60, 15000, i =>
+        {
+            canvas.DrawRect(0, 0, Width, Height, grad);
+            canvas.DrawImage(wallpaper, new SKRect(i % 40, 0, Width - 40 + i % 40, Height), new SKSamplingOptions(SKFilterMode.Linear));
+        }, pixmap);
+        report["raster_fps"] = raster.Fps; report["raster_paint_ms"] = raster.Paint;
+
+        report["gc_heap_mb"] = Mb(GC.GetTotalMemory(false));
+        report["process_mb"] = Mb(Out.ProcessMemory());
+        report["total_ms"] = Out.UptimeMs() - t0;
+        File.WriteAllText("skia.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport dans skia.json, image dans frame.png");
+        bool ok = stat.Fps >= 30 && anim.Fps >= 20;
+        Out.Log(ok ? "U1: OK" : $"U1: LENT (statique {stat.Fps:F1} i/s, defilement {anim.Fps:F1} i/s ; reperes 30 et 20)");
+        return 0;
+    }
+
+    record struct Result(double Fps, double Paint, double Present);
+
+    static Result Frames(string name, int maxFrames, double maxMs, Action<int> paint, SKPixmap pixmap)
+    {
+        var total = Stopwatch.StartNew();
+        var sw = new Stopwatch();
+        double paintMs = 0, presentMs = 0;
+        int n = 0;
+        while (n < maxFrames && total.Elapsed.TotalMilliseconds < maxMs)
+        {
+            sw.Restart();
+            paint(n);
+            paintMs += sw.Elapsed.TotalMilliseconds;
+            presentMs += Present(pixmap);
+            n++;
+        }
+        double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;
+        Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
+        return new Result(fps, paintMs / n, presentMs / n);
+    }
+
+    static double Present(SKPixmap pixmap) =>
+        Out.OnMono ? Native.Present(pixmap.GetPixels(), pixmap.Width, pixmap.Height, pixmap.RowBytes) : 0;
+
+    static long Mb(long bytes) => bytes < 0 ? -1 : bytes / 1024 / 1024;
+}

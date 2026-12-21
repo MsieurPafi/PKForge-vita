@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- U1 (PLAN.md, phase 6.3) : SkiaSharp managé sur le Mono de la piste runtime,
+       qui peint une vraie vue de PKForge.Chrome. libSkiaSharp est lié dans l'hôte
+       (tools/build-skia.sh) : seule la partie managée vient du paquet. -->
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.116.1" />
+    <ProjectReference Include="../../external/PKForge/src/PKForge.Chrome/PKForge.Chrome.csproj" />
+  </ItemGroup>
+</Project>
