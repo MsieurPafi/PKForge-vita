@@ -44,3 +44,34 @@ readlink (const char *path, char *buf, size_t bufsiz)
 	errno = EINVAL;
 	return -1;
 }
+
+/* Pas de liens symboliques ni de FIFO sur la Vita (System.Native : SymLink, MkFifo). */
+int
+symlink (const char *target, const char *linkpath)
+{
+	static int logged;
+	vita_shim_log_once (&logged, "symlink(%s) : pas de liens symboliques, ENOSYS", linkpath);
+	errno = ENOSYS;
+	return -1;
+}
+
+int
+mkfifo (const char *path, mode_t mode)
+{
+	static int logged;
+	vita_shim_log_once (&logged, "mkfifo(%s) : pas de FIFO, ENOSYS", path);
+	errno = ENOSYS;
+	return -1;
+}
+
+/*
+ * sync : newlib de VitaSDK n'a pas de cache d'écriture global à vider. Les
+ * fichiers ouverts se vident par fsync (sceIoSyncByFd). sync ne peut pas
+ * signaler d'erreur (void) : on logue une fois pour que l'appel se voie.
+ */
+void
+sync (void)
+{
+	static int logged;
+	vita_shim_log_once (&logged, "sync : rien à vider globalement sur la Vita (fsync par fichier)");
+}

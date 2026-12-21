@@ -1,0 +1,13 @@
+/* vita-shim : fonctions partagées avec l'hôte et les tests. */
+#pragma once
+#include <stddef.h>
+#include <sys/types.h>
+
+/* Une ligne de log la première fois seulement (*flag passe à 1). */
+void vita_shim_log_once (int *flag, const char *fmt, ...);
+
+/* Chemin à partir du dernier préfixe « xxx: », « // » réduits (fs.c). */
+const char *vita_path_normalize (const char *in, char *out, size_t outsize);
+
+/* Inode synthétique d'un chemin normalisé, jamais 0 (fs.c). */
+ino_t vita_path_inode (const char *normalized);
