@@ -1,5 +1,29 @@
 # Journal
 
+## 21/12/2026 (fin d'après-midi) — Run console 4 : fichiers OK, abort dans les horloges
+
+Build sur le Mac de Côme avec VitaSDK `sdk-snapshot-20260825.611.1` installé dans `~/vitasdk-2026` (gcc 15.2.0, mêmes newlib `64aa7aa` et pthread-embedded `11d2e57` que l'épinglage). Le VitaSDK de 2024 du Mac (gcc 10.3) ne compile pas `semaphore.h` seul : Mono partait dans sa branche Windows. Eboot `97077fe5…` (commit `65c6b46`).
+
+```
+P2: table P/Invoke OK : 253 entrées (attendu 253), Open trouvé
+P2: chemins normalisés OK : 5 cas
+P2: getcwd = [app0:]
+P2: Open (chemin doublé) OK : fd 4, errno 0
+P2: Write/LSeek/PRead OK : write 17, lseek 0, pread 17 [PKForge sur Vita]
+P2: FLock OK : 0 (bug 12, verrou simulé)
+P2: FTruncate/FStat OK : ftruncate 0, fstat 0, taille 4
+P2: inodes distincts OK : a 61209 (fstat 61209), b 23006, stat 0/0
+P2: OpenDir/ReadDir finit OK : 2 entrées, fin -1, a 1, b 1
+P2: Rename/Unlink/RmDir OK : rename 0, unlink 0/0, rmdir 0
+P2: Stat d'un absent -> ENOENT OK : stat -1, erreur PAL 0x1002d (ENOENT = 0x1002d)
+```
+
+- Bugs 12 à 16 réglés sur console. `readdir` de newlib se termine (bug 16 absent avec ce VitaSDK).
+- `getcwd` vaut `app0:` : le répertoire courant n'est pas `ux0:data/pkprobe`. L'hôte de la phase 3 devra faire son `chdir` (D8).
+- **Abort** juste après, dans le test des horloges. Dump `psp2core-1797870338…` : undefined instruction dans `_kill_r`. La pile remonte à `abort` ← `__assert_func` ← `minipal_lowres_ticks` (`time.c:123`). `CLOCK_MONOTONIC_COARSE` est défini par newlib mais refusé par `clock_gettime`, comme sur emscripten. Corrigé par le patch 0012, qui repasse par `CLOCK_MONOTONIC` comme emscripten. Mono utilise aussi minipal : sans ce patch, il aurait fait abort en phase 3.
+- Les tests suivants (aléa, getrusage, LowLevelMonitor) n'ont pas tourné : ce sera le run 5.
+
+
 ## 21/12/2026 (soir) — Phase 2 : System.Native lié dans l'eboot
 
 **Fait :**
