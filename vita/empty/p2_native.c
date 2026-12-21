@@ -168,9 +168,9 @@ test_time (void)
 		hires_ms, (long long)freq, lowres_ms);
 	check (hires_ms >= 90 && hires_ms < 200 && lowres_ms >= 80 && lowres_ms < 220, "horloges monotones", detail);
 
-	/* Ticks .NET depuis l'an 1 : 2026 vaut environ 6,39e17. */
+	/* Ticks de 100 ns depuis l'epoch Unix (pal_datetime.c). */
 	int64_t ticks = SystemNative_GetSystemTimeAsTicks ();
-	int year = 1 + (int)(ticks / 10000000LL / 31556952LL);
+	int year = 1970 + (int)(ticks / 10000000LL / 31556952LL);
 	snprintf (detail, sizeof (detail), "année ~%d", year);
 	check (year >= 2024 && year < 2100, "GetSystemTimeAsTicks", detail);
 }
@@ -200,7 +200,7 @@ test_misc (void)
 	int64_t page = SystemNative_SysConf (PAL_SC_PAGESIZE);
 	int64_t tck = SystemNative_SysConf (PAL_SC_CLK_TCK);
 	snprintf (detail, sizeof (detail), "page %lld, clk_tck %lld", (long long)page, (long long)tck);
-	check (page > 0, "SysConf", detail);
+	check (page == 4096 && tck > 0, "SysConf", detail);
 
 	char *home = SystemNative_GetEnv ("HOME");
 	plog ("P2: GetEnv(HOME) = %s", home ? home : "(null)");
@@ -212,7 +212,7 @@ test_misc (void)
 	int gr = getrusage (RUSAGE_SELF, &ru);
 	snprintf (detail, sizeof (detail), "getrusage %d errno %d, user %ld.%06ld s", gr, errno,
 		(long)ru.ru_utime.tv_sec, (long)ru.ru_utime.tv_usec);
-	check (gr == 0, "getrusage (bug 6)", detail);
+	check (gr == 0, "getrusage (bug 6, shim : zéros)", detail);
 	ProcessCpuInformation cpu;
 	memset (&cpu, 0, sizeof (cpu));
 	double u = SystemNative_GetCpuUtilization (&cpu);
