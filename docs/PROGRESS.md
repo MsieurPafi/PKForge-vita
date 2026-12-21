@@ -1,5 +1,22 @@
 # Journal
 
+## 21/12/2026 (soir) — Phase 4 : chemins absolus pour .NET, batterie reprenable
+
+**Fait :**
+- `getcwd` du shim renvoie `/ux0:/data/pkprobe` (D21). Pour .NET et Mono, un chemin absolu commence par `/`. Le shim retire ce `/` à l'appel suivant.
+- Batterie (PLAN.md, phase 4) : chaque résultat est ajouté et flushé dans `battery.txt`, avec une ligne `START` avant chaque test. Avec `Battery.dll --resume` dans `app.txt`, les tests déjà tentés sont sautés, et le bilan porte sur toute la batterie : un `START` sans résultat compte comme un crash.
+- `files.two-open` : sur la Vita, la seconde ouverture réussit, comme attendu avec le verrou simulé (D19, bug 12). L'hôte passe `PKPROBE_PLATFORM` = `vita` ou `dev` au code managé.
+- `thread.lock` : délai de 30 s, résultat exact exigé, durée loguée.
+- G0 : 39/39. `--resume` et les filtres ont été vérifiés.
+
+**Run console à faire :**
+- `tools/build-runtime.sh`, `tools/build-host.sh Battery Hello` (`app.txt` = `Battery.dll`), puis `tools/deploy.sh --no-lib`.
+- Attendu : `Battery : 39 PASS, 0 FAIL`, puis `G2: OK`, sans le dlopen à préfixe doublé. `files.two-open` doit indiquer `verrou=False (simulé)`, et `thread.lock` sa durée.
+- Échecs possibles :
+  - encore `IndexOutOfRangeException` dans `files.*` : la piste du chemin absolu est fausse ; relancer avec `Battery.dll files` pour isoler ;
+  - `thread.lock` incomplet après 30 s : un vrai problème de verrou.
+
+
 ## 21/12/2026 (soir) — Run console 8 : G1a et G1b passent sur la Vita
 
 Eboot `2244b68f…` (commit `6993746`). Aucun nouveau dump pendant les deux lancements.

@@ -134,3 +134,9 @@
   - **Mémoire** pour `Native.SystemMemoryUsed` : `mallinfo().uordblks`, les octets alloués dans le tas newlib de 192 Mo.
   - **Fin :** l'hôte attend une touche pendant 30 s au plus, puis quitte. Côme peut lire l'écran, et un run lancé à distance ne reste pas bloqué.
   - **Déploiement** (`tools/deploy.sh`) : seuls `eboot.bin` de l'app installée et `ux0:data/pkprobe/` sont remplacés. L'ancien eboot est sauvegardé avant.
+
+## D21 — Répertoire courant « /ux0:/… »
+
+- **Contexte :** run console 8. Le répertoire courant vaut `ux0:/data/pkprobe`. Pour .NET sous Unix (`Path.IsPathRooted`) comme pour Mono (`g_path_is_absolute`), un chemin est absolu seulement s'il commence par `/`. Résultat : les tests `files.*` levaient `IndexOutOfRangeException`, et Mono doublait le préfixe (`ux0:/data/pkprobe/ux0:/data/pkprobe/lib/…`).
+- **Options :** patcher `Path` dans CoreLib (hors de question : CoreLib vient du pack, pas de notre build) ; patcher Mono ; ou présenter des chemins absolus « à la Unix ».
+- **Choix :** `getcwd` (shim, `--wrap`) ajoute un `/` devant un préfixe de périphérique. Les chemins complets deviennent `/ux0:/data/pkprobe/…`, que la normalisation du shim (`vita/shim/fs.c`) ramène à `ux0:/…` au moment de l'appel système. Aucun patch du runtime, et le même mécanisme couvre .NET et Mono.
