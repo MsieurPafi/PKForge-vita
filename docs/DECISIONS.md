@@ -122,3 +122,15 @@
   - **Patchs** 0010 (minipal : id de thread par `sceKernelGetThreadId`, aléa cryptographique par `sceKernelGetRandomNumber`) et 0011 (System.Native : `FLock` et `LockFileRegion` simulés, bug 12 ; `MkNod` ENOTSUP ; `GetFileSystemType` = inconnu).
   - **Chemins et inodes dans le shim libc** (`vita/shim/fs.c`, `ld --wrap`) plutôt que dans System.Native : un seul endroit, qui couvre aussi les accès de Mono. Le chemin est gardé à partir du dernier préfixe `xxx:` (bug 13). `st_ino` est un hachage du chemin normalisé, noté aussi par fd pour `fstat` (bug 14).
 - **Limites connues :** inode sur 16 bits, donc une collision possible sur 65 536 entre deux fichiers. Ça ne gêne que la détection « même fichier » (copie sur soi-même), pas PKHeX. `readdir` reste celui de newlib : le test P2 vérifie sur console qu'il se termine (bug 16) avant d'envisager `sceIoDread`.
+
+## D20 — Hôte Vita
+
+- **Contexte :** phase 3. L'hôte de G0 (`host/main.c`) prend le dossier d'app et l'assembly en arguments. Une app Vita n'a pas d'arguments, et son thread principal a une petite pile.
+- **Choix :**
+  - **Une seule source** pour G0 et la Vita (`host/main.c`, branches `__vita__`). L'eboot est buildé par `vita/host/` avec le même lien que l'eboot vide (`vita/mono-link.cmake`).
+  - **Dossier d'app fixe** `ux0:data/pkprobe` (D8) : `chdir` dedans, puisque le répertoire courant vaut `app0:` au démarrage (run 4). Assembly et arguments lus dans `app.txt`, une ligne, `Hello.dll` par défaut. Changer d'app ne demande ni rebuild ni réinstallation.
+  - **Mono dans un pthread à pile de 8 Mo.**
+  - **liblog** : `__android_log_print`, appelé par CoreLib, est résolu statiquement vers le log de l'hôte (aussi en G0).
+  - **Mémoire** pour `Native.SystemMemoryUsed` : `mallinfo().uordblks`, les octets alloués dans le tas newlib de 192 Mo.
+  - **Fin :** l'hôte attend une touche pendant 30 s au plus, puis quitte. Côme peut lire l'écran, et un run lancé à distance ne reste pas bloqué.
+  - **Déploiement** (`tools/deploy.sh`) : seuls `eboot.bin` de l'app installée et `ux0:data/pkprobe/` sont remplacés. L'ancien eboot est sauvegardé avant.

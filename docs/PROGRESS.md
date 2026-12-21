@@ -1,5 +1,41 @@
 # Journal
 
+## 21/12/2026 (soir) — Phase 3 : hôte Vita prêt, run G1a/G1b à faire
+
+**Fait :**
+- `host/main.c` tourne aussi sur la Vita (D20). Eboot `vita/host/`, avec le même lien que l'eboot vide (`vita/mono-link.cmake`).
+- `tools/build-host.sh [App...]` builde l'eboot et prépare `build/vita/app/` : `lib/` contient les 172 assemblies du pack android-arm, plus les apps et `app.txt`, soit 23 Mo.
+- `tools/deploy.sh` envoie le tout par vitacompanion et lance l'app.
+- G0 refait avec l'hôte modifié : Hello passe (`G1b: OK`, Main → 42).
+
+**Run console à faire** (même app PKFP00001) :
+- `tools/build-runtime.sh`, `tools/build-host.sh Hello Battery`, puis `tools/deploy.sh`. Lire `ux0:data/pkprobe/log.txt`.
+- Si Hello passe, écrire `Battery.dll` dans `ux0:data/pkprobe/app.txt` et relancer (bonus, préfigure G2).
+- Attendu pour Hello :
+
+```
+pkprobe : demarrage, app ux0:data/pkprobe/Hello.dll
+getcwd = ux0:data/pkprobe
+TPA : 172 assemblies dans lib/ + Hello.dll
+monovm_initialize -> 0
+mode d'execution : interpreteur
+G1a: mono_jit_init_version ok en … ms
+Hello depuis le code manage
+interpolation : 42 | 3.50 | 1970-01-01
+exception attrapee : exception de test
+memoire : GC … Ko, processus … Mo
+G1b: OK
+Main a retourne 42
+```
+
+- Échecs possibles :
+  - plus rien après `mode d'execution` : crash dans l'init de Mono, lire le dump ;
+  - `impossible d'ouvrir lib` : chemin ou `chdir` ;
+  - des `PINVOKE REFUSE` : un point d'entrée manquant ;
+  - une exception à l'interpolation ou au `throw` : marshaling ou unwinding ARM.
+- Pour Battery, `files.two-open` devrait échouer : le verrou est simulé (bug 12, PHASE0.md).
+
+
 ## 21/12/2026 (soir) — Run console 6 : P2 passe en entier
 
 Eboot `5bf14b97…` (commit `4fe6f5d`). Pas de nouveau dump.
