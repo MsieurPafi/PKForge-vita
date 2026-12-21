@@ -46,6 +46,16 @@ Configuration visée : `skia_enable_ganesh=false`, `skia_use_gl=false`, `skia_us
 - **C++** : m116 demande C++17. GCC 15 et clang 18 conviennent, mais l'en-tête `<thread>` et les `std::mutex` de la libstdc++ de VitaSDK sont à vérifier.
 - **Affichage** : Skia dessine dans un buffer CPU 960×544 (RGBA), copié dans une texture vita2d ou SDL2 à chaque image. Le Cortex-A9 à 444 MHz est la vraie inconnue : c'est ce que mesure U1.
 
+### Build (6.2) : réussi à la première approche
+
+- `tools/fetch-skia.sh` puis `tools/build-skia.sh` (D23) : `libskia.a` (8 Mo), `libSkiaSharp.a`, skottie, sksg, skshaper, skresources, skcms. Aucun patch de Skia : `-DSK_BUILD_FOR_UNIX` (sinon Skia se croit sur Mac) et le `sys/mman.h` de compatibilité de `vita/native` suffisent.
+- Trois pièges rencontrés et réglés :
+  - **TLS :** VitaSDK utilise le TLS émulé (`__emutls_get_address`). Clang doit le suivre (`-femulated-tls`), sinon `__aeabi_read_tp` reste non résolu.
+  - **PIC :** gn ajoute `-fPIC`, et `vita-elf-create` refuse les relocations GOT (« Invalid relocation type 96 »). Les wrappers remettent `-fno-pic` après les arguments de gn.
+  - **Taille des enums :** GCC de VitaSDK fait des enums « small ». Avec `-fshort-enums`, les `static_assert` de l'API C de SkiaSharp échouent (`sk_imageinfo_t` 16 octets contre 20). On garde donc des enums de 4 octets côté Skia (D23).
+- L'eboot de l'hôte avec Skia et vita2d fait 4,6 Mo.
+- **G0 (Linux x64, interpréteur Mono) :** SkiaProbe peint la vue d'ensemble des boîtes de `PKForge.Chrome` (12 boîtes, 360 icônes) : première peinture 45 ms, 140 i/s en statique, 146 i/s en défilement, 54 Mo. Image : `docs/images/u1-g0-frame.png`. Ce n'est pas un chiffre Vita : c'est U1 sur console qui compte.
+
 ## 2. Inventaire de `PKForge.App` (6.4)
 
 ### Volume

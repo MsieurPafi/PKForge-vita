@@ -1,5 +1,39 @@
 # Journal
 
+## 21/12/2026 (soir) — Phase 6 : étude UI, Skia compilé pour la Vita, SkiaProbe en G0
+
+**Fait :**
+- `docs/UI_STUDY.md` : étude de Skia (6.1), inventaire de `PKForge.App` (6.4), estimations R1, R2 et R3, avec une recommandation provisoire (R1, repli R3).
+- 6.2 : `libSkiaSharp` raster seul compile pour la Vita avec clang, à la première approche, sans patch de Skia (D23). Scripts `tools/fetch-skia.sh` et `tools/build-skia.sh` (`DEV=1` pour G0).
+- L'hôte lie Skia s'il est buildé : seconde table P/Invoke (`libSkiaSharp`, 912 entrées), stubs bruyants pour le GPU et les encodeurs JPEG et WebP, et `Native.Present`, qui affiche par vita2d.
+- `managed/SkiaProbe` (U1) : la vue d'ensemble des boîtes de `PKForge.Chrome` (12 boîtes, 360 icônes, police M PLUS Rounded), en statique, en défilement, puis en raster seul. Ses données (police, planche d'icônes, fond) viennent des ressources de PKForge par `managed/SkiaProbe/appdata.txt`.
+
+**G0** (Linux x64, interpréteur) :
+
+```
+[     57.3] SkiaSharp 3.116.0.0, natif 116.0, en 11.3 ms
+[    121.7] police : Rounded Mplus 1c Bold, en 64.3 ms
+[    324.0] premiere peinture : 44.8 ms
+[    793.0] statique : 60 images en 428 ms, 140.1 i/s (peinture 7.1 ms, affichage 0.0 ms par image)
+[   1614.7] defilement : 120 images en 822 ms, 146.1 i/s (peinture 6.8 ms, affichage 0.0 ms par image)
+[   1931.8] raster seul : 60 images en 317 ms, 189.3 i/s (peinture 5.3 ms, affichage 0.0 ms par image)
+[   2102.4] U1: OK
+[   2103.2] P/Invoke : 116 symboles resolus statiquement, 0 refuses
+```
+
+Hello et la batterie (39/39) passent toujours avec l'hôte qui lie Skia.
+
+**Run console à faire (run 11, U1) :**
+- Mac : `tools/fetch-skia.sh`, puis `VITASDK=~/vitasdk-2026 tools/build-skia.sh`. Si `gn` n'est pas dans le PATH, le script prend celui que Skia télécharge dans `external/skia/bin` (rien d'installé sur le système). Le compilateur est le clang d'Xcode.
+- Puis `tools/build-runtime.sh`, `tools/build-host.sh SkiaProbe PkProbe Battery Hello` (`app.txt` = `SkiaProbe.dll`) et `tools/deploy.sh --no-lib`.
+- Attendu : l'écran de la Vita montre la vue des boîtes, qui défile. Dans le log : `affichage : vita2d, texture 960x544`, la `premiere peinture`, les lignes `statique`, `defilement` et `raster seul` avec leurs i/s, puis `U1: OK` (≥ 30 i/s en statique et ≥ 20 en défilement) ou `U1: LENT` avec les chiffres. Récupérer `skia.json` et `frame.png`.
+- Signes d'échec :
+  - crash au premier appel de SkiaSharp : table P/Invoke ou ABI (enums, D23). Lire le dump (règle 11) ;
+  - `police illisible` ou texte absent : FreeType de VitaSDK, ou les chemins `ux0:` ;
+  - écran noir alors que le log avance : la texture vita2d (format ou stride) ;
+  - `skia : … (stub)` dans le log : un chemin GPU ou JPEG appelé, à comprendre.
+
+
 ## 21/12/2026 (soir) — Run console 10 : G3, G4 et G5 passent sur la Vita
 
 Eboot `96db9a74…` (commit `42d5a48`). Aucun crash, aucun nouveau dump (106 `.psp2dmp` avant comme après). La save de Côme est intacte (SHA-256 `5e9ee9da…f438` avant et après).

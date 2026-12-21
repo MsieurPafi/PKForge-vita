@@ -147,3 +147,16 @@
 - **Options :** demander à Côme une save avec une boîte pleine ; remplir la boîte sur la console (écrire dans la save, interdit par la règle 9) ; ou analyser une boîte de référence à côté de la save.
 - **Choix :** `managed/PkProbe/box1.pk3`, 30 Pokémon générés une fois par PKHeX sous CoreCLR (`--synthetic`), versionnés et déployés avec PkProbe. Un même lancement traite la save (G3, G5) puis cette boîte (G4).
 - **Raison :** aucune écriture dans une save, des données identiques pour Mono et l'oracle (les PID sont aléatoires à la génération), et un seul run console.
+
+## D23 — Skia pour la Vita : SkiaSharp 3.116.1, clang, raster seul, lié dans l'hôte
+
+- **Contexte :** piste UI, phase 6.2. PKForge référence SkiaSharp 3.116.1. Aucun port de Skia sur Vita n'existe. Avec GCC, le pipeline raster de Skia passe en scalaire (`SkRasterPipeline_opts.h` : `#if !defined(__clang__)` force `JUMPER_IS_SCALAR`).
+- **Choix :**
+  - **Version :** `mono/skia` au commit du sous-module de SkiaSharp `v3.116.1` (`c16e9135`, Skia m116), vérifié par `tools/fetch-skia.sh`. Aucun patch de Skia pour l'instant.
+  - **Compilateur :** le clang de l'hôte (`--target=armv7a-none-eabihf`, cortex-a9, NEON, Thumb-2), avec les en-têtes newlib et libstdc++ de VitaSDK, `-femulated-tls` (le TLS de VitaSDK) et `-fno-pic`. L'édition de liens reste celle de VitaSDK.
+  - **Enums de 4 octets** côté Skia, alors que GCC de VitaSDK les fait « small » : l'API C de SkiaSharp et sa partie managée supposent 4 octets (`static_assert` de `src/c/sk_structs.cpp`). Les structures publiques de FreeType, libpng et expat qui traversent la frontière ont des enums sur 4 octets ou suivis d'un champ aligné sur 4.
+  - **Raster seul :** pas de GPU (pas de backend GXM), pas de PDF, de HarfBuzz, de JPEG ni de WebP. FreeType, libpng, zlib et expat sont ceux de VitaSDK. Les 8 fonctions C++ que l'API C référence sans qu'elles soient compilées (GPU, encodeurs JPEG et WebP) sont des stubs bruyants (`vita/skia/stubs.cpp`).
+  - **Lien :** `libSkiaSharp` est lié statiquement dans l'hôte, avec une seconde table P/Invoke (`probe_skiasharp_table`, 912 entrées `sk_`, `gr_`, `skottie_`…, générée par `tools/gen-pinvoke-table.sh`). Le même hôte sert toutes les apps, sans nouveau VPK.
+  - **Affichage :** l'internal call `Native.Present` copie le buffer RGBA dans une texture vita2d, sans attente de vsync, pour mesurer le vrai débit.
+- **Raison :** clang est la seule façon d'avoir NEON dans Skia. Les dépendances de VitaSDK évitent de builder FreeType et libpng, dont les sources sont sur `googlesource.com`, injoignable depuis le cloud.
+
