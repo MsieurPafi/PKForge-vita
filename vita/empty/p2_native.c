@@ -56,6 +56,7 @@ test_paths (void)
 		{ "/ux0:data//a///b", "ux0:data/a/b" },
 		{ "ux0:data/pkprobe", "ux0:data/pkprobe" },
 		{ "lib/a.dll", "lib/a.dll" },
+		{ "/ux0:/data/pkprobe/lib/a.dll", "ux0:/data/pkprobe/lib/a.dll" },
 	};
 	char buf [256], detail [256];
 	int ok = 1;
@@ -67,7 +68,7 @@ test_paths (void)
 			break;
 		}
 	}
-	check (ok, "chemins normalisés", ok ? "5 cas" : detail);
+	check (ok, "chemins normalisés", ok ? "6 cas" : detail);
 }
 
 static void

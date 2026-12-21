@@ -352,7 +352,12 @@ static class Tests
         bool locked = false;
         try { using var again = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read); }
         catch (IOException) { locked = true; }
-        return Check(fa.Length == 3 && fb.Length == 2 && locked, $"len={fa.Length}/{fb.Length} verrou={locked}");
+        // Sur la Vita, les verrous sont simulés (D19, bug 12) : une seule app
+        // tourne, FileShare.None n'empêche donc pas la seconde ouverture.
+        bool vita = AppContext.GetData("PKPROBE_PLATFORM") as string == "vita";
+        bool lockOk = vita ? !locked : locked;
+        string fi = $"{new FileInfo(a).Length}/{new FileInfo(b).Length}";
+        return Check(fa.Length == 3 && fb.Length == 2 && lockOk, $"len={fa.Length}/{fb.Length} fileinfo={fi} verrou={locked}{(vita ? " (simulé)" : "")}");
     }
 
     // ---------------------------------------------------------------- ressources, réflexion
@@ -458,9 +463,13 @@ static class Tests
         var o = new object();
         int counter = 0;
         var threads = Enumerable.Range(0, 4).Select(_ => new Thread(() => { for (int i = 0; i < 5000; i++) lock (o) counter++; })).ToList();
+        var sw = Stopwatch.StartNew();
         threads.ForEach(t => t.Start());
-        bool all = threads.All(t => t.Join(5000));
-        return Check(all && counter == 20000, $"counter={counter}");
+        // 30 s : sous l'interpréteur de la Vita, 4 threads qui se disputent un
+        // verrou mettent plus de 5 s (run console 8 : 17 101 en 5 s). On
+        // vérifie le résultat exact et on logue la durée.
+        bool all = threads.All(t => t.Join(30000));
+        return Check(all && counter == 20000, $"counter={counter} en {sw.ElapsedMilliseconds} ms");
     }
 
     // vita-mono-port perdait parfois quelques incréments au premier pic de contention.

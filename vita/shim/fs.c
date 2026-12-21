@@ -11,6 +11,12 @@
  *    de chemin ou juste après un « / »). Les « // » sont réduits à « / ».
  *    Un chemin sans préfixe de périphérique n'est pas modifié.
  *
+ *    Dans l'autre sens, getcwd renvoie « /ux0:/data/pkprobe » au lieu de
+ *    « ux0:/data/pkprobe » : pour le code managé (et Mono), un chemin est
+ *    absolu s'il commence par « / ». Sans ce « / », Path.GetFullPath le
+ *    recollait au répertoire courant, et les tests de fichiers échouaient
+ *    (run console 8). Le « / » de tête est retiré à l'appel suivant (1.).
+ *
  * 2. Inodes (bug 14). newlib renvoie le même st_ino pour tous les fichiers,
  *    ce qui fait croire au code managé que deux fichiers sont le même. On
  *    met dans st_ino un hachage FNV-1a du chemin normalisé (ino_t fait 16 bits
@@ -168,4 +174,35 @@ int __wrap_rename (const char *from, const char *to)
 	NORM (a, from);
 	NORM (b, to);
 	return __real_rename (a, b);
+}
+
+/* getcwd : voir 1. Le « / » ajouté devant un préfixe de périphérique. */
+char *__real_getcwd (char *buf, size_t size);
+char *__wrap_getcwd (char *buf, size_t size)
+{
+	char tmp [1024];
+	size_t n;
+
+	if (!__real_getcwd (tmp, sizeof (tmp)))
+		return NULL;
+	if (!device_prefix_len (tmp))
+		n = 0;
+	else
+		n = 1;
+	if (strlen (tmp) + n + 1 > (buf ? size : sizeof (tmp))) {
+		errno = ERANGE;
+		return NULL;
+	}
+	if (!buf) {
+		/* getcwd (NULL, 0) : extension POSIX courante, le tampon est alloué. */
+		buf = malloc (strlen (tmp) + n + 1);
+		if (!buf) {
+			errno = ENOMEM;
+			return NULL;
+		}
+	}
+	if (n)
+		buf [0] = '/';
+	strcpy (buf + n, tmp);
+	return buf;
 }

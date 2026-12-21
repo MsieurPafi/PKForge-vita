@@ -1,5 +1,51 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 9 : G2 passe sur la Vita
+
+Eboot `52574976…` (commit `52ab8a5`). Aucun crash ni nouveau dump.
+
+```
+[     45.0] getcwd = /ux0:/data/pkprobe
+[    592.9] mono[-:message] mono-dl : dlopen("/ux0:/data/pkprobe/lib/System.Private.CoreLib.dll.so") refusé, pas de chargement dynamique sur la Vita (signalé une seule fois)
+[   1575.8] G1a: mono_jit_init_version ok en 1455.6 ms
+[  53296.6] PASS files.readwrite (13985.5 ms)
+[  55166.6] PASS files.list (1774.6 ms)
+[  55415.8] PASS files.two-open (156.4 ms)
+[  69542.8] PASS thread.lock (5946.4 ms)
+[  73979.3] Battery : 39 PASS, 0 FAIL
+[  74066.3] memoire en fin : GC 7 Mo, processus 41 Mo
+[  74070.0] G2: OK
+[  74083.1] P/Invoke : 37 symboles resolus statiquement, 0 refuses (liste dans pinvoke.txt)
+```
+
+**G2 validé sur console** : 39/39 en 74 s.
+- D21 marche : `getcwd` renvoie `/ux0:/data/pkprobe`, et le préfixe de Mono n'est plus doublé.
+- `thread.lock` est juste, mais lent : 5,9 s pour 20 000 `lock` sur 4 threads.
+- Tests les plus lents :
+  - `files.readwrite` : 14 s pour 128 Ko écrits et relus, plus un petit texte. À regarder pour G4 : écriture octet par octet ? ;
+  - `text.json` : 13,4 s ;
+  - `collections.dictionary` : 7,2 s ;
+  - `text.linq-sort` : 7 s.
+- Mémoire en fin : GC 7 Mo, tas newlib 41 Mo.
+
+
+## 21/12/2026 (soir) — Phase 4 : chemins absolus pour .NET, batterie reprenable
+
+**Fait :**
+- `getcwd` du shim renvoie `/ux0:/data/pkprobe` (D21). Pour .NET et Mono, un chemin absolu commence par `/`. Le shim retire ce `/` à l'appel suivant.
+- Batterie (PLAN.md, phase 4) : chaque résultat est ajouté et flushé dans `battery.txt`, avec une ligne `START` avant chaque test. Avec `Battery.dll --resume` dans `app.txt`, les tests déjà tentés sont sautés, et le bilan porte sur toute la batterie : un `START` sans résultat compte comme un crash.
+- `files.two-open` : sur la Vita, la seconde ouverture réussit, comme attendu avec le verrou simulé (D19, bug 12). L'hôte passe `PKPROBE_PLATFORM` = `vita` ou `dev` au code managé.
+- `thread.lock` : délai de 30 s, résultat exact exigé, durée loguée.
+- G0 : 39/39. `--resume` et les filtres ont été vérifiés.
+
+**Run console à faire :**
+- `tools/build-runtime.sh`, `tools/build-host.sh Battery Hello` (`app.txt` = `Battery.dll`), puis `tools/deploy.sh --no-lib`.
+- Attendu : `Battery : 39 PASS, 0 FAIL`, puis `G2: OK`, sans le dlopen à préfixe doublé. `files.two-open` doit indiquer `verrou=False (simulé)`, et `thread.lock` sa durée.
+- Échecs possibles :
+  - encore `IndexOutOfRangeException` dans `files.*` : la piste du chemin absolu est fausse ; relancer avec `Battery.dll files` pour isoler ;
+  - `thread.lock` incomplet après 30 s : un vrai problème de verrou.
+
+
 ## 21/12/2026 (soir) — Run console 8 : G1a et G1b passent sur la Vita
 
 Eboot `2244b68f…` (commit `6993746`). Aucun nouveau dump pendant les deux lancements.
