@@ -1,5 +1,38 @@
 # Journal
 
+## 21/12/2026 (soir) — Phase 2 : System.Native lié dans l'eboot
+
+**Fait :**
+- System.Native compilé pour la Vita avec un `pal_config.h` écrit à la main (D19), sans le réseau.
+- 78 points d'entrée réseau remplacés par des stubs bruyants générés. L'eboot lie la table P/Invoke complète (253 entrées) **sans aucun symbole manquant**.
+- Deux patchs runtime de plus (0010 minipal, 0011 System.Native), et un shim libc pour les chemins `ux0:` et les inodes (`vita/shim/fs.c`).
+- Tests P2 dans l'eboot vide (`vita/empty/p2_native.c`), qui appellent System.Native depuis le C, sans Mono.
+- G0 refait sur l'arbre patché : batterie 39/39, G2 OK.
+- La normalisation des chemins est testée sur la machine de dev (6 cas, 0 échec).
+
+**Run console à faire** (eboot `b2ff68e2…`, même app PKFP00001) :
+- À déployer : remplacer `ux0:app/PKFP00001/eboot.bin`, lancer `PKFP00001`, attendre 15 s, lire `ux0:data/pkprobe/empty.log`. Le test écrit et supprime seulement `ux0:data/pkprobe/p2/`.
+- Attendu : les lignes P1 du run 2, puis une ligne `P2: … OK` par test et `P2: OK (0 échec)`. Notamment :
+
+```
+P2: table P/Invoke OK : 253 entrées (attendu 253), Open trouvé
+P2: chemins normalisés OK : 5 cas
+P2: Open (chemin doublé) OK
+P2: inodes distincts OK
+P2: OpenDir/ReadDir finit OK
+P2: horloges monotones OK
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK
+P2: LowLevelMonitor_TimedWait (bug 9) OK
+P2: OK (0 échec)
+```
+
+- Échecs possibles et ce qu'ils voudraient dire :
+  - `ReadDir` sans fin (50 entrées) : bug 16, passer à `sceIoDread`.
+  - `getrusage` en échec : bug 6, shim qui renvoie des zéros.
+  - TimedWait à 0 ms ou très long : bug 9 pas réglé.
+  - inodes égaux : le `--wrap` de `stat` n'agit pas.
+  - un crash : lire le dump (`tools/coredump.sh`).
+
 ## 21/12/2026 (après-midi) — P1 : l'eboot vide passe sur console
 
 Premiers runs sur la Vita de Côme (PCH-1000, FW 3.65), déployés par vitacompanion (FTP `10.0.0.140:1337`, commandes `1338`). L'app a été installée par `promote` d'un dossier `ux0:data/`, puis mise à jour en remplaçant `ux0:app/PKFP00001/eboot.bin`.
