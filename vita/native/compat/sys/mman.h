@@ -29,6 +29,10 @@
 #define MCL_CURRENT 1
 #define MCL_FUTURE  2
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void *mmap (void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 int munmap (void *addr, size_t length);
 int mprotect (void *addr, size_t length, int prot);
@@ -38,3 +42,7 @@ int mlock (const void *addr, size_t length);
 int munlock (const void *addr, size_t length);
 int shm_open (const char *name, int oflag, mode_t mode);
 int shm_unlink (const char *name);
+
+#ifdef __cplusplus
+}
+#endif
