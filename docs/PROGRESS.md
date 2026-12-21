@@ -1,5 +1,31 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 6 : P2 passe en entier
+
+Eboot `5bf14b97…` (commit `4fe6f5d`). Pas de nouveau dump.
+
+```
+P2: horloges monotones OK : 100 ms attendus : hires 100 ms (fréq 1000000000), lowres 101 ms
+P2: GetSystemTimeAsTicks OK : année ~2026
+P2: aléa cryptographique (sceKernelGetRandomNumber) OK : retour 0, 100 octets non nuls sur 100
+P2: SysConf OK : page 4096, clk_tck 1000000
+P2: getrusage (bug 6, shim : zéros) OK : getrusage 0 errno 0, user 0.000000 s
+P2: GetCpuUtilization OK : 0 %
+P2: identifiant de thread OK : cpu -1, tid 1073807363 (noyau 0x40010003)
+P2: stub réseau bruyant OK : retour -1, errno 88 (ENOSYS = 88)
+P2: LowLevelMonitor_TimedWait (bug 9) OK : signalé 0, 101 ms (attendu 0 et ~100 ms)
+P2: OK (0 échec)
+```
+
+**Livrable de la phase 2 atteint** : eboot lié sans aucun symbole manquant, et System.Native vérifié sur console (fichiers, dossiers, horloges, aléa, verrous de threads). Les bugs 6, 9 et 12 à 16 de §3.1 sont réglés ou absents.
+
+À retenir pour la phase 3 :
+- `getcwd` vaut `app0:` : l'hôte doit faire `chdir("ux0:data/pkprobe")` (D8).
+- `HOME` n'est pas défini : l'hôte doit le fixer s'il faut un dossier personnel à la BCL.
+- `SchedGetCpu` vaut -1 : la BCL le gère (pas de `sched_getcpu`).
+- Build Mac : VitaSDK `sdk-snapshot-20260825.611.1` dans `~/vitasdk-2026` (`VITASDK=~/vitasdk-2026 tools/build-runtime.sh`).
+
+
 ## 21/12/2026 (soir) — Run console 5 : horloges et aléa OK, abort dans getrusage
 
 Eboot `dd08d261…` (commit `6f99740`, patch 0012 inclus).
