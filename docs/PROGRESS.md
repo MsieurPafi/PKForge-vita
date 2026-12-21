@@ -1,5 +1,35 @@
 # Journal
 
+## 21/12/2026 (soir) — Phase 5 : PkProbe prêt pour la console (G3, G4, G5)
+
+**Fait :**
+- `PkProbe <save> --pk3 box1.pk3` fait tout en **un seul lancement** (règle 2) : la save mGBA pour G3 et G5, puis les 30 Pokémon de `box1.pk3` pour G4. La save de Côme a les boîtes vides, d'où la boîte de référence (D22).
+- `managed/PkProbe/box1.pk3` est versionné (30 × 100 octets, généré par `--synthetic` sous CoreCLR). `tools/build-host.sh` le copie dans le dossier d'app.
+- `report.json` : `detect_ms`, `write_ms`, `roundtrip_identical`, `edit_roundtrip_*`, `pkforge_*`, `legality_first_ms` (à froid, tables comprises), `legality_warm_avg_ms`, `box_legality_avg_ms`, `gc_heap_mb`, `process_mb`, `total_ms`, `exec`.
+- `tools/compare-oracle.sh <log mono> <log coreclr>` : compare emplacements, espèces, niveaux, PID, OT et verdicts, sans les temps.
+- `files.readwrite` logue ses temps par étape (question de Côme sur les 14 s du run 9) : écriture et relecture faites deux fois, pour séparer le code froid de la carte mémoire, plus `open-close` seul.
+- `app.txt` accepte des `NOM=valeur` avant l'assembly (variables d'environnement, que la Vita n'a pas). L'hôte passe `PKPROBE_EXEC` (`interp` ou `jit`) au code managé.
+- `tools/deploy.sh --save <fichier>` copie la save vers `ux0:data/pkprobe/saves/emerald.sav`, et refuse d'écraser un fichier différent (règle 9).
+
+**G0** (Linux x64, interpréteur) : `--pk3 box1.pk3` sous Mono est identique à CoreCLR sur les 30 Pokémon (`compare-oracle.sh` : 62 lignes, `IDENTIQUE`). Batterie `files` : 3/3.
+
+**Toujours ouvert :** le JIT complet (`PKPROBE_JIT=1`) plante toujours en G0, même sur Hello, et même avec `MONO_DEBUG=explicit-null-checks` (`PHASE0.md`, découverte 6). Le run console se fait donc à l'interpréteur seul. Le deuxième point de mesure de G4 reste à faire.
+
+**Run console à faire (run 10) :**
+- Mac : oracle CoreCLR sur une **copie** de la save, puis `APP_ARGS="saves/emerald.sav --pk3 box1.pk3" tools/build-host.sh PkProbe Battery` et `tools/deploy.sh --save <copie de la save>`.
+- Lancement 1, `PkProbe.dll saves/emerald.sav --pk3 box1.pk3`. Attendu :
+  - `save : SAV3E, … OT Come`, l'équipe avec Poussifeu, et `round-trip : identique a l'octet pres (131072 octets)` ;
+  - `edition : … relu a l'identique`, `PKForge : session.Serialize identique a l'original`, puis `G3: OK` et `G5: OK` ;
+  - `boite G4 : OK` (30/30 légaux) et `PkProbe : OK` ;
+  - `compare-oracle.sh` : `IDENTIQUE`.
+- Lancement 2, `Battery.dll files` : la ligne `files.readwrite, ms par etape`, puis 3 PASS.
+- Signes d'échec :
+  - `G3: ECHEC, save non reconnue` : la save n'a pas été copiée entière ;
+  - `round-trip : DIFFERENT` : un écart d'écriture (checksum ou secteur) ;
+  - crash ou absence de `G5` : le chargement d'ALM ou de PKForge.Engine. Lire le dump avant tout (règle 11) ;
+  - mémoire au-delà de 150 Mo dans `report.json`.
+
+
 ## 21/12/2026 (soir) — Run console 9 : G2 passe sur la Vita
 
 Eboot `52574976…` (commit `52ab8a5`). Aucun crash ni nouveau dump.

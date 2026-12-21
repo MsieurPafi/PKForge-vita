@@ -140,3 +140,10 @@
 - **Contexte :** run console 8. Le répertoire courant vaut `ux0:/data/pkprobe`. Pour .NET sous Unix (`Path.IsPathRooted`) comme pour Mono (`g_path_is_absolute`), un chemin est absolu seulement s'il commence par `/`. Résultat : les tests `files.*` levaient `IndexOutOfRangeException`, et Mono doublait le préfixe (`ux0:/data/pkprobe/ux0:/data/pkprobe/lib/…`).
 - **Options :** patcher `Path` dans CoreLib (hors de question : CoreLib vient du pack, pas de notre build) ; patcher Mono ; ou présenter des chemins absolus « à la Unix ».
 - **Choix :** `getcwd` (shim, `--wrap`) ajoute un `/` devant un préfixe de périphérique. Les chemins complets deviennent `/ux0:/data/pkprobe/…`, que la normalisation du shim (`vita/shim/fs.c`) ramène à `ux0:/…` au moment de l'appel système. Aucun patch du runtime, et le même mécanisme couvre .NET et Mono.
+
+## D22 — G4 sur une boîte de référence versionnée
+
+- **Contexte :** PLAN.md §1.1 demande les mesures sur les 30 emplacements de la boîte 1. La save mGBA de Côme a les boîtes vides : seule l'équipe est remplie.
+- **Options :** demander à Côme une save avec une boîte pleine ; remplir la boîte sur la console (écrire dans la save, interdit par la règle 9) ; ou analyser une boîte de référence à côté de la save.
+- **Choix :** `managed/PkProbe/box1.pk3`, 30 Pokémon générés une fois par PKHeX sous CoreCLR (`--synthetic`), versionnés et déployés avec PkProbe. Un même lancement traite la save (G3, G5) puis cette boîte (G4).
+- **Raison :** aucune écriture dans une save, des données identiques pour Mono et l'oracle (les PID sont aléatoires à la génération), et un seul run console.

@@ -312,12 +312,33 @@ static class Tests
 
     public static string? FileReadWrite()
     {
+        // Temps par étape (question de Côme, run 9 : 14 s pour 128 Ko sur console).
+        // Écriture et relecture sont faites deux fois : la 1re paie le code froid
+        // sous l'interpréteur, la 2e mesure surtout la carte mémoire.
+        var steps = new List<string>();
+        var sw = Stopwatch.StartNew();
+        void Step(string name) { steps.Add($"{name} {sw.Elapsed.TotalMilliseconds:F0}"); sw.Restart(); }
+
         Directory.CreateDirectory(Dir);
         string p = Path.Combine(Dir, "a.bin");
+        Step("mkdir");
         var data = new byte[128 * 1024]; // taille d'une save Émeraude
         new Random(7).NextBytes(data);
+        Step("random");
         File.WriteAllBytes(p, data);
+        Step("write1");
+        File.WriteAllBytes(p, data);
+        Step("write2");
         var back = File.ReadAllBytes(p);
+        Step("read1");
+        back = File.ReadAllBytes(p);
+        Step("read2");
+        bool same = back.AsSpan().SequenceEqual(data);
+        Step("compare");
+        File.OpenHandle(p).Dispose();
+        Step("open-close1");
+        File.OpenHandle(p).Dispose();
+        Step("open-close2");
         using (var fs = new FileStream(p, FileMode.Open, FileAccess.ReadWrite))
         {
             fs.Seek(1000, SeekOrigin.Begin);
@@ -325,9 +346,14 @@ static class Tests
             fs.Seek(-1, SeekOrigin.Current);
             if (fs.ReadByte() != 0xAB) return "seek/readbyte";
         }
+        Step("filestream");
         File.WriteAllText(Path.Combine(Dir, "t.txt"), "Pokémon é à ü\n");
         string txt = File.ReadAllText(Path.Combine(Dir, "t.txt"));
-        return Check(back.AsSpan().SequenceEqual(data) && txt == "Pokémon é à ü\n" && new FileInfo(p).Length == data.Length, "contenu");
+        Step("text");
+        long len = new FileInfo(p).Length;
+        Step("fileinfo");
+        Native.Log("  files.readwrite, ms par etape : " + string.Join(", ", steps));
+        return Check(same && txt == "Pokémon é à ü\n" && len == data.Length, "contenu");
     }
 
     // Bug n°15 : GetFiles qui boucle si ReadDirR ne renvoie pas -1 en fin.

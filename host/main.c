@@ -274,6 +274,7 @@ probe_run (int argc, char **argv)
 		"System.Diagnostics.Tracing.EventSource.IsSupported",
 		"PINVOKE_OVERRIDE",
 		"PKPROBE_PLATFORM",
+		"PKPROBE_EXEC",
 	};
 	const char *values[] = {
 		tpa,
@@ -292,6 +293,8 @@ probe_run (int argc, char **argv)
 #else
 		"dev",
 #endif
+		// Mode d'exécution (G4 : interpréteur, ou JIT complet avec PKPROBE_JIT=1).
+		getenv ("PKPROBE_JIT") ? "jit" : "interp",
 	};
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
 	probe_log ("monovm_initialize -> %d", rv);
@@ -376,7 +379,7 @@ vita_mono_thread (void *arg)
 	return NULL;
 }
 
-// app.txt : « Assembly.dll arg1 arg2… » sur une ligne. Défaut : Hello.dll.
+// app.txt : « [NOM=valeur…] Assembly.dll arg1 arg2… » sur une ligne. Défaut : Hello.dll.
 static int
 vita_read_app (char *line, size_t size, char **argv, int max)
 {
@@ -388,8 +391,18 @@ vita_read_app (char *line, size_t size, char **argv, int max)
 		fclose (f);
 	argv[argc++] = "pkprobe";
 	argv[argc++] = VITA_APP_DIR;
-	for (char *tok = strtok (line, " \t\r\n"); tok && argc < max - 1; tok = strtok (NULL, " \t\r\n"))
+	for (char *tok = strtok (line, " \t\r\n"); tok && argc < max - 1; tok = strtok (NULL, " \t\r\n")) {
+		// « NOM=valeur » avant l'assembly : variable d'environnement (la Vita
+		// n'en a pas), ex. « PKPROBE_JIT=1 PkProbe.dll … » pour G4 en JIT.
+		char *eq = strchr (tok, '=');
+		if (argc == 2 && eq && eq != tok) {
+			*eq = '\0';
+			setenv (tok, eq + 1, 1);
+			*eq = '=';
+			continue;
+		}
 		argv[argc++] = tok;
+	}
 	argv[argc] = NULL;
 	return argc;
 }
