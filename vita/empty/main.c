@@ -81,6 +81,18 @@ main (int argc, char **argv)
 	char *info = mono_get_runtime_build_info ();
 	plog ("P1: Mono %s", info ? info : "(null)");
 
+	/* Formats de printf de newlib : %zu a fait planter le premier run
+	 * console (argument non consommé). Un seul argument par appel, et aucun
+	 * %s derrière, pour que ce test ne plante pas lui-même. */
+	{
+		char b1 [32], b2 [32], b3 [32], b4 [32];
+		snprintf (b1, sizeof (b1), "%zu", (size_t)123);
+		snprintf (b2, sizeof (b2), "%llu", 12345678901ULL);
+		snprintf (b3, sizeof (b3), "%lld", -12345678901LL);
+		snprintf (b4, sizeof (b4), "%jd", (intmax_t)-42);
+		plog ("P1: printf %%zu=[%s] %%llu=[%s] %%lld=[%s] %%jd=[%s] (attendu 123, 12345678901, -12345678901, -42)", b1, b2, b3, b4);
+	}
+
 	/* 3. Fonction Thumb : movs r0, #42 ; bx lr */
 	code = (uint16_t *)mono_valloc (NULL, 4096, MONO_MMAP_READ | MONO_MMAP_WRITE | MONO_MMAP_EXEC, MONO_MEM_ACCOUNT_CODE);
 	if (!code) {
