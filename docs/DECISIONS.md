@@ -105,6 +105,7 @@
   - sur Vita, ces crochets ouvrent et ferment le domaine avec un compteur global, et le flush d'I-cache passe par `sceKernelSyncVMDomain` ;
   - mode alternatif `MONO_VITA_JIT_DOMAIN=open` : domaine ouvert une fois pour toutes, plus de bascule.
 - **À trancher sur console :** l'eboot vide appelle du code écrit dans l'arène (domaine fermé, puis réécrit), et, si `ux0:data/pkprobe/vm-open-test` existe, l'appelle aussi domaine ouvert. Si ce dernier test passe, le mode `open` supprime tout risque de bascule pendant qu'un autre thread exécute du code de l'arène.
+- **Résultat console (21/12, run 3) :** le code s'exécute domaine ouvert. Les deux modes marchent. La bascule reste le défaut, et `open` sert de repli si plusieurs threads posent problème.
 
 ## D18 — G0 builde l'arbre patché
 
