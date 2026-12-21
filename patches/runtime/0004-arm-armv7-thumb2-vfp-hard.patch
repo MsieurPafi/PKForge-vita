@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:34:31 +0000
+Subject: [PATCH 4/9] =?UTF-8?q?arm=20:=20ARMv7,=20Thumb-2=20et=20VFP=20har?=
+ =?UTF-8?q?d-float=20fix=C3=A9s=20pour=20la=20Vita?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sans auxv ni /proc/cpuinfo, mono-hwcap-arm laissait toutes les capacités
+à FALSE (checklist §3.1, bug 1). Le CMake prend aussi MONO_ARM_FPU=vfp-hard
+par défaut sur la Vita (comme linux-arm dans mono.proj) et HAVE_ARMV7.
+---
+ src/mono/CMakeLists.txt              |  8 ++++++++
+ src/mono/mono/utils/mono-hwcap-arm.c | 12 ++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/src/mono/CMakeLists.txt b/src/mono/CMakeLists.txt
+index dceac64..51ee33a 100644
+--- a/src/mono/CMakeLists.txt
++++ b/src/mono/CMakeLists.txt
+@@ -475,6 +475,10 @@ elseif(TARGET_ARCH STREQUAL "arm64")
+ elseif(TARGET_ARCH MATCHES "arm")
+   set(TARGET_ARM 1)
+   set(MONO_ARCHITECTURE "\"arm\"")
++  if(TARGET_VITA AND NOT MONO_ARM_FPU)
++    # Vita : ABI hard-float (VitaSDK), comme linux-arm dans mono.proj.
++    set(MONO_ARM_FPU "vfp-hard")
++  endif()
+   if(MONO_ARM_FPU STREQUAL "none")
+     add_definitions("-DARM_FPU_NONE=1")
+   elseif(MONO_ARM_FPU STREQUAL "vfp-hard")
+@@ -489,6 +493,10 @@ elseif(TARGET_ARCH MATCHES "arm")
+   set(HAVE_ARMV5 1)
+   set(HAVE_ARMV6 1)
+   #set(HAVE_ARMV7 1) # TODO: figure out if we should set this
++  if(TARGET_VITA)
++    # Cortex-A9 : ARMv7-A. Sans auxv, la détection à l'exécution échoue.
++    set(HAVE_ARMV7 1)
++  endif()
+ elseif(TARGET_ARCH STREQUAL "riscv64")
+   set(TARGET_RISCV 1)
+   set(TARGET_RISCV64 1)
+diff --git a/src/mono/mono/utils/mono-hwcap-arm.c b/src/mono/mono/utils/mono-hwcap-arm.c
+index 47e44d1..41c1b03 100644
+--- a/src/mono/mono/utils/mono-hwcap-arm.c
++++ b/src/mono/mono/utils/mono-hwcap-arm.c
+@@ -94,6 +94,18 @@ mono_hwcap_arch_init (void)
+ 	}
+ 
+ 	/* TODO: Find a way to detect features like Thumb and VFP. */
++#elif defined (HOST_VITA)
++	/* PS Vita : Cortex-A9 MPCore, ARMv7-A, Thumb-2, VFPv3-D32 + NEON, sans
++	 * division entière matérielle. Ni auxv ni /proc/cpuinfo : on fixe les
++	 * capacités (checklist §3.1, bug 1). */
++	mono_hwcap_arm_is_v5 = TRUE;
++	mono_hwcap_arm_is_v6 = TRUE;
++	mono_hwcap_arm_is_v7 = TRUE;
++	mono_hwcap_arm_has_vfp = TRUE;
++	mono_hwcap_arm_has_vfp3 = TRUE;
++	mono_hwcap_arm_has_vfp3_d16 = FALSE;
++	mono_hwcap_arm_has_thumb = TRUE;
++	mono_hwcap_arm_has_thumb2 = TRUE;
+ #elif defined (_WIN32)
+ 	/* From MSDN:
+ 	 * Windows on ARM presumes that it is running on an ARMv7 architecture at all times.

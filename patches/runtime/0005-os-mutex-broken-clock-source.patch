@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:34:42 +0000
+Subject: [PATCH 5/9] os-mutex : BROKEN_CLOCK_SOURCE sur la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+pthread_condattr_setclock(CLOCK_MONOTONIC) n'est pas fiable avec les
+pthreads de VitaSDK (checklist §3.1, bug 9) : on prend le chemin Darwin,
+attentes minutées sur l'horloge murale.
+---
+ src/mono/mono/utils/mono-os-mutex.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/utils/mono-os-mutex.h b/src/mono/mono/utils/mono-os-mutex.h
+index 2005597..2ad56ea 100644
+--- a/src/mono/mono/utils/mono-os-mutex.h
++++ b/src/mono/mono/utils/mono-os-mutex.h
+@@ -36,7 +36,10 @@
+ 
+ #if !defined(HOST_WIN32)
+ 
+-#if !defined(CLOCK_MONOTONIC) || defined(HOST_DARWIN) || defined(HOST_WASI)
++/* HOST_VITA : pthread_condattr_setclock de VitaSDK ne prend pas
++ * CLOCK_MONOTONIC (checklist §3.1, bug 9) ; les attentes minutées des
++ * conditions utilisent donc l'horloge murale, comme sur Darwin. */
++#if !defined(CLOCK_MONOTONIC) || defined(HOST_DARWIN) || defined(HOST_WASI) || defined(HOST_VITA)
+ #define BROKEN_CLOCK_SOURCE
+ #endif
+ 

@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:42:57 +0000
+Subject: [PATCH 8/9] cmake : pas de -fPIC pour Mono sur la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Le CMake de Mono ajoute -fPIC avec GCC quelle que soit la cible. Sur la
+Vita, tout est lié dans un exécutable non relogeable et vita-elf-create
+refuse les relocations PIC (R_ARM_BASE_PREL).
+---
+ src/mono/CMakeLists.txt | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/CMakeLists.txt b/src/mono/CMakeLists.txt
+index 51ee33a..1113d10 100644
+--- a/src/mono/CMakeLists.txt
++++ b/src/mono/CMakeLists.txt
+@@ -103,7 +103,11 @@ add_definitions(-DHAVE_CONFIG_H)
+ 
+ if(GCC)
+   add_definitions(-g)  # TODO: should this really be on by default?
+-  add_definitions(-fPIC)
++  if(NOT VITA)
++    # Vita : exécutable unique non relogeable, vita-elf-create refuse les
++    # relocations PIC (R_ARM_BASE_PREL, GOT).
++    add_definitions(-fPIC)
++  endif()
+   add_definitions(-fvisibility=hidden)
+   set(USE_GCC_ATOMIC_OPS 1)
+ endif()

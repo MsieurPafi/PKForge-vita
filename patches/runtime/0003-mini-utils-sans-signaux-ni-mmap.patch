@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:33:49 +0000
+Subject: [PATCH 3/9] mini, utils : compiler sans signaux ni mmap sur la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- mini-arm.h : ni MONO_ARCH_USE_SIGACTION ni débogueur logiciel ;
+- mono-context.c, exceptions-arm.c : pas de ucontext ;
+- dlmalloc : pas de sys/mman.h, CALL_MMAP passe déjà par mono_valloc ;
+- mini-runtime.c : DISABLE_SIMD ne référence plus les drapeaux x86 hors x86.
+---
+ src/mono/mono/mini/exceptions-arm.c |  2 +-
+ src/mono/mono/mini/mini-arm.h       |  6 ++++--
+ src/mono/mono/mini/mini-runtime.c   |  2 +-
+ src/mono/mono/utils/dlmalloc.c      | 11 +++++++++--
+ src/mono/mono/utils/mono-context.c  |  4 ++--
+ 5 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/src/mono/mono/mini/exceptions-arm.c b/src/mono/mono/mini/exceptions-arm.c
+index 5edd89d..ab068a3 100644
+--- a/src/mono/mono/mini/exceptions-arm.c
++++ b/src/mono/mono/mini/exceptions-arm.c
+@@ -649,7 +649,7 @@ mono_arch_handle_exception (void *ctx, gpointer obj)
+ gpointer
+ mono_arch_ip_from_context (void *sigctx)
+ {
+-#ifdef MONO_CROSS_COMPILE
++#if defined(MONO_CROSS_COMPILE) || defined(HOST_VITA)
+ 	g_assert_not_reached ();
+ #else
+ 	arm_ucontext *my_uc = (arm_ucontext*)sigctx;
+diff --git a/src/mono/mono/mini/mini-arm.h b/src/mono/mono/mini/mini-arm.h
+index 1d1a6af..dc49edf 100644
+--- a/src/mono/mono/mini/mini-arm.h
++++ b/src/mono/mono/mini/mini-arm.h
+@@ -324,7 +324,8 @@ typedef struct MonoCompileArch {
+ 
+ #define MONO_ARCH_USE_SIGACTION 1
+ 
+-#if defined(HOST_WATCHOS)
++#if defined(HOST_WATCHOS) || defined(HOST_VITA)
++/* Vita : pas de signaux POSIX, les fautes ne sont pas récupérables. */
+ #undef MONO_ARCH_USE_SIGACTION
+ #endif
+ 
+@@ -346,7 +347,8 @@ typedef struct MonoCompileArch {
+ #define MONO_ARCH_HAVE_OP_TAILCALL_MEMBASE 1
+ #define MONO_ARCH_HAVE_OP_TAILCALL_REG 1
+ 
+-#if !(defined(TARGET_ANDROID) && defined(MONO_CROSS_COMPILE))
++#if !(defined(TARGET_ANDROID) && defined(MONO_CROSS_COMPILE)) && !defined(HOST_VITA)
++/* Vita : le débogueur logiciel repose sur des pages piège et SIGSEGV. */
+ #define MONO_ARCH_SOFT_DEBUG_SUPPORTED 1
+ #endif
+ 
+diff --git a/src/mono/mono/mini/mini-runtime.c b/src/mono/mono/mini/mini-runtime.c
+index 7cf6384..326493c 100644
+--- a/src/mono/mono/mini/mini-runtime.c
++++ b/src/mono/mono/mini/mini-runtime.c
+@@ -131,7 +131,7 @@ gboolean mono_use_fast_math = FALSE;
+ // Lists of allowlisted and blocklisted CPU features
+ MonoCPUFeatures mono_cpu_features_enabled = (MonoCPUFeatures)0;
+ 
+-#ifdef DISABLE_SIMD
++#if defined(DISABLE_SIMD) && (defined(TARGET_X86) || defined(TARGET_AMD64))
+ MonoCPUFeatures mono_cpu_features_disabled = MONO_CPU_X86_FULL_SSEAVX_COMBINED;
+ #else
+ MonoCPUFeatures mono_cpu_features_disabled = (MonoCPUFeatures)0;
+diff --git a/src/mono/mono/utils/dlmalloc.c b/src/mono/mono/utils/dlmalloc.c
+index 53fbd2a..847b201 100644
+--- a/src/mono/mono/utils/dlmalloc.c
++++ b/src/mono/mono/utils/dlmalloc.c
+@@ -26,6 +26,11 @@
+ /* Use mmap for allocating memory */
+ #define HAVE_MORECORE 0
+ #define NO_MALLINFO 1
++#ifdef __vita__
++/* PS Vita : pas de sys/mman.h ; toute la mémoire passe par mono_valloc. */
++#define LACKS_SYS_MMAN_H
++#define HAVE_MREMAP 0
++#endif
+ #include <mono/utils/dlmalloc.h>
+ 
+ /*
+@@ -1305,12 +1310,14 @@ extern void*     sbrk(ptrdiff_t);
+ #ifndef WIN32
+ //#define CALL_MUNMAP(a, s)    munmap((a), (s))
+ #define CALL_MUNMAP(a, s)    mono_vfree((a), (s), MONO_MEM_ACCOUNT_CODE)
++#ifndef __vita__
+ #define MMAP_PROT            (PROT_READ|PROT_WRITE|PROT_EXEC)
++#endif
+ #if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+ #define MAP_ANONYMOUS        MAP_ANON
+ #endif /* MAP_ANON */
+-#ifdef MAP_ANONYMOUS
+-#define MMAP_FLAGS           (MAP_PRIVATE|MAP_ANONYMOUS)
++#if defined(MAP_ANONYMOUS) || defined(__vita__)
++#define MMAP_FLAGS           0 /* inutilisé : CALL_MMAP passe par mono_valloc */
+ 
+ //#define CALL_MMAP(s)         mmap(0, (s), MMAP_PROT, MMAP_FLAGS, -1, 0)
+ #define CALL_MMAP(s) mono_valloc(NULL, (s), MONO_MMAP_READ|MONO_MMAP_WRITE|MONO_MMAP_EXEC|MONO_MMAP_JIT, MONO_MEM_ACCOUNT_CODE)
+diff --git a/src/mono/mono/utils/mono-context.c b/src/mono/mono/utils/mono-context.c
+index 9585a0c..c5a8253 100644
+--- a/src/mono/mono/utils/mono-context.c
++++ b/src/mono/mono/utils/mono-context.c
+@@ -460,7 +460,7 @@ mono_monoctx_to_sigctx (MonoContext *mctx, void *ctx)
+ void
+ mono_sigctx_to_monoctx (void *sigctx, MonoContext *mctx)
+ {
+-#ifdef MONO_CROSS_COMPILE
++#if defined(MONO_CROSS_COMPILE) || defined(HOST_VITA) /* Vita : pas de signaux, donc pas de ucontext */
+ 	g_assert_not_reached ();
+ #elif defined(HOST_WIN32)
+ 	CONTEXT *context = (CONTEXT*)sigctx;
+@@ -487,7 +487,7 @@ mono_sigctx_to_monoctx (void *sigctx, MonoContext *mctx)
+ void
+ mono_monoctx_to_sigctx (MonoContext *mctx, void *ctx)
+ {
+-#ifdef MONO_CROSS_COMPILE
++#if defined(MONO_CROSS_COMPILE) || defined(HOST_VITA)
+ 	g_assert_not_reached ();
+ #elif defined(HOST_WIN32)
+ 	CONTEXT *context = (CONTEXT*)ctx;

@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:33:49 +0000
+Subject: [PATCH 1/9] =?UTF-8?q?cmake=20:=20h=C3=B4te=20et=20cible=20=C2=AB?=
+ =?UTF-8?q?=20vita=20=C2=BB=20(arm-vita-eabi,=20VitaSDK)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La toolchain VitaSDK garde CMAKE_SYSTEM_NAME=Generic et pose VITA. On en
+fait l'OS « vita » dans eng/native et dans le CMake de Mono : unix, ARM,
+ni PIE ni PIC (newlib n'est pas PIC, vita-elf-create s'appuie sur -q),
+bibliothèques et composants statiques, pas d'EventPipe. Les tests de
+lien trouvent les stubs de newlib (fork, pthread_kill, dlopen…) : on les
+force à 0.
+---
+ eng/native/configureplatform.cmake | 21 +++++++++++++++++++--
+ src/mono/CMakeLists.txt            | 19 +++++++++++++++++++
+ src/mono/cmake/config.h.in         |  4 ++++
+ src/mono/cmake/configure.cmake     | 27 +++++++++++++++++++++++++++
+ 4 files changed, 69 insertions(+), 2 deletions(-)
+
+diff --git a/eng/native/configureplatform.cmake b/eng/native/configureplatform.cmake
+index 0154f87..254535a 100644
+--- a/eng/native/configureplatform.cmake
++++ b/eng/native/configureplatform.cmake
+@@ -11,6 +11,10 @@ set(PRERELEASE 0)
+ #----------------------------------------
+ set(CLR_CMAKE_HOST_OS ${CMAKE_SYSTEM_NAME})
+ string(TOLOWER ${CLR_CMAKE_HOST_OS} CLR_CMAKE_HOST_OS)
++# PS Vita : la toolchain VitaSDK garde CMAKE_SYSTEM_NAME=Generic et pose VITA.
++if(VITA)
++    set(CLR_CMAKE_HOST_OS vita)
++endif()
+ if(CLR_CMAKE_HOST_OS STREQUAL linux)
+     set(CLR_CMAKE_HOST_UNIX 1)
+     if(CLR_CROSS_COMPONENTS_BUILD)
+@@ -219,6 +223,12 @@ if(CLR_CMAKE_HOST_OS STREQUAL haiku)
+     set(CLR_CMAKE_HOST_HAIKU 1)
+ endif(CLR_CMAKE_HOST_OS STREQUAL haiku)
+ 
++if(CLR_CMAKE_HOST_OS STREQUAL vita)
++    set(CLR_CMAKE_HOST_UNIX 1)
++    set(CLR_CMAKE_HOST_UNIX_ARM 1)
++    set(CLR_CMAKE_HOST_VITA 1)
++endif(CLR_CMAKE_HOST_OS STREQUAL vita)
++
+ if(CLR_CMAKE_HOST_OS STREQUAL windows)
+     set(CLR_CMAKE_HOST_WIN32 1)
+ endif(CLR_CMAKE_HOST_OS STREQUAL windows)
+@@ -439,6 +449,11 @@ if(CLR_CMAKE_TARGET_OS STREQUAL emscripten OR CLR_CMAKE_TARGET_OS STREQUAL brows
+     set(CLR_CMAKE_TARGET_BROWSER 1)
+ endif(CLR_CMAKE_TARGET_OS STREQUAL emscripten OR CLR_CMAKE_TARGET_OS STREQUAL browser)
+ 
++if(CLR_CMAKE_TARGET_OS STREQUAL vita)
++    set(CLR_CMAKE_TARGET_UNIX 1)
++    set(CLR_CMAKE_TARGET_VITA 1)
++endif(CLR_CMAKE_TARGET_OS STREQUAL vita)
++
+ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
+     set(CLR_CMAKE_TARGET_WASI 1)
+ endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
+@@ -478,7 +493,7 @@ if(CLR_CMAKE_TARGET_OS STREQUAL windows)
+ endif()
+ 
+ # check if host & target os/arch combination are valid
+-if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_BROWSER)
++if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGET_VITA AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_BROWSER)
+     if(NOT (CLR_CMAKE_HOST_OS STREQUAL windows))
+         message(FATAL_ERROR "Invalid host and target os/arch combination. Host OS: ${CLR_CMAKE_HOST_OS}")
+     endif()
+@@ -490,7 +505,9 @@ if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGE
+     endif()
+ endif()
+ 
+-if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
++# Vita : exécutable non relogeable (vita-elf-create s'appuie sur -Wl,-q), et
++# newlib de VitaSDK n'est pas compilée en PIC : ni PIE, ni PIC.
++if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_VITA)
+     # The default linker on Solaris also does not support PIE.
+     if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_SUNOS AND NOT CLR_CMAKE_TARGET_APPLE AND NOT MSVC)
+         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")
+diff --git a/src/mono/CMakeLists.txt b/src/mono/CMakeLists.txt
+index 781cddb..dceac64 100644
+--- a/src/mono/CMakeLists.txt
++++ b/src/mono/CMakeLists.txt
+@@ -179,6 +179,10 @@ message ("CMAKE_SYSTEM_VARIANT=${CMAKE_SYSTEM_VARIANT}")
+ 
+ set(CLR_CMAKE_HOST_OS ${CMAKE_SYSTEM_NAME})
+ string(TOLOWER ${CLR_CMAKE_HOST_OS} CLR_CMAKE_HOST_OS)
++# PS Vita : la toolchain VitaSDK garde CMAKE_SYSTEM_NAME=Generic et pose VITA.
++if(VITA)
++  set(CLR_CMAKE_HOST_OS "vita")
++endif()
+ 
+ # TODO: check if we can enable this on more platforms
+ # set(MONO_KEYWORD_THREAD "__thread")
+@@ -255,6 +259,18 @@ elseif(CLR_CMAKE_HOST_OS STREQUAL "wasi")
+   set(DISABLE_SHARED_LIBS 1)
+   set(DISABLE_EXECUTABLES 1)
+   set(STATIC_COMPONENTS 1)
++elseif(CLR_CMAKE_HOST_OS STREQUAL "vita")
++  # PS Vita (arm-vita-eabi, newlib) : ni signaux, ni dlopen, ni processus ;
++  # tout est statique, la suspension des threads est coopérative.
++  set(HOST_VITA 1)
++  add_definitions(-D_GNU_SOURCE -D_THREAD_SAFE)
++  set(DISABLE_EXECUTABLES 1)
++  set(DISABLE_SHARED_LIBS 1)
++  set(STATIC_COMPONENTS 1)
++  set(ENABLE_PERFTRACING 0)
++  add_definitions(-DDISABLE_EVENTPIPE)
++  # newlib ne définit pas SSIZE_MAX (ssize_t est un int sur la Vita).
++  add_definitions(-DSSIZE_MAX=2147483647)
+ elseif(CLR_CMAKE_HOST_OS STREQUAL "windows")
+   set(HOST_WIN32 1)
+   set(EXE_SUFFIX ".exe")
+@@ -347,6 +363,9 @@ elseif(TARGET_SYSTEM_NAME STREQUAL "wasi")
+   if (CMAKE_BUILD_TYPE STREQUAL "Release")
+     add_compile_options(-Os)
+   endif()
++elseif(TARGET_SYSTEM_NAME STREQUAL "vita")
++  set(TARGET_UNIX 1)
++  set(TARGET_VITA 1)
+ elseif(TARGET_SYSTEM_NAME STREQUAL "windows")
+   set(TARGET_WIN32 1)
+   set(TARGET_WINDOWS 1)
+diff --git a/src/mono/cmake/config.h.in b/src/mono/cmake/config.h.in
+index b522421..32ea5ef 100644
+--- a/src/mono/cmake/config.h.in
++++ b/src/mono/cmake/config.h.in
+@@ -48,6 +48,10 @@
+ /* ... */
+ #cmakedefine TARGET_ANDROID 1
+ 
++/* PS Vita (arm-vita-eabi) */
++#cmakedefine HOST_VITA 1
++#cmakedefine TARGET_VITA 1
++
+ /* ... */
+ #cmakedefine USE_MACH_SEMA 1
+ 
+diff --git a/src/mono/cmake/configure.cmake b/src/mono/cmake/configure.cmake
+index 6b9e021..4269754 100644
+--- a/src/mono/cmake/configure.cmake
++++ b/src/mono/cmake/configure.cmake
+@@ -26,6 +26,11 @@ if(HOST_HAIKU)
+   set(CMAKE_REQUIRED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS} -D_REENTRANT -D_GNU_SOURCE -D_BSD_SOURCE -D_POSIX_PTHREAD_SEMANTICS")
+ endif()
+ 
++if(HOST_VITA)
++  # Mêmes définitions que la compilation de Mono pour la Vita (strerror_r GNU…).
++  set(CMAKE_REQUIRED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS} -D_GNU_SOURCE")
++endif()
++
+ if(HOST_WASI)
+   set(CMAKE_REQUIRED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS} -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PTHREAD")
+ endif()
+@@ -262,6 +267,28 @@ elseif(HOST_BROWSER)
+ elseif(HOST_SOLARIS)
+   set(HAVE_NETINET_TCP_H 1)
+   set(HAVE_GETADDRINFO 1)
++elseif(HOST_VITA)
++  # newlib de VitaSDK lie des stubs pour des fonctions que la console n'a pas
++  # (processus, signaux, dlopen…) : les tests de lien les trouvent, on les
++  # désactive explicitement. Voir docs/PHASE0.md, checklist §3.1.
++  set(HAVE_FORK 0)
++  set(HAVE_EXECVP 0)
++  set(HAVE_SYSTEM 0)
++  set(HAVE_SETPGID 0)
++  set(HAVE_GETPID 0)
++  set(HAVE_PTHREAD_KILL 0)
++  set(HAVE_SIGACTION 0)
++  set(HAVE_GETRLIMIT 0)
++  set(HAVE_SYS_RESOURCE_H 0)
++  set(HAVE_DLFCN_H 0)
++  set(HAVE_BACKTRACE_SYMBOLS 0)
++  set(HAVE_EXECINFO_H 0)
++  set(HAVE_SCHED_GETAFFINITY 0)
++  set(HAVE_SCHED_SETAFFINITY 0)
++  set(HAVE_GETENTROPY 0)
++  set(HAVE_MMAP 0)
++  set(HAVE_SYS_MMAN_H 0)
++  set(HAVE_GETAUXVAL 0)
+ elseif(HOST_WASI)
+   # Redirected to errno.h
+   set(SYS_ERRNO_H 0)

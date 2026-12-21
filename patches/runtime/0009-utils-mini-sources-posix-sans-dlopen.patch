@@ -1,0 +1,242 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:42:57 +0000
+Subject: [PATCH 9/9] utils, mini : sources POSIX pour la Vita, sans dlopen ni
+ syslog
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- mono-threads-posix.c et mono-log-posix.c compilés pour HOST_VITA
+  (newlib ne définit pas _POSIX_VERSION) ;
+- mono_memory_barrier_process_wide : barrière locale (pas de mprotect) ;
+- pas de getrlimit pour la taille de pile maximale ;
+- syslog redirigé vers stderr ;
+- mono-dl-vita.c : aucun chargement dynamique, refus signalé une fois ;
+- mini-posix.c : chemin sans signaux (comme watchOS).
+---
+ src/mono/mono/mini/CMakeLists.txt        |  2 +-
+ src/mono/mono/mini/mini-posix.c          | 11 +++-
+ src/mono/mono/utils/CMakeLists.txt       |  1 +
+ src/mono/mono/utils/mono-dl-vita.c       | 69 ++++++++++++++++++++++++
+ src/mono/mono/utils/mono-log-posix.c     | 13 ++++-
+ src/mono/mono/utils/mono-threads-posix.c | 20 ++++++-
+ 6 files changed, 111 insertions(+), 5 deletions(-)
+ create mode 100644 src/mono/mono/utils/mono-dl-vita.c
+
+diff --git a/src/mono/mono/mini/CMakeLists.txt b/src/mono/mono/mini/CMakeLists.txt
+index cba2aef..af320ed 100644
+--- a/src/mono/mono/mini/CMakeLists.txt
++++ b/src/mono/mono/mini/CMakeLists.txt
+@@ -227,7 +227,7 @@ set(posix_sources
+ 
+ if(HOST_DARWIN)
+ set(os_sources "${darwin_sources};${posix_sources}")
+-elseif(HOST_LINUX OR HOST_SOLARIS OR HOST_FREEBSD OR HOST_HAIKU)
++elseif(HOST_LINUX OR HOST_SOLARIS OR HOST_FREEBSD OR HOST_HAIKU OR HOST_VITA)
+ set(os_sources "${posix_sources}")
+ elseif(HOST_WIN32)
+ set(os_sources "${windows_sources}")
+diff --git a/src/mono/mono/mini/mini-posix.c b/src/mono/mono/mini/mini-posix.c
+index 4c36fd6..3ae33f3 100644
+--- a/src/mono/mono/mini/mini-posix.c
++++ b/src/mono/mono/mini/mini-posix.c
+@@ -97,7 +97,8 @@
+ #endif
+ #include "mono/utils/mono-tls-inline.h"
+ 
+-#if defined(HOST_WATCHOS)
++/* HOST_VITA : pas de signaux, même chemin que watchOS (aucun handler). */
++#if defined(HOST_WATCHOS) || defined(HOST_VITA)
+ 
+ void
+ mono_runtime_setup_stat_profiler (void)
+@@ -125,6 +126,14 @@ mono_runtime_posix_install_handlers(void)
+ 	signal (SIGPIPE, SIG_IGN);
+ }
+ 
++#ifdef HOST_VITA
++void
++mono_chain_signal_to_default_sigsegv_handler (void)
++{
++	g_error ("mono_chain_signal_to_default_sigsegv_handler : pas de signaux sur la Vita");
++}
++#endif
++
+ void
+ mono_runtime_shutdown_handlers (void)
+ {
+diff --git a/src/mono/mono/utils/CMakeLists.txt b/src/mono/mono/utils/CMakeLists.txt
+index 2933ecd..326d7ef 100644
+--- a/src/mono/mono/utils/CMakeLists.txt
++++ b/src/mono/mono/utils/CMakeLists.txt
+@@ -49,6 +49,7 @@ set(utils_common_sources
+     mono-dl-darwin.c
+     mono-dl-posix.c
+     mono-dl-wasm.c
++    mono-dl-vita.c
+     mono-dl.h
+     mono-dl-windows-internals.h
+     mono-log-windows.c
+diff --git a/src/mono/mono/utils/mono-dl-vita.c b/src/mono/mono/utils/mono-dl-vita.c
+new file mode 100644
+index 0000000..541ba2c
+--- /dev/null
++++ b/src/mono/mono/utils/mono-dl-vita.c
+@@ -0,0 +1,69 @@
++/**
++ * \file
++ * mono-dl pour la PS Vita : pas de dlopen, tout est lié statiquement (D4).
++ * Les P/Invoke sont résolus par la propriété PINVOKE_OVERRIDE de l'hôte ;
++ * toute tentative de charger une bibliothèque échoue, et la première est
++ * signalée une fois dans le log.
++ */
++#include <config.h>
++#include <mono/utils/mono-compiler.h>
++#include <mono/eglib/glib.h>
++
++#if defined (HOST_VITA)
++
++#include "mono/utils/mono-dl.h"
++
++const char *
++mono_dl_get_so_prefix (void)
++{
++	return "";
++}
++
++const char **
++mono_dl_get_so_suffixes (void)
++{
++	static const char *suffixes[] = {
++		"",
++	};
++	return suffixes;
++}
++
++void*
++mono_dl_lookup_symbol (MonoDl *module, const char *name)
++{
++	return NULL;
++}
++
++char*
++mono_dl_current_error_string (void)
++{
++	return g_strdup ("pas de dlopen sur la Vita (liaison statique)");
++}
++
++int
++mono_dl_convert_flags (int mono_flags, int native_flags)
++{
++	return native_flags;
++}
++
++void *
++mono_dl_open_file (const char *file, int flags, MonoError *error)
++{
++	static gboolean logged;
++	if (!logged) {
++		logged = TRUE;
++		g_message ("mono-dl : dlopen(\"%s\") refusé, pas de chargement dynamique sur la Vita (signalé une seule fois)", file ? file : "(programme)");
++	}
++	return NULL;
++}
++
++void
++mono_dl_close_handle (MonoDl *module, MonoError *error)
++{
++}
++
++#else
++
++MONO_EMPTY_SOURCE_FILE (mono_dl_vita);
++
++#endif
+diff --git a/src/mono/mono/utils/mono-log-posix.c b/src/mono/mono/utils/mono-log-posix.c
+index 267f4a7..4f12fc5 100644
+--- a/src/mono/mono/utils/mono-log-posix.c
++++ b/src/mono/mono/utils/mono-log-posix.c
+@@ -14,14 +14,25 @@
+ #include <unistd.h>
+ #endif
+ 
+-#if defined(_POSIX_VERSION) && !defined(HOST_WASI)
++#if (defined(_POSIX_VERSION) || defined(HOST_VITA)) && !defined(HOST_WASI)
+ 
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <ctype.h>
+ #include <string.h>
+ #include <glib.h>
++#ifdef HOST_VITA
++/* Vita : pas de syslog ; la destination « syslog » écrit sur stderr. */
++#define LOG_CRIT 2
++#define LOG_ERR 3
++#define LOG_WARNING 4
++#define LOG_NOTICE 5
++#define LOG_INFO 6
++#define LOG_DEBUG 7
++#define syslog(prio, fmt, msg) fprintf (stderr, "mono[%d]: %s\n", (prio), (msg))
++#else
+ #include <syslog.h>
++#endif
+ #include <stdarg.h>
+ #include <errno.h>
+ #include <time.h>
+diff --git a/src/mono/mono/utils/mono-threads-posix.c b/src/mono/mono/utils/mono-threads-posix.c
+index 0709ee0..ae536ef 100644
+--- a/src/mono/mono/utils/mono-threads-posix.c
++++ b/src/mono/mono/utils/mono-threads-posix.c
+@@ -36,11 +36,14 @@
+ 
+ #include <errno.h>
+ 
+-#if defined(_POSIX_VERSION) && !defined (HOST_WASM)
++/* HOST_VITA : pthreads de VitaSDK, mais newlib ne définit pas _POSIX_VERSION. */
++#if (defined(_POSIX_VERSION) || defined(HOST_VITA)) && !defined (HOST_WASM)
+ 
+ #include <pthread.h>
+ 
++#ifndef HOST_VITA
+ #include <sys/mman.h>
++#endif
+ 
+ #ifdef HAVE_SYS_RESOURCE_H
+ #include <sys/resource.h>
+@@ -137,7 +140,8 @@ mono_threads_platform_exit (gsize exit_code)
+ 	pthread_exit ((gpointer) exit_code);
+ }
+ 
+-#if HOST_FUCHSIA
++/* HOST_VITA : pas de getrlimit ; la pile est fixée à la création du thread Sce. */
++#if HOST_FUCHSIA || defined(HOST_VITA)
+ int
+ mono_thread_info_get_system_max_stack_size (void)
+ {
+@@ -280,6 +284,17 @@ mono_native_thread_join (MonoNativeThreadId tid)
+ 	return !pthread_join (tid, &res);
+ }
+ 
++#ifdef HOST_VITA
++void
++mono_memory_barrier_process_wide (void)
++{
++	/* Vita : pas de mprotect, donc pas d'IPI pour vider les tampons
++	 * d'écriture des autres cœurs. Barrière locale seulement, comme WASM.
++	 * Les autres threads sont à un point sûr (suspension coopérative), où
++	 * la transition d'état a déjà fait une barrière complète. */
++	mono_memory_barrier ();
++}
++#else
+ void
+ mono_memory_barrier_process_wide (void)
+ {
+@@ -309,6 +324,7 @@ mono_memory_barrier_process_wide (void)
+ 	status = pthread_mutex_unlock (&memory_barrier_process_wide_mutex);
+ 	g_assert (status == 0);
+ }
++#endif /* HOST_VITA */
+ 
+ #endif /* defined(_POSIX_VERSION) */
+ 
