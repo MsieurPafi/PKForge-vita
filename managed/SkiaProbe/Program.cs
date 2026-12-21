@@ -83,25 +83,60 @@ public static class Program
         Out.Log($"scene : {Boxes} boites, {icons.Count} icones, defilement max {maxScroll:F0}, preparee en {sw.Elapsed.TotalMilliseconds:F1} ms");
 
         var info = new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        using var surface = SKSurface.Create(info);
-        if (surface == null) { Out.Log("U1: ECHEC, SKSurface.Create raster a echoue"); return 1; }
+        // U2 : au GPU si l'hôte a un contexte GLES2 (PKPROBE_GPU=1, build GPU),
+        // sinon en raster, affiché par vita2d.
+        GRContext? gr = null;
+        GRBackendRenderTarget? rt = null;
+        SKSurface? surface = null;
+        if (Out.OnMono && Native.GpuInit() == 0)
+        {
+            sw.Restart();
+            using var glInterface = GRGlInterface.Create();
+            gr = glInterface == null ? null : GRContext.CreateGl(glInterface);
+            if (gr == null) { Out.Log("U2: ECHEC, GRContext.CreateGl a echoue"); return 1; }
+            rt = new GRBackendRenderTarget(Width, Height, 0, 8, new GRGlFramebufferInfo(0, 0x8058 /* GL_RGBA8_OES */));
+            surface = SKSurface.Create(gr, rt, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);
+            if (surface == null) { Out.Log("U2: ECHEC, SKSurface.Create sur le framebuffer 0 a echoue"); return 1; }
+            report["gpu"] = 1;
+            report["gpu_context_ms"] = sw.Elapsed.TotalMilliseconds;
+            Out.Log($"rendu : GPU (Ganesh GLES2), contexte en {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        else
+        {
+            surface = SKSurface.Create(info);
+            if (surface == null) { Out.Log("U1: ECHEC, SKSurface.Create raster a echoue"); return 1; }
+            report["gpu"] = 0;
+            Out.Log("rendu : raster (CPU)");
+        }
         var canvas = surface.Canvas;
-        using var pixmap = surface.PeekPixels();
+        using var pixmap = gr == null ? surface.PeekPixels() : null;
+        // Fin d'image. GPU : envoi des commandes (compté dans la peinture) puis swap EGL.
+        Func<double> present = gr == null
+            ? () => Present(pixmap!)
+            : () => { var t = Stopwatch.StartNew(); gr.Flush(); Native.GpuSwap(); return t.Elapsed.TotalMilliseconds; };
 
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
         sw.Restart();
         canvas.Clear(SKColors.Black);
         BankOverviewPaint.Paint(canvas, info, Scene(0, 0), face);
         canvas.Flush();
+        gr?.Flush(true);
         double first = sw.Elapsed.TotalMilliseconds;
         report["first_paint_ms"] = first;
-        Present(pixmap);
         Out.Log($"premiere peinture : {first:F1} ms");
-        using (var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100))
-            File.WriteAllBytes("frame.png", png.ToArray());
+        // L'image relue avant le swap (au GPU : glReadPixels du framebuffer).
+        using (var frame = new SKBitmap(info))
+        {
+            if (!surface.ReadPixels(info, frame.GetPixels(), frame.RowBytes, 0, 0))
+                Out.Log("ERREUR : relecture de l'image impossible, pas de frame.png");
+            else
+                using (var png = frame.Encode(SKEncodedImageFormat.Png, 100))
+                    File.WriteAllBytes("frame.png", png.ToArray());
+        }
+        present();
 
         // 5. Vue statique : la même scène repeinte, 60 images ou 20 s au plus.
-        var stat = Frames("statique", 60, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, Scene(0, 0), face); }, pixmap);
+        var stat = Frames("statique", 60, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, Scene(0, 0), face); }, present);
         report["static_fps"] = stat.Fps; report["static_paint_ms"] = stat.Paint; report["present_ms"] = stat.Present;
 
         // 6. Animation : défilement de haut en bas, le curseur suit, 120 images ou 30 s au plus.
@@ -110,7 +145,7 @@ public static class Program
             float t = (i % 60) / 59f;
             canvas.Clear(SKColors.Black);
             BankOverviewPaint.Paint(canvas, info, Scene((int)(t * (Boxes - 1)), t * maxScroll), face);
-        }, pixmap);
+        }, present);
         report["anim_fps"] = anim.Fps; report["anim_paint_ms"] = anim.Paint;
 
         // 7. Raster seul, presque sans code managé : dégradé plein écran et image mise à l'échelle.
@@ -120,7 +155,7 @@ public static class Program
         {
             canvas.DrawRect(0, 0, Width, Height, grad);
             canvas.DrawImage(wallpaper, new SKRect(i % 40, 0, Width - 40 + i % 40, Height), new SKSamplingOptions(SKFilterMode.Linear));
-        }, pixmap);
+        }, present);
         report["raster_fps"] = raster.Fps; report["raster_paint_ms"] = raster.Paint;
 
         report["gc_heap_mb"] = Mb(GC.GetTotalMemory(false));
@@ -129,13 +164,17 @@ public static class Program
         File.WriteAllText("skia.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport dans skia.json, image dans frame.png");
         bool ok = stat.Fps >= 30 && anim.Fps >= 20;
-        Out.Log(ok ? "U1: OK" : $"U1: LENT (statique {stat.Fps:F1} i/s, defilement {anim.Fps:F1} i/s ; reperes 30 et 20)");
+        string gate = gr == null ? "U1" : "U2";
+        Out.Log(ok ? $"{gate}: OK" : $"{gate}: LENT (statique {stat.Fps:F1} i/s, defilement {anim.Fps:F1} i/s ; reperes 30 et 20)");
+        surface.Dispose();
+        rt?.Dispose();
+        gr?.Dispose();
         return 0;
     }
 
     record struct Result(double Fps, double Paint, double Present);
 
-    static Result Frames(string name, int maxFrames, double maxMs, Action<int> paint, SKPixmap pixmap)
+    static Result Frames(string name, int maxFrames, double maxMs, Action<int> paint, Func<double> present)
     {
         var total = Stopwatch.StartNew();
         var sw = new Stopwatch();
@@ -146,7 +185,7 @@ public static class Program
             sw.Restart();
             paint(n);
             paintMs += sw.Elapsed.TotalMilliseconds;
-            presentMs += Present(pixmap);
+            presentMs += present();
             n++;
         }
         double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;

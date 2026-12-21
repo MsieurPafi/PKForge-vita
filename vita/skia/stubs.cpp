@@ -21,6 +21,7 @@ extern "C" void probe_log (const char *fmt, ...);
 		logged = true;                                                       \
 	} while (0)
 
+#ifndef PKPROBE_SKIA_GPU // build GPU=1 (U2) : Ganesh est compilé, pas de stubs.
 namespace SkSurfaces {
 sk_sp<SkSurface> RenderTarget (GrRecordingContext *, skgpu::Budgeted, const SkImageInfo &, int,
 		GrSurfaceOrigin, const SkSurfaceProps *, bool)
@@ -65,6 +66,7 @@ sk_sp<SkImage> BorrowTextureFrom (GrRecordingContext *, const GrBackendTexture &
 	return nullptr;
 }
 } // namespace SkImages
+#endif
 
 namespace SkJpegEncoder {
 bool Encode (SkWStream *, const SkPixmap &, const Options &)

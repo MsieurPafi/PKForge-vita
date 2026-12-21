@@ -160,3 +160,15 @@
   - **Affichage :** l'internal call `Native.Present` copie le buffer RGBA dans une texture vita2d, sans attente de vsync, pour mesurer le vrai débit.
 - **Raison :** clang est la seule façon d'avoir NEON dans Skia. Les dépendances de VitaSDK évitent de builder FreeType et libpng, dont les sources sont sur `googlesource.com`, injoignable depuis le cloud.
 
+
+## D24 — U2 : Skia au GPU par PVR_PSP2 (OpenGL ES 2)
+
+- **Contexte :** U1 a montré que Skia au CPU plafonne sous 4 i/s sur la Vita, même en C pur (runs 11 à 13). Côme fait tourner LÖVE sur la Vita avec PVR_PSP2 (GrapheneCt), un portage du pilote OpenGL ES 2 de la puce SGX543 : 60 i/s, shaders, canvas (dépôt `MsieurPafi/love-vita`). Skia a un moteur GPU, Ganesh, qui sait dessiner en OpenGL ES 2.
+- **Options :** Ganesh sur vitaGL (couche GL au-dessus de GXM) ; Ganesh sur PVR_PSP2 ; un backend GXM pour Skia (hors de portée).
+- **Choix :**
+  - **PVR_PSP2 v3.9**, comme love-vita : release `PSVita_Release.zip` (sha256 `ed69be89…`) et `vitasdk_stubs.zip` (sha256 `7ee2498b…`) vérifiées par empreinte, en-têtes pris dans le dépôt au tag `v3.9` (`bb441056`). Tout va dans `external/pvr` (`tools/fetch-pvr.sh`) : rien n'est installé dans `$VITASDK`.
+  - **Skia :** un second build, `GPU=1 tools/build-skia.sh` → `build/<cible>/skia-gl`, avec `skia_enable_ganesh=true skia_use_gl=true skia_use_egl=true skia_gl_standard="gles"`. `GrGLMakeNativeInterface_egl` lie les fonctions GL de base en statique : le défaut d'`eglGetProcAddress` de l'EGL 1.4 de PVR (il ne rend pas les fonctions communes avec ES 1.1) ne nous touche donc pas.
+  - **Hôte :** `-DPKPROBE_SKIA_GPU=ON`. `host/gpu.c` charge les cinq modules (dans `ux0:data/pkprobe/module`, sinon `app0:module`), pose les apphints comme SDL, crée une `Psp2NativeWindow` 960×544 à deux tampons et un contexte GLES2 avec un stencil de 8 bits. Chaque retour est logué. En G0 : Mesa, plateforme « surfaceless » et pbuffer.
+  - **Mémoire :** avec le build GPU, tas newlib 128 Mo (au lieu de 192) et `sceLibcHeapSize` 64 Mo, les valeurs de love-vita : le pilote prend environ 76 Mo à la création de la fenêtre (love-vita, K9).
+- **Raison :** PVR_PSP2 est un vrai pilote GLES2 avec un compilateur GLSL, déjà éprouvé sur la console de Côme. Ganesh vise GLES2 depuis toujours (les anciens Android). C'est la voie la plus courte vers un Skia accéléré.
+- **Risques connus (love-vita) :** 31 synchros partagées par les textures et les cibles de rendu (K1, K2) ; mises à jour partielles de texture perdues (K8), qui menacent l'atlas de glyphes de Ganesh ; shaders compilés à la première utilisation, 150 à 200 ms chacun (K13).

@@ -2,6 +2,9 @@
 // managé. Sert à séparer le coût du raster natif de celui de l'interpréteur
 // (run 11 : 326 ms par image pour un dégradé et une image plein écran).
 // Lancé par l'hôte avant Mono quand app.txt contient PKPROBE_SKIA_BENCH=1.
+// U2 : avec un build GPU (PKPROBE_HAVE_SKIA_GPU) et PKPROBE_GPU=1, le même
+// banc tourne aussi au GPU (Ganesh, OpenGL ES 2), image par image jusqu'au
+// swap EGL, pour comparer.
 // Fichiers lus dans le dossier d'app : ui/wallpaper.png, ui/icons.png, fonts/…
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +20,10 @@
 #include "include/c/sk_typeface.h"
 
 #include "skia_bench.h"
+#ifdef PKPROBE_HAVE_SKIA_GPU
+#include "include/c/gr_context.h"
+#include "gpu.h"
+#endif
 
 #define W 960
 #define H 544
@@ -24,7 +31,7 @@
 
 typedef void (*BenchFn) (sk_canvas_t *canvas, int frame);
 
-static sk_paint_t *g_grad, *g_plain, *g_text;
+static sk_paint_t *g_grad, *g_veil, *g_plain, *g_text;
 static sk_image_t *g_wall, *g_sheet;
 static sk_font_t *g_font;
 static int g_failed;
@@ -90,6 +97,15 @@ bench_image_nearest (sk_canvas_t *c, int f)
 	sk_canvas_draw_image_rect (c, g_wall, &src, &dst, &s, g_plain);
 }
 
+// Le voile dégradé semi-transparent de PKForge, sur toute l'image.
+static void
+bench_gradient_veil (sk_canvas_t *c, int f)
+{
+	(void) f;
+	sk_rect_t r = { 0, 0, W, H };
+	sk_canvas_draw_rect (c, &r, g_veil);
+}
+
 // La charge de la vue des boîtes : 360 icônes 40×30 tirées de la planche,
 // agrandies ×1,2 en plus proche voisin.
 static void
@@ -115,33 +131,60 @@ bench_text (sk_canvas_t *c, int f)
 		sk_canvas_draw_simple_text (c, line, strlen (line), UTF8_SK_TEXT_ENCODING, 10.0f + (float) (f % 7), 18.0f * (float) (i + 1), g_font, g_text);
 }
 
+// La vue des boîtes en une image : fond, dégradé, icônes, texte. C'est le
+// repère d'U2 (20 i/s, soit 50 ms).
+static void
+bench_scene (sk_canvas_t *c, int f)
+{
+	bench_image (c, f);
+	bench_gradient_veil (c, f);
+	bench_icons (c, f);
+	bench_text (c, f);
+}
+
+// Fin d'image : rien en raster ; au GPU, envoi des commandes et swap EGL.
+typedef void (*EndFn) (void);
+static EndFn g_end;
+#ifdef PKPROBE_HAVE_SKIA_GPU
+static void gpu_wait (void) { gpu_finish (); }
+#else
+static void gpu_wait (void) {}
+#endif
+
 static void
 run (const char *name, sk_surface_t *surface, BenchFn fn, double (*now) (void), const char *tag)
 {
 	sk_canvas_t *c = sk_surface_get_canvas (surface);
-	fn (c, 0); // premier passage : caches de glyphes, pipelines
+	fn (c, 0); // premier passage : caches de glyphes, pipelines, textures
+	if (g_end)
+		g_end ();
 	double t = now ();
-	for (int f = 0; f < FRAMES; f++)
+	for (int f = 0; f < FRAMES; f++) {
 		fn (c, f);
+		if (g_end)
+			g_end ();
+	}
+	if (g_end)
+		gpu_wait (); // le GPU a fini les images comptées
 	double ms = (now () - t) / FRAMES;
 	probe_log ("skia natif [%s] %-10s : %7.2f ms par image", tag, name, ms);
 }
 
-int
-skia_native_bench (double (*now) (void), const char *tag)
+// Charge les données une fois. 0 si tout est là.
+static int
+load_data (void)
 {
-	sk_imageinfo_t info = { NULL, W, H, RGBA_8888_SK_COLORTYPE, PREMUL_SK_ALPHATYPE };
-	sk_surface_t *surface = sk_surface_new_raster (&info, 0, NULL);
-	if (!surface) {
-		probe_log ("skia natif : ERREUR, sk_surface_new_raster a echoue");
-		return -1;
-	}
 	if (!g_grad) {
 		sk_point_t pts[2] = { { 0, 0 }, { W, H } };
 		sk_color_t colors[2] = { 0xFF191970u, 0xFF008080u };
 		sk_shader_t *shader = sk_shader_new_linear_gradient (pts, colors, NULL, 2, CLAMP_SK_SHADER_TILEMODE, NULL);
 		g_grad = sk_paint_new ();
 		sk_paint_set_shader (g_grad, shader);
+		sk_shader_unref (shader);
+		g_veil = sk_paint_new ();
+		sk_color_t veil[2] = { 0x60000000u, 0xC0000000u };
+		shader = sk_shader_new_linear_gradient (pts, veil, NULL, 2, CLAMP_SK_SHADER_TILEMODE, NULL);
+		sk_paint_set_shader (g_veil, shader);
 		sk_shader_unref (shader);
 		g_plain = sk_paint_new ();
 		g_text = sk_paint_new ();
@@ -155,19 +198,106 @@ skia_native_bench (double (*now) (void), const char *tag)
 			probe_log ("skia natif : ERREUR, fonts/MPLUSRounded1c-Bold.ttf illisible");
 		g_failed = !g_wall || !g_sheet || !face;
 	}
-	// Vérifié à chaque appel : sans données, drawImageRect ne fait rien et
-	// les chiffres ne mesureraient rien (run 12).
-	if (g_failed) {
-		probe_log ("skia natif [%s] : pas de mesure, donnees manquantes", tag);
-		sk_surface_unref (surface);
-		return -1;
-	}
+	return g_failed ? -1 : 0;
+}
+
+static void
+run_all (sk_surface_t *surface, double (*now) (void), const char *tag)
+{
 	run ("clear", surface, bench_clear, now, tag);
 	run ("degrade", surface, bench_gradient, now, tag);
 	run ("image", surface, bench_image, now, tag);
 	run ("image-nn", surface, bench_image_nearest, now, tag);
 	run ("icones", surface, bench_icons, now, tag);
 	run ("texte", surface, bench_text, now, tag);
+	run ("scene", surface, bench_scene, now, tag);
+}
+
+int
+skia_native_bench (double (*now) (void), const char *tag)
+{
+	// Vérifié à chaque appel : sans données, drawImageRect ne fait rien et
+	// les chiffres ne mesureraient rien (run 12).
+	if (load_data () != 0) {
+		probe_log ("skia natif [%s] : pas de mesure, donnees manquantes", tag);
+		return -1;
+	}
+	sk_imageinfo_t info = { NULL, W, H, RGBA_8888_SK_COLORTYPE, PREMUL_SK_ALPHATYPE };
+	sk_surface_t *surface = sk_surface_new_raster (&info, 0, NULL);
+	if (!surface) {
+		probe_log ("skia natif : ERREUR, sk_surface_new_raster a echoue");
+		return -1;
+	}
+	g_end = NULL;
+	run_all (surface, now, tag);
 	sk_surface_unref (surface);
 	return 0;
 }
+
+#ifdef PKPROBE_HAVE_SKIA_GPU
+static gr_direct_context_t *g_ctx;
+
+static void
+gpu_end (void)
+{
+	gr_direct_context_flush_and_submit (g_ctx, false);
+	gpu_swap ();
+}
+
+// Le même banc au GPU : la surface est le framebuffer 0 de la fenêtre EGL
+// (gpu_init, host/gpu.c), les images sont envoyées en textures une fois.
+int
+skia_gpu_bench (double (*now) (void), const char *tag)
+{
+	char gtag[48];
+	snprintf (gtag, sizeof (gtag), "GPU %s", tag);
+	if (load_data () != 0) {
+		probe_log ("skia natif [%s] : pas de mesure, donnees manquantes", gtag);
+		return -1;
+	}
+	if (!g_ctx) {
+		const gr_glinterface_t *gl = gr_glinterface_create_native_interface ();
+		if (!gl) {
+			probe_log ("skia GPU : ERREUR, gr_glinterface_create_native_interface a echoue");
+			return -1;
+		}
+		double t = now ();
+		g_ctx = gr_direct_context_make_gl (gl);
+		gr_glinterface_unref (gl);
+		if (!g_ctx) {
+			probe_log ("skia GPU : ERREUR, gr_direct_context_make_gl a echoue (extensions GLES2 ?)");
+			return -1;
+		}
+		probe_log ("skia GPU : GrDirectContext en %.1f ms, texture max %d", now () - t,
+			gr_recording_context_max_texture_size ((gr_recording_context_t *) g_ctx));
+		t = now ();
+		sk_image_t *w = sk_image_make_texture_image (g_wall, g_ctx, false, true);
+		sk_image_t *sh = sk_image_make_texture_image (g_sheet, g_ctx, false, true);
+		if (w && sh) {
+			sk_image_unref (g_wall);
+			sk_image_unref (g_sheet);
+			g_wall = w;
+			g_sheet = sh;
+			probe_log ("skia GPU : images en textures en %.1f ms", now () - t);
+		} else {
+			probe_log ("skia GPU : ERREUR, sk_image_make_texture_image a echoue, images envoyees a chaque dessin");
+		}
+	}
+	gr_gl_framebufferinfo_t fb = { 0, 0x8058 /* GL_RGBA8_OES */, false };
+	gr_backendrendertarget_t *rt = gr_backendrendertarget_new_gl (W, H, 0, 8, &fb);
+	sk_surface_t *surface = sk_surface_new_backend_render_target ((gr_recording_context_t *) g_ctx, rt,
+		BOTTOM_LEFT_GR_SURFACE_ORIGIN, RGBA_8888_SK_COLORTYPE, NULL, NULL);
+	if (!surface) {
+		probe_log ("skia GPU : ERREUR, sk_surface_new_backend_render_target a echoue");
+		gr_backendrendertarget_delete (rt);
+		return -1;
+	}
+	g_end = gpu_end;
+	run_all (surface, now, gtag);
+	g_end = NULL;
+	gpu_finish ();
+	sk_surface_unref (surface);
+	gr_backendrendertarget_delete (rt);
+	return 0;
+}
+#endif

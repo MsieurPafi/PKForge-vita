@@ -38,6 +38,9 @@
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
 #endif
+#ifdef PKPROBE_HAVE_SKIA_GPU
+#include "gpu.h"
+#endif
 
 #ifdef __vita__
 #include <malloc.h>
@@ -50,8 +53,16 @@
 #include <psp2/power.h>
 #include <vita2d.h>
 
+#ifdef PKPROBE_HAVE_SKIA_GPU
+// U2 : le pilote GLES2 (PVR_PSP2) prend environ 76 Mo à la création de la
+// fenêtre, plus le tas de la libc de Sony, qu'il utilise. Mêmes valeurs que
+// love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
+int _newlib_heap_size_user = 128 * 1024 * 1024;
+unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+#else
 // Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
 int _newlib_heap_size_user = 192 * 1024 * 1024;
+#endif
 
 #define VITA_APP_DIR "ux0:data/pkprobe"
 #define VITA_MONO_STACK (8 * 1024 * 1024)
@@ -145,6 +156,29 @@ icall_uptime_ms (void)
 // R, G, B, A en mémoire), dessinée plein écran, sans attente de vsync pour
 // mesurer le vrai débit. vita2d est initialisé à la première image seulement :
 // les autres apps n'ouvrent pas l'affichage. G0 : rien.
+// U2 : GLES2 pour SkiaSharp (GRContext.CreateGl). 0 si le contexte est
+// courant dans ce thread ; -1 sans build GPU, sans PKPROBE_GPU=1, ou en échec.
+static int32_t
+icall_gpu_init (void)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	if (getenv ("PKPROBE_GPU"))
+		return gpu_init ();
+#endif
+	return -1;
+}
+
+// Affiche l'image GPU et rend le temps du swap en ms.
+static double
+icall_gpu_swap (void)
+{
+	double t = now_ms ();
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_swap ();
+#endif
+	return now_ms () - t;
+}
+
 static double
 icall_present (void *pixels, int32_t width, int32_t height, int32_t row_bytes)
 {
@@ -339,10 +373,22 @@ probe_run (int argc, char **argv)
 #ifdef PKPROBE_HAVE_SKIA
 	// U1 : PKPROBE_SKIA_BENCH=1 mesure Skia en C pur avant Mono, à la
 	// fréquence courante puis, si PKPROBE_CPU_MHZ est donné, à celle-là.
+	// U2 : PKPROBE_GPU=1 ouvre le contexte GLES2 (host/gpu.c), et le banc
+	// tourne aussi au GPU.
 	if (getenv ("PKPROBE_SKIA_BENCH")) {
-		skia_native_bench (now_ms, cpu_tag ());
-		if (cpu_apply ())
+		int gpu = 0;
+#ifdef PKPROBE_HAVE_SKIA_GPU
+		gpu = getenv ("PKPROBE_GPU") && gpu_init () == 0;
+#endif
+		for (int pass = 0; pass < 2; pass++) {
+			if (pass == 1 && !cpu_apply ())
+				break;
 			skia_native_bench (now_ms, cpu_tag ());
+#ifdef PKPROBE_HAVE_SKIA_GPU
+			if (gpu)
+				skia_gpu_bench (now_ms, cpu_tag ());
+#endif
+		}
 	}
 #endif
 	cpu_apply ();
@@ -439,6 +485,8 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
+	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
+	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {

@@ -23,4 +23,15 @@ public static class Native
     /// </summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern double Present(System.IntPtr pixels, int width, int height, int rowBytes);
+
+    /// <summary>
+    /// U2 : ouvre le contexte OpenGL ES 2 de l'hôte (PVR_PSP2 sur la Vita, Mesa en G0) et le
+    /// rend courant dans ce thread. 0 si c'est fait ; -1 sans build GPU, sans PKPROBE_GPU=1, ou en échec.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int GpuInit();
+
+    /// <summary>U2 : affiche l'image GPU (eglSwapBuffers). Renvoie la durée en ms.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern double GpuSwap();
 }
