@@ -1,5 +1,25 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 7 : Mono démarre, assert dans mini_init
+
+Build sur le Mac avec dotnet 10.0.405 et `~/vitasdk-2026`. Eboot `36650951…` (commit `392b29d`), déployé par `tools/deploy.sh` tel quel (le FTP de vitacompanion accepte les chemins `ux0:/…`).
+
+```
+[     44.6] pkprobe : demarrage, app ux0:data/pkprobe/Hello.dll
+[     45.5] getcwd = ux0:/data/pkprobe
+[    117.5] TPA : 172 assemblies dans lib/ + Hello.dll
+[    120.7] monovm_initialize -> 0
+[    121.3] mode d'execution : interpreteur
+[    122.9] mono[-:message] vita-jit : arène de 8192 Ko à 0x8df00000 (bloc 0x4001012b), domaine VM ouvert à chaque écriture
+[    125.6] mono[-:error] * Assertion at .../mono/utils/mono-threads-posix-signals.c:319, condition `mono_threads_is_cooperative_suspension_enabled ()' not met
+```
+
+- Le `chdir`, le TPA (72 ms pour 172 assemblies), `monovm_initialize` et l'arène VM marchent sur la console.
+- Dump `psp2core-1797871536…`, thread Mono de 8 Mo. Pile : `abort` ← `mono_log_cb` ← `assertion_message` ← `mono_threads_suspend_init_signals` ← `mini_init` ← `mono_jit_init_version`.
+- Cause : `mini_init` appelle `mono_threads_suspend_init_signals` avant `mono_thread_info_init`, qui fixe la politique de suspension. Quand Mono est embarqué, rien ne l'a fixée plus tôt (driver.c ne le fait que pour `mono_main`), donc elle vaut encore 0. Le build coop n'est pas en cause.
+- Correctif dans le patch 0002 : la branche Vita fixe la politique (`mono_threads_suspend_policy_init`) avant de la vérifier.
+
+
 ## 21/12/2026 (soir) — Phase 3 : hôte Vita prêt, run G1a/G1b à faire
 
 **Fait :**
