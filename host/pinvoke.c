@@ -57,6 +57,11 @@ probe_pinvoke_override (const char *library, const char *entrypoint)
 			}
 		}
 	}
+	// CoreLib du pack android logue par liblog (PHASE0.md, étape 2).
+	if (lib_is (library, "log") && !strcmp (entrypoint, "__android_log_print")) {
+		already_seen (library, entrypoint, 1);
+		return (void *) probe_android_log_print;
+	}
 	if (!already_seen (library, entrypoint, 0))
 		probe_log ("PINVOKE REFUSE : %s!%s (pas de lib dynamique sur Vita)", library, entrypoint);
 	return NULL;

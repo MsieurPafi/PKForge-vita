@@ -58,8 +58,8 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/run-dev.sh` — G0 : prépare le dossier d'app (BCL du pack android de l'arch de dev) et lance `pkprobe`.
 - `tools/gen-pinvoke-table.sh` — génère la table P/Invoke statique depuis `libSystem.Native.a` (et les stubs sur la Vita).
 - `tools/gen-native-stubs.sh` — stubs bruyants des points d'entrée de System.Native non compilés pour la Vita (réseau).
-- `tools/build-host.sh` — builde l'eboot et le VPK (titre `PKFP00001`).
-- `tools/deploy.sh` — envoie `lib/*.dll` et le VPK sur la console, puis relance l'app si vitacompanion est disponible.
+- `tools/build-host.sh` — builde l'eboot de l'hôte et le VPK (titre `PKFP00001`), et prépare `build/vita/app/` (lib/ et apps).
+- `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.
 - `tools/coredump.sh` — récupère les `.psp2dmp` et `trace.log` de la console et analyse les dumps avec vita-parse-core.
 

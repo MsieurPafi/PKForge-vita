@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Phase 3 : builde l'hôte pkprobe pour la Vita (eboot.bin et VPK, titre
+# PKFP00001) et prépare le dossier à envoyer sur la console :
+#   build/vita/app/            -> ux0:data/pkprobe/
+#     lib/*.dll                BCL du pack android-arm + CoreLib (D8 : chemins relatifs)
+#     Hello.dll…               apps managées (managed/<App>), côte à côte
+#     app.txt                  « <App>.dll » : la première app est lancée
+#
+# Usage : tools/build-host.sh [App...]   (Hello par défaut)
+#   ex. tools/build-host.sh Hello Battery : Hello est lancée, Battery est
+#   prête (écrire « Battery.dll » dans app.txt sur la console pour la lancer).
+# Variables : VITASDK (obligatoire), CONFIG=Debug|Release (Debug par défaut).
+# tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/build/vita"
+APPS=("${@:-Hello}")
+CONFIG="${CONFIG:-Debug}"
+PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
+
+log() { printf '[build-host] %s\n' "$*"; }
+
+if [ -z "${VITASDK:-}" ] || [ ! -x "$VITASDK/bin/arm-vita-eabi-gcc" ]; then
+  echo "ERREUR : VITASDK n'est pas défini ou incomplet (tools/fetch-vitasdk.sh l'installe)" >&2
+  exit 1
+fi
+[ -f "$OUT/mono/mono/mini/libmonosgen-2.0.a" ] && [ -f "$OUT/native/libSystem.Native.a" ] \
+  || { echo "ERREUR : lance d'abord tools/build-runtime.sh" >&2; exit 1; }
+[ -d "$PACK/lib/net10.0" ] || { echo "ERREUR : pack android-arm absent, lance tools/fetch.sh" >&2; exit 1; }
+export PATH="$VITASDK/bin:$PATH"
+
+log "eboot de l'hôte (vita/host), configuration $CONFIG"
+cmake -S "$ROOT/vita/host" -B "$OUT/host" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+  -DCMAKE_BUILD_TYPE="$CONFIG" \
+  > "$OUT/host-configure.log" 2>&1 || { tail -20 "$OUT/host-configure.log"; exit 1; }
+ninja -C "$OUT/host" > "$OUT/host-build.log" 2>&1 || {
+  grep -oE "undefined reference to \`[^']*'" "$OUT/host-build.log" | sort | uniq -c | sort -rn | head -40
+  grep -E 'error|FAILED' "$OUT/host-build.log" | head -20
+  exit 1; }
+
+log "dossier à envoyer : build/vita/app/ (BCL android-arm)"
+rm -rf "$OUT/app"
+mkdir -p "$OUT/app/lib"
+cp "$PACK"/lib/net10.0/*.dll "$OUT/app/lib/"
+cp "$PACK/native/System.Private.CoreLib.dll" "$OUT/app/lib/"
+for app in "${APPS[@]}"; do
+  log "app managée : managed/$app"
+  dotnet build "$ROOT/managed/$app" -c Release -nologo -v q > "$OUT/$app-build.log" 2>&1 \
+    || { tail -20 "$OUT/$app-build.log"; exit 1; }
+  cp "$ROOT/managed/$app/bin/Release/net10.0/"*.dll "$OUT/app/"
+done
+echo "${APPS[0]}.dll" > "$OUT/app/app.txt"
+
+ls -l "$OUT/host/eboot.bin" "$OUT/host/pkprobe.vpk" | sed "s|$ROOT/||"
+log "$(ls "$OUT/app/lib" | wc -l | tr -d ' ') assemblies dans lib/, $(du -sh "$OUT/app" | cut -f1) en tout"
+log "terminé"

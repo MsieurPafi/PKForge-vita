@@ -16,3 +16,6 @@ void *probe_pinvoke_override (const char *library, const char *entrypoint);
 void pinvoke_report (void);
 
 void probe_log (const char *fmt, ...);
+
+// liblog du pack android, redirigé vers probe_log (main.c).
+int probe_android_log_print (int prio, const char *tag, const char *fmt, ...);
