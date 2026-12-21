@@ -1,5 +1,38 @@
 # Journal
 
+## 21/12/2026 (soir) — Run console 8 : G1a et G1b passent sur la Vita
+
+Eboot `2244b68f…` (commit `6993746`). Aucun nouveau dump pendant les deux lancements.
+
+```
+[    119.0] monovm_initialize -> 0
+[    592.9] mono[-:message] mono-dl : dlopen("ux0:/data/pkprobe/ux0:/data/pkprobe/lib/System.Private.CoreLib.dll.so") refusé, pas de chargement dynamique sur la Vita (signalé une seule fois)
+[   1579.3] G1a: mono_jit_init_version ok en 1459.2 ms
+[   1663.6] Hello depuis le code manage
+[   4130.6] interpolation : 42 | 3.50 | 1970-01-01
+[   4143.3] exception attrapee : exception de test
+[   4308.9] memoire : GC 4117 Ko, processus 21 Mo
+[   4312.5] G1b: OK
+[   4316.0] Main a retourne 42 (temps total 4316.0 ms)
+```
+
+**G1a et G1b validés sur console.** L'init de Mono prend 1,5 s, et Hello 2,7 s de plus, dont 2,5 s pour la première interpolation.
+
+**Bonus, la batterie (préfigure G2)** : elle va au bout sans crash, en 54 s, avec 35 PASS et 4 FAIL. Le log complet est dans `build/vita-runs/run8/battery.log` sur le Mac.
+
+```
+[  36743.1] FAIL files.readwrite (104.8 ms) : exception IndexOutOfRangeException : Index was outside the bounds of the array.
+[  36790.1] FAIL files.list (26.1 ms) : exception IndexOutOfRangeException : Index was outside the bounds of the array.
+[  36895.8] FAIL files.two-open (83.3 ms) : exception IndexOutOfRangeException : Index was outside the bounds of the array.
+[  49711.2] FAIL thread.lock (5119.4 ms) : counter=17101
+[  54023.9] Battery : 35 PASS, 4 FAIL
+```
+
+- Passent sur console : exceptions (frames, filtres, cctor, nullref, divzero, overflow), génériques, Span, LINQ, format, JSON (13,6 s), GC (alloc, finalizer, churn), threads, Interlocked, Task, Parallel.
+- `files.*` : l'exception arrive avant tout P/Invoke de fichier (`pinvoke.txt` ne contient ni Open ni Stat). Piste : le répertoire courant vaut `ux0:/data/pkprobe`, qui ne commence pas par `/`. Pour .NET sous Unix, ce n'est donc pas un chemin absolu, et la normalisation de `Path.GetFullPath` déraille. Le dlopen ci-dessus montre que Mono fait la même erreur, avec un préfixe doublé. Idée pour la phase 4 : un `getcwd` du shim qui renvoie `/ux0:/data/pkprobe`, chemin que le shim ramène ensuite à `ux0:` (D8).
+- `thread.lock` : `Join(5000)` a expiré à 17 101 sur 20 000. Il n'y a pas forcément d'erreur : 4 threads se disputent un verrou sous l'interpréteur. À mesurer en phase 4.
+
+
 ## 21/12/2026 (soir) — Run console 7 : Mono démarre, assert dans mini_init
 
 Build sur le Mac avec dotnet 10.0.405 et `~/vitasdk-2026`. Eboot `36650951…` (commit `392b29d`), déployé par `tools/deploy.sh` tel quel (le FTP de vitacompanion accepte les chemins `ux0:/…`).
