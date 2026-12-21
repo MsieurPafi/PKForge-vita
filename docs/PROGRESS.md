@@ -1,5 +1,61 @@
 # Journal
 
+## 21/12/2026 (nuit) — Run console 11 : Skia tourne sur la Vita, mais U1 est LENT
+
+**Commit** `e5043a8`, eboot sha256 `93673fee…` (4 634 512 octets). Build sur le Mac de Côme.
+
+**En route :** il manquait à `~/vitasdk-2026` FreeType, libpng, zlib, expat, bzip2, vita2d et libjpeg-turbo, installés par `vdpm` avec l'accord de Côme. Trois corrections de build Mac : FreeType sans `dlopen` (`2478923`), un `dlfcn.h` de déclarations (`c43b16d`), 16 Ko réservés pour les données SCE de `vita-elf-create` (`e5043a8`, « Cannot allocate 2892 bytes for SCE data »).
+
+**Résultat :** pas de crash, `frame.png` identique à G0 (vue des boîtes correcte), mais tout est 100 à 200 fois plus lent qu'en G0.
+
+```
+SkiaSharp init 789 ms ; police 1452 ms ; PNG 1711 ms
+scene : preparee en 62 915 ms
+affichage : vita2d, texture 960x544
+premiere peinture : 5061 ms
+statique    : 0,7 i/s (peinture 1461 ms, affichage 10 ms par image)
+defilement  : 0,8 i/s (peinture 1306 ms)
+raster seul : 3,0 i/s (peinture 326 ms)
+GC 4 Mo, processus 63 Mo
+U1: LENT
+Main a retourne 0 ; 112 P/Invoke, 0 refuses
+```
+
+`skia.json` : `{"skiasharp_init_ms":208.2,"font_ms":1168.8,"png_decode_ms":1670.7,"scene_ms":62863.1,"first_paint_ms":5060.6,"static_fps":0.679,"static_paint_ms":1461.2,"present_ms":10.1,"anim_fps":0.759,"anim_paint_ms":1305.6,"raster_fps":2.96,"raster_paint_ms":326.1,"gc_heap_mb":4,"process_mb":63,"total_ms":142870.5}`
+
+**Analyse :**
+- L'affichage vita2d ne coûte que 10 ms par image : ce n'est pas lui.
+- « raster seul » (un dégradé plein écran et une image agrandie, deux appels) coûte 326 ms, contre 5,3 ms en G0. Le pipeline raster de Skia est bien compilé en NEON (`SkOpts.o` : plus de 4 000 opérations `.f32` sur registres q), donc ce n'est pas un repli scalaire. Restent la fréquence (333 MHz par défaut pour un homebrew ?) et le coût réel du Cortex-A9 (NEON en 64 bits) sur un filtrage bilinéaire plein écran.
+- La vue des boîtes : environ 1,1 s de plus par image, soit l'interpréteur sur les peintres de `PKForge.Chrome` et le marshalling de SkiaSharp.
+- La scène (63 s) : surtout `StoragePaint.AverageColor` appelé 12 fois sur 256×256 pixels, en interprété. Le probe le calcule désormais une fois, et le mesure à part.
+
+## 21/12/2026 (nuit) — Run 12 préparé : Skia en C pur, et 444 MHz
+
+**Fait :**
+- `host/skia_bench.c` : banc d'essai de Skia par l'API C, sans Mono (`PKPROBE_SKIA_BENCH=1`). Cinq mesures plein écran de 30 images : `clear`, `degrade`, `image` (bilinéaire 256→960×544), `icones` (360 sous-images), `texte` (30 lignes).
+- `PKPROBE_CPU_MHZ=444` : l'hôte monte le CPU par `scePowerSetArmClockFrequency` (bus et GPU à 222) avant Mono. Le banc tourne d'abord à la fréquence par défaut, puis à 444 MHz.
+- `APP_ENV` dans `tools/build-host.sh` pour écrire ces variables dans `app.txt`.
+- SkiaProbe : `AverageColor` calculé une fois et mesuré à part (`average_color_ms`, `subsets_ms`).
+
+**G0 :**
+
+```
+skia natif [G0] clear      :    0.04 ms par image
+skia natif [G0] degrade    :    1.23 ms par image
+skia natif [G0] image      :    4.05 ms par image
+skia natif [G0] icones     :    2.38 ms par image
+skia natif [G0] texte      :    0.43 ms par image
+scene : 360 sous-images en 9.2 ms, AverageColor 256x256 en 15.7 ms
+statique : 139.1 i/s ; defilement : 145.0 i/s ; raster seul : 188.2 i/s
+U1: OK
+```
+
+**Run console 12 :**
+- Mac : `git pull`, `VITASDK=~/vitasdk-2026 APP_ENV="PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444" tools/build-host.sh SkiaProbe PkProbe Battery Hello`, puis `tools/deploy.sh --no-lib`. Skia et le runtime n'ont pas à être rebuildés.
+- Attendu dans le log, avant Mono : cinq lignes `skia natif [333 MHz]` (ou la fréquence réelle), une ligne `cpu : 333 MHz -> 444 MHz`, cinq lignes `skia natif [444 MHz]`. Puis SkiaProbe à 444 MHz, avec la ligne `AverageColor` à part.
+- Lecture : si `degrade` + `image` en C font à peu près 326 ms à la fréquence par défaut, le natif est le vrai plafond et le plein écran bilinéaire est hors budget. S'ils sont bien plus bas, le surcoût de « raster seul » vient de SkiaSharp sous l'interpréteur.
+- Signes d'échec : `skia natif : ERREUR` (fichiers `ui/` ou `fonts/` absents) ; crash dans le banc (ABI des structs de l'API C : `skia_bench.c` est compilé avec `-fno-short-enums`, lire le dump) ; `cpu : … retour 0x8…` (fréquence refusée).
+
 ## 21/12/2026 (soir) — Phase 6 : étude UI, Skia compilé pour la Vita, SkiaProbe en G0
 
 **Fait :**

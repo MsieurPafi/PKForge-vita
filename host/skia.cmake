@@ -24,7 +24,13 @@ function(pkprobe_link_skia target skia_build nm)
     DEPENDS ${skia_libs} "${PKPROBE_ROOT}/tools/gen-pinvoke-table.sh"
     COMMENT "table P/Invoke de SkiaSharp"
     VERBATIM)
-  target_sources(${target} PRIVATE "${table}")
+  # Banc d'essai C (U1). GCC de VitaSDK fait des enums « small » : ce fichier
+  # partage les structs de l'API C avec Skia (clang, enums int), donc int ici aussi.
+  set(bench "${PKPROBE_ROOT}/host/skia_bench.c")
+  set_source_files_properties("${bench}" PROPERTIES
+    COMPILE_OPTIONS "-fno-short-enums"
+    INCLUDE_DIRECTORIES "${PKPROBE_ROOT}/external/skia;${PKPROBE_ROOT}/host")
+  target_sources(${target} PRIVATE "${table}" "${bench}")
   target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA=1)
   # L'API C (dans libskia) appelle skottie, sksg… qui rappellent libskia : un groupe.
   target_link_libraries(${target} PRIVATE "-Wl,--start-group" ${skia_libs} "-Wl,--end-group" ${ARGN})

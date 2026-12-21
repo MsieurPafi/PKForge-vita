@@ -61,11 +61,18 @@ public static class Program
             int n = 1 + (i * 7) % (iconCount - 1);
             icons.Add(sheet.Subset(new SKRectI(n % perRow * 40, n / perRow * 30, n % perRow * 40 + 40, n / perRow * 30 + 30)));
         }
+        double subsetMs = sw.Elapsed.TotalMilliseconds;
+        // La couleur moyenne du fond, une fois (PKForge la met en cache par fond).
+        var avgSw = Stopwatch.StartNew();
+        var wallAverage = StoragePaint.AverageColor(wallBitmap);
+        report["average_color_ms"] = avgSw.Elapsed.TotalMilliseconds;
+        report["subsets_ms"] = subsetMs;
+        Out.Log($"scene : {icons.Count} sous-images en {subsetMs:F1} ms, AverageColor {wallBitmap.Width}x{wallBitmap.Height} en {avgSw.Elapsed.TotalMilliseconds:F1} ms");
         var cards = Enumerable.Range(0, Boxes).Select(b => new BankOverviewCard(
             b, $"Boite {b + 1}", 30 - b, Locked: false, LivingDex: b == 0,
             Icons: icons.Skip(b * 30).Take(30).Select(x => (SKImage?)x).ToList(),
             Wallpaper: b % 3 == 0 ? wallpaper : null,
-            WallpaperAverage: StoragePaint.AverageColor(wallBitmap),
+            WallpaperAverage: wallAverage,
             Tone: SKColor.FromHsl(b * 30 % 360, 55, 45))).ToList();
         var runs = new List<BankOverviewRun> { new("Kanto", Enumerable.Range(0, 4).ToList()), new(null, Enumerable.Range(4, Boxes - 4).ToList()) };
         var layout = BankOverviewPaint.Layout(runs, new SKSizeI(Width, Height));

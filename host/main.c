@@ -35,6 +35,9 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+#ifdef PKPROBE_HAVE_SKIA
+#include "skia_bench.h"
+#endif
 
 #ifdef __vita__
 #include <malloc.h>
@@ -44,6 +47,7 @@
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
 #include <vita2d.h>
 
 // Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
@@ -278,6 +282,41 @@ unhandled_exception (MonoObject *exc, void *user_data)
 	exit (2);
 }
 
+// Fréquence du CPU (U1). La Vita lance les homebrews à 333 MHz par défaut ;
+// PKPROBE_CPU_MHZ=444 dans app.txt la monte (bus et GPU à 222 MHz). En G0 :
+// rien. Retourne 1 si la fréquence vient de changer.
+static int
+cpu_apply (void)
+{
+#ifdef __vita__
+	static int done;
+	const char *mhz = getenv ("PKPROBE_CPU_MHZ");
+	if (!mhz || done)
+		return 0;
+	done = 1;
+	int before = scePowerGetArmClockFrequency ();
+	int rv = scePowerSetArmClockFrequency (atoi (mhz));
+	scePowerSetBusClockFrequency (222);
+	scePowerSetGpuClockFrequency (222);
+	probe_log ("cpu : %d MHz -> %d MHz (demande %s, retour 0x%x)", before, scePowerGetArmClockFrequency (), mhz, rv);
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+static const char *
+cpu_tag (void)
+{
+	static char tag[32];
+#ifdef __vita__
+	snprintf (tag, sizeof (tag), "%d MHz", scePowerGetArmClockFrequency ());
+#else
+	snprintf (tag, sizeof (tag), "G0");
+#endif
+	return tag;
+}
+
 // Tout le probe : init de Mono, puis Main de l'assembly. argv[1] = dossier
 // d'app, argv[2] = assembly, la suite = arguments managés.
 static int
@@ -296,6 +335,17 @@ probe_run (int argc, char **argv)
 		probe_log ("getcwd = %s", getcwd (cwd, sizeof (cwd)) ? cwd : "(erreur)");
 	}
 #endif
+
+#ifdef PKPROBE_HAVE_SKIA
+	// U1 : PKPROBE_SKIA_BENCH=1 mesure Skia en C pur avant Mono, à la
+	// fréquence courante puis, si PKPROBE_CPU_MHZ est donné, à celle-là.
+	if (getenv ("PKPROBE_SKIA_BENCH")) {
+		skia_native_bench (now_ms, cpu_tag ());
+		if (cpu_apply ())
+			skia_native_bench (now_ms, cpu_tag ());
+	}
+#endif
+	cpu_apply ();
 
 	// D5 : pas d'ICU, heure en UTC.
 	setenv ("TZ", "UTC", 1);
