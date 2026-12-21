@@ -4,6 +4,7 @@
 // Lancé par l'hôte avant Mono quand app.txt contient PKPROBE_SKIA_BENCH=1.
 // Fichiers lus dans le dossier d'app : ui/wallpaper.png, ui/icons.png, fonts/…
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "include/c/sk_canvas.h"
@@ -26,6 +27,32 @@ typedef void (*BenchFn) (sk_canvas_t *canvas, int frame);
 static sk_paint_t *g_grad, *g_plain, *g_text;
 static sk_image_t *g_wall, *g_sheet;
 static sk_font_t *g_font;
+static int g_failed;
+
+// Pas sk_data_new_from_file : SkData::MakeFromFILE passe par mmap, qui est un
+// stub ENOSYS sur la Vita, et rend nullptr sans relire le fichier (run 12).
+static sk_image_t *
+load_image (const char *path)
+{
+	FILE *f = fopen (path, "rb");
+	if (!f)
+		return NULL;
+	fseek (f, 0, SEEK_END);
+	long size = ftell (f);
+	fseek (f, 0, SEEK_SET);
+	sk_image_t *img = NULL;
+	void *buf = size > 0 ? malloc ((size_t) size) : NULL;
+	if (buf && fread (buf, 1, (size_t) size, f) == (size_t) size) {
+		sk_data_t *d = sk_data_new_with_copy (buf, (size_t) size);
+		img = sk_image_new_from_encoded (d);
+		sk_data_unref (d);
+	}
+	free (buf);
+	fclose (f);
+	if (!img)
+		probe_log ("skia natif : ERREUR, %s illisible", path);
+	return img;
+}
 
 static void
 bench_clear (sk_canvas_t *c, int f)
@@ -49,6 +76,17 @@ bench_image (sk_canvas_t *c, int f)
 	sk_sampling_options_t s;
 	memset (&s, 0, sizeof (s));
 	s.fFilter = LINEAR_SK_FILTER_MODE;
+	sk_canvas_draw_image_rect (c, g_wall, &src, &dst, &s, g_plain);
+}
+
+static void
+bench_image_nearest (sk_canvas_t *c, int f)
+{
+	sk_rect_t src = { 0, 0, 256, 256 };
+	sk_rect_t dst = { (float) (f % 40), 0, (float) (W - 40 + f % 40), H };
+	sk_sampling_options_t s;
+	memset (&s, 0, sizeof (s));
+	s.fFilter = NEAREST_SK_FILTER_MODE;
 	sk_canvas_draw_image_rect (c, g_wall, &src, &dst, &s, g_plain);
 }
 
@@ -109,25 +147,25 @@ skia_native_bench (double (*now) (void), const char *tag)
 		g_text = sk_paint_new ();
 		sk_paint_set_antialias (g_text, true);
 		sk_paint_set_color (g_text, 0xFFFFFFFFu);
-		sk_data_t *d = sk_data_new_from_file ("ui/wallpaper.png");
-		g_wall = d ? sk_image_new_from_encoded (d) : NULL;
-		if (d)
-			sk_data_unref (d);
-		d = sk_data_new_from_file ("ui/icons.png");
-		g_sheet = d ? sk_image_new_from_encoded (d) : NULL;
-		if (d)
-			sk_data_unref (d);
+		g_wall = load_image ("ui/wallpaper.png");
+		g_sheet = load_image ("ui/icons.png");
 		sk_typeface_t *face = sk_typeface_create_from_file ("fonts/MPLUSRounded1c-Bold.ttf", 0);
 		g_font = sk_font_new_with_values (face, 26.0f, 1.0f, 0.0f);
-		if (!g_wall || !g_sheet || !face) {
-			probe_log ("skia natif : ERREUR, donnees manquantes (ui/wallpaper.png, ui/icons.png, fonts/)");
-			sk_surface_unref (surface);
-			return -1;
-		}
+		if (!face)
+			probe_log ("skia natif : ERREUR, fonts/MPLUSRounded1c-Bold.ttf illisible");
+		g_failed = !g_wall || !g_sheet || !face;
+	}
+	// Vérifié à chaque appel : sans données, drawImageRect ne fait rien et
+	// les chiffres ne mesureraient rien (run 12).
+	if (g_failed) {
+		probe_log ("skia natif [%s] : pas de mesure, donnees manquantes", tag);
+		sk_surface_unref (surface);
+		return -1;
 	}
 	run ("clear", surface, bench_clear, now, tag);
 	run ("degrade", surface, bench_gradient, now, tag);
 	run ("image", surface, bench_image, now, tag);
+	run ("image-nn", surface, bench_image_nearest, now, tag);
 	run ("icones", surface, bench_icons, now, tag);
 	run ("texte", surface, bench_text, now, tag);
 	sk_surface_unref (surface);

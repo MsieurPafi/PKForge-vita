@@ -1,5 +1,32 @@
 # Journal
 
+## 21/12/2026 (nuit) — Run console 12 : 444 MHz marche, le banc C avait deux bugs
+
+**Commit** `09d0010`, eboot sha256 `785ea75b…` (4 636 991 octets). Pas de crash, aucun nouveau dump, `frame.png` identique au run 11.
+
+```
+skia natif : ERREUR, donnees manquantes (ui/wallpaper.png, ui/icons.png, fonts/)
+cpu : 333 MHz -> 444 MHz (demande 444, retour 0x0)
+skia natif [444 MHz] clear      :    1.80 ms par image
+skia natif [444 MHz] degrade    :   70.45 ms par image
+skia natif [444 MHz] image      :    0.00 ms par image   (non valable)
+skia natif [444 MHz] icones     :    0.22 ms par image   (non valable)
+skia natif [444 MHz] texte      :   26.94 ms par image
+scene : 360 sous-images en 1520.2 ms, AverageColor 256x256 en 4577.1 ms
+premiere peinture : 3757.9 ms
+statique : 1.0 i/s (peinture 1033.2 ms, affichage 8.5 ms)
+defilement : 1.1 i/s (peinture 925.2 ms)
+raster seul : 4.0 i/s (peinture 240.2 ms)
+U1: LENT
+```
+
+**Bugs du banc :**
+- `sk_data_new_from_file` passe par `SkData::MakeFromFILE`, qui rend nullptr quand `mmap` échoue (stub ENOSYS sur la Vita), sans relire le fichier. La police passe, parce que `SkStream::MakeFromFile` retombe sur `SkFILEStream`. Corrigé : lecture par `fread` et `sk_data_new_with_copy`.
+- Le contrôle des données n'était fait qu'au premier appel : à 444 MHz, `image` et `icones` ont dessiné des images nulles. Corrigé : l'échec est mémorisé et vérifié à chaque appel.
+- Ajout de `image-nn` (même image, plus proche voisin) pour séparer le coût du filtrage bilinéaire.
+
+**Ce qui vaut déjà :** 444 MHz donne environ 26 % (raster seul 326 → 240 ms), à peu près le rapport des fréquences. Un dégradé plein écran coûte 70 ms en C pur : le raster natif plein écran de la Vita est lent en soi, avant tout code managé.
+
 ## 21/12/2026 (nuit) — Run console 11 : Skia tourne sur la Vita, mais U1 est LENT
 
 **Commit** `e5043a8`, eboot sha256 `93673fee…` (4 634 512 octets). Build sur le Mac de Côme.
