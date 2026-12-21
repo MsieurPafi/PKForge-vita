@@ -273,6 +273,7 @@ probe_run (int argc, char **argv)
 		"System.Globalization.Invariant",
 		"System.Diagnostics.Tracing.EventSource.IsSupported",
 		"PINVOKE_OVERRIDE",
+		"PKPROBE_PLATFORM",
 	};
 	const char *values[] = {
 		tpa,
@@ -284,6 +285,13 @@ probe_run (int argc, char **argv)
 		// ArrayPool.Rent lève une NullReferenceException (G0, voir PHASE0.md).
 		"false",
 		pinvoke_ptr,
+		// Lu par le code managé (AppContext.GetData) pour les tests qui
+		// dépendent de la plateforme, ex. les verrous simulés sur la Vita.
+#ifdef __vita__
+		"vita",
+#else
+		"dev",
+#endif
 	};
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
 	probe_log ("monovm_initialize -> %d", rv);
