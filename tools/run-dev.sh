@@ -23,7 +23,8 @@ log "dossier d'app : ${RUN#$ROOT/} (BCL $RID)"
 mkdir -p "$RUN/lib"
 cp "$PACK"/lib/net10.0/*.dll "$RUN/lib/"
 cp "$PACK/native/System.Private.CoreLib.dll" "$RUN/lib/"
-cp "$ROOT/managed/$APP/bin/Release/net10.0/$APP.dll" "$RUN/"
+# L'app et ses dépendances (PKHeX.Core…) vont à côté, trouvées via APP_PATHS.
+cp "$ROOT/managed/$APP/bin/Release/net10.0/"*.dll "$RUN/"
 
 log "lancement"
 exec "$ROOT/build/dev/host/pkprobe" "$RUN" "$APP.dll" "$@"

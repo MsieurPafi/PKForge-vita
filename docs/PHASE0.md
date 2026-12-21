@@ -1,10 +1,10 @@
 # Phase 0 : résultats de la reconnaissance
 
-> Mis à jour le 20/12/2026. Étapes de `PLAN.md` §5, phase 0. Ce qui n'est pas encore fait est marqué « à faire ».
+> Mis à jour le 20/12/2026. Étapes de `PLAN.md` §5, phase 0 : toutes faites.
 
 ## Étape 0 — Structure du repo
 
-Fait : voir D12 dans `DECISIONS.md`. Le repo ne contient plus que le probe. PKForge 3.2.4 reste accessible par le tag `v3.2.4` (commit `8014a25`).
+Fait : voir D12 dans `DECISIONS.md`. Le repo ne contient plus que le probe. PKForge 3.2.4 reste accessible par le tag `v3.2.4` (commit `8014a25`), et `tools/fetch.sh` le clone depuis l'amont dans `external/PKForge`.
 
 ## Étape 1 — Runtime pack
 
@@ -79,15 +79,90 @@ Reprise de `src/tasks/AndroidAppBuilder/Templates/monodroid.c`, noms vérifiés 
 
 ## Étape 6 — Interpréteur et mémoire exécutable
 
-À faire par lecture de `mini/` : confirmer quels trampolines sont générés en `INTERP_ONLY` sur ARM32. Indice G0 : en `INTERP_ONLY`, des allocations de code ont lieu (trampolines), ce qui confirme l'option A.
+**Conclusion : l'option A est obligatoire.** Même en `MONO_AOT_MODE_INTERP_ONLY`, Mono génère du code natif à l'exécution. Mesuré en G0 avec gdb sur la batterie complète (39 tests) :
 
-## Étape 7 — Checklist §3.1
+| Fonction | Appels | Rôle |
+|---|---|---|
+| `mini_method_compile` | 19 | JIT des wrappers `interp_in` / `interp_in_static` (entrées natif → interpréteur : threads, finalizers, delegates appelés depuis le natif) |
+| `mono_arch_create_specific_trampoline` | 251 | trampolines de résolution |
+| `mono_create_ftnptr_arg_trampoline` | 148 | pointeurs de fonction vers des méthodes interprétées |
+| `mono_arch_create_generic_trampoline` | 7 | trampolines génériques |
+| `mono_arch_get_interp_to_native_trampoline` | 1 | appels interpréteur → natif (P/Invoke, icalls) |
 
-À faire : vérifier chaque bug au commit épinglé.
+Sur iOS, ces morceaux viennent d'une CoreLib compilée en AOT. Sans image AOT, il faut donc de la mémoire exécutable et un backend JIT ARM qui marche, au moins pour ces wrappers. L'option B (`DISABLE_JIT`) est écartée.
 
-## Étapes 8 et 9 — PKHeX et service PKForge
+D'où vient la mémoire de code (`utils/mono-codeman.c`) :
+- `codechunk_valloc` → `mono_valloc(…, RWX)` pour les code managers normaux ;
+- `dlmemalign` du dlmalloc interne (`utils/dlmalloc.c`, qui fait des `mmap` avec `PROT_EXEC`) pour les code managers dynamiques.
 
-À faire (phase 5). Le sous-module PKForge n'est pas encore ajouté (voir D12).
+**Bonne nouvelle pour la phase 1 :** Mono a déjà des points d'accroche W^X, `mono_codeman_enable_write` / `mono_codeman_disable_write`, utilisés pour `pthread_jit_write_protect_np` sur macOS arm64 (appels imbriqués, compteur par thread). Sur Vita, on peut y brancher `sceKernelOpenVMDomain` / `sceKernelCloseVMDomain`. Attention : le domaine VM est global au processus, alors que le compteur de Mono est par thread. Il faudra un compteur global protégé par un mutex.
+
+Plan pour la phase 1 :
+1. une arène de mémoire exécutable (`sceKernelAllocMemBlockForVM`, blocs de 4 Mo ou plus, découpe alignée sur la page : bugs 17 et 19) ;
+2. `mono_valloc` avec `MONO_MMAP_EXEC` et le `MMAP` de dlmalloc pris dans cette arène ;
+3. enable/disable write → Open/CloseVMDomain ;
+4. `mono_arch_flush_icache` → `sceKernelSyncVMDomain` (bug n°18 : au commit épinglé, `mini-arm.c` appelle toujours `__builtin___clear_cache`, qui ne fait rien sur `arm-vita-eabi`).
+
+## Étape 7 — Checklist §3.1 au commit épinglé
+
+| # | Présent ? | Où | Correctif prévu (phase 1 ou 2) |
+|---|---|---|---|
+| 1 hwcap | **oui** | `utils/mono-hwcap-arm.c` : sans `getauxval` ni `__APPLE__` ni `_WIN32`, tout reste à FALSE | branche `__vita__` qui déclare v7, VFPv3, Thumb-2 (Cortex-A9) |
+| 2 bornes de pile | **oui** | une implémentation par plateforme (`mono-threads-linux.c`, `-android.c`…) | nouveau `mono-threads-vita.c` avec `sceKernelGetThreadInfo` |
+| 3 `:` dans les chemins | contourné | D8 | — |
+| 4 System.Native | — | phase 2 | liste prioritaire : `PHASE0.md`, étape 2 |
+| 5 fd 1 et 2 | à vérifier | côté Vita | `__wrap_write` vers le fichier de trace |
+| 6 `getrusage` | **oui** | `System.Native/pal_time.c` (`SystemNative_GetCpuUtilization`, appelé par le thread pool en G0) | shim qui renvoie des zéros, logué une fois |
+| 7 `pthread_kill` | **oui** | `utils/mono-threads-posix.c` : `mono_threads_suspend_abort_syscall` l'appelle même en coop | `#ifdef __vita__` : pas de signal, on compte sur les points de sûreté coop |
+| 8 suspension par signaux | évité | `GC_SUSPEND=coop` | — |
+| 9 timeouts des conditions | **oui, évitable à la source** | `utils/mono-os-mutex.h` exige `pthread_condattr_setclock(CLOCK_MONOTONIC)` sauf si `BROKEN_CLOCK_SOURCE` | définir `BROKEN_CLOCK_SOURCE` pour `__vita__` (deadline en temps réel, cohérente avec le pthread de VitaSDK) ; dans `pal_config.h`, `HAVE_PTHREAD_CONDATTR_SETCLOCK=0` |
+| 10 sweep concurrent | évité | D10 | — |
+| 11 `munmap` partiel | dépend du shim | arène Vita | free-list de sous-intervalles |
+| 12 verrous de fichiers | **oui** | `System.Native/pal_io.c` : `SystemNative_FLock` → `flock()` (pas `fcntl` comme en Mono 6.12) | stub qui réussit (une seule app). **Conséquence :** le test `files.two-open` de la batterie attend un verrou effectif, il faudra l'adapter pour la Vita |
+| 13 double préfixe | **probable** | Mono rend les chemins absolus (`PHASE0.md`, découverte 4) | shim de normalisation (D8) |
+| 14 `st_ino` constant | dépend de newlib | côté Vita | inode synthétisé |
+| 15 fin de `ReadDir` | **corrigé en amont** | `SystemNative_ReadDir` renvoie -1 en fin de flux | — (dépend de `readdir`, voir 16) |
+| 16 `readdir` de newlib | à vérifier | côté Vita | `sceIoDopen` / `Dread` directs |
+| 17 à 19 mémoire exécutable | **oui** | étape 6 | plan de l'étape 6 |
+
+## Étape 8 — PKHeX
+
+- Source : `sofianeelhor/PKForge-PKHeX` @ `f220aee` (tête de la branche `pkforge-3.2`), version 26.10.18. `tools/fetch.sh` clone PKForge @ `8014a25` (le `HEAD` amont est bien la v3.2.4) puis ses sous-modules.
+- `PKHeX.Core.dll` : **19 Mo**, dont 18 Mo de ressources embarquées (1 741 fichiers : `text` 9 Mo, `legality` 5,2 Mo, `byte` 2,5 Mo, `localize` 0,5 Mo). Build `net10.0` en 20 s.
+- API confirmées dans les sources :
+  - détection : `SaveUtil.TryGetSaveFile(Memory<byte>, out SaveFile?, string? path)` ;
+  - boîtes : `SaveFile.GetBoxData(int box)`, `BoxCount`, `BoxSlotCount` ;
+  - noms : `SpeciesName.GetSpeciesName(ushort species, int language)`, avec `LanguageID.French = 3` ;
+  - écriture : `SaveFile.Write()` → `Memory<byte>` ;
+  - légalité : `new LegalityAnalysis(PKM)`, champ `Valid`.
+- Dépendances sensibles :
+  - crypto : MD5, SHA-1, SHA-256 et AES pour les saves Gen 6+, **et SHA-1 pour Colosseum/XD et My Pokémon Ranch**. Elle est déjà isolée derrière `IMd5Provider` et `IAesCryptographyProvider` : des implémentations managées pourraient s'y brancher plus tard ;
+  - `Regex` dans `WordFilter` (vérification des surnoms) ;
+  - `ZipReader` pour la détection de certains formats (NSO).
+- Une save Gen 3 vierge de PKHeX (`BlankSaveFile.Get(GameVersion.E)`) n'a pas de secteurs valides : `Write()` lève une exception. La détection, le round-trip et G5 sont donc testés avec la vraie save de Côme (voir `PROGRESS.md`, 20/12 au soir).
+
+### PkProbe en G0 (avant la phase 5)
+
+`managed/PkProbe` existe déjà. En mode `--synthetic`, il remplit une boîte d'Émeraude vierge avec 30 Pokémon générés par PKHeX et écrit `box1.pk3`. En mode `--pk3 box1.pk3`, il relit exactement ces Pokémon, pour comparer Mono et CoreCLR.
+
+| | CoreCLR (oracle) | Mono G0 (interpréteur) |
+|---|---|---|
+| Boîte 1 (espèces en français, niveaux, PID) | 30 Pokémon | **identique** |
+| Légalité | 30/30 légaux | **identique** |
+| Premier `LegalityAnalysis` (à froid) | 111 ms | 677 ms |
+| Moyenne à chaud | 0,1 ms | 0,57 ms |
+| Mémoire en fin | GC 26 Mo, processus 75 Mo | GC 22 Mo, processus 58 Mo |
+| P/Invoke System.Native | — | 20, aucun refusé |
+
+C'est sur un x64 récent. La Vita (Cortex-A9 à 444 MHz) sera bien plus lente : un facteur 10 à 20 donnerait de l'ordre de 7 à 14 s pour le premier Pokémon et de 6 à 12 ms ensuite. **Ce n'est qu'un ordre de grandeur, seul G4 sur console compte.** Le coût est surtout à froid (chargement des tables de légalité), ce qui va dans le sens de la mesure séparée prévue au §1.1.
+
+## Étape 9 — Service PKForge pour G5
+
+`PKForge.Engine.SaveEngine`, l'objet que l'app crée au démarrage (`MauiProgram.cs`) :
+- `SaveEngine.Open(bytes)` → `SaveSnapshot` (format, génération, et pour chaque slot : espèce, surnom, shiny, **légal ou non**). C'est ce que l'app fait quand on ouvre une save ;
+- `SaveEngine.OpenSession(bytes).Serialize()` → les octets tels qu'ils seraient écrits, pour un round-trip côté PKForge.
+
+Dépendances : `PKForge.Domain`, `PKForge.Engine`, `PKForge.AutoMod` (qui compile les sources de `PKHeX-Plugins`) et PKHeX.Core. `SaveEngineSession.cs` importe `PKHeX.Core.AutoMod` : ALM sera chargé, même s'il n'est pas exécuté. G5 demande une vraie save (même limite qu'à l'étape 8).
 
 ## Découvertes de G0
 

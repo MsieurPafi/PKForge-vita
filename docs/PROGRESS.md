@@ -1,5 +1,59 @@
 # Journal
 
+## 20/12/2026 (soir) — Vraie save Émeraude en G0 : G3 et G5 passent hors console
+
+**Save :** `saves/emerald.sav` (gitignorée), fournie par Côme. Save publique de 2005 : dresseur EMERALD, un Arcko dans l'équipe, sauvegardée après le sauvetage du Prof. Seko. 131 072 octets, SHA-256 `61c0ee55…3190`. Ce n'est pas une save produite par mGBA sur Vita : il en faudra une pour la console.
+
+**Ajouté à PkProbe :**
+- dump de l'équipe en plus de la boîte 1 (la boîte 1 de cette save est vide) ;
+- écriture avec modification : le premier Pokémon de l'équipe est copié en boîte 1, slot 30, la save est écrite dans `*.edit.out.sav`, relue et vérifiée ;
+- G5 : `SaveEngine.Open`, `OpenSession(…).Serialize()`, puis `SaveEngine.Open` sur la save éditée (D13).
+
+**Résultats G0** (Linux x64, Mono, interpréteur) :
+
+```
+[     96.0] save : SAV3E, E, OT EMERALD, 131072 octets, detectee en 28.8 ms
+[    193.4]   equipe 1 : Arcko        niv.   5  PID 6CCBFD84  OT EMERALD
+[    205.7] round-trip : identique a l'octet pres (131072 octets)
+[    208.0] edition : Arcko copie en boite 1 slot 30, relu a l'identique
+[    894.4]   legalite equipe 1 : legal en 685.8 ms
+[   1355.1] PKForge : SaveEngine.Open -> Gen3, Gen 3, 420 slots, 0 occupes, en 458.3 ms
+[   1375.6] PKForge : session.Serialize identique a l'original en 20.3 ms
+[   1395.2] PKForge : save editee, boite 1 slot 30 = Arcko, legal
+[   1565.6] memoire : GC 28 Mo, processus 74 Mo
+[   1565.6] G5: OK
+[   1565.6] G3: OK
+```
+
+- Oracle CoreCLR : mêmes lignes (hors durées et chemins), et `emerald.out.sav` et `emerald.edit.out.sav` **identiques à l'octet près** entre Mono et CoreCLR.
+- La save d'origine n'est jamais modifiée (vérifié avec `cmp`).
+- `SaveEngine.Open` coûte 458 ms sous Mono contre 77 ms sous CoreCLR.
+
+## 20/12/2026 (suite) — Fin de la phase 0
+
+**Fait :**
+- Étape 6 : l'option A est obligatoire. En `INTERP_ONLY`, la batterie déclenche 19 compilations JIT (wrappers `interp_in`) et environ 400 trampolines. Mesure reproductible : `tools/codegen-count.gdb`.
+- Étape 7 : checklist des 19 bugs vérifiée au commit épinglé. Présents : 1, 2, 6, 7, 9, 12, 17 à 19. Corrigé en amont : 15. Plan de correctifs dans `PHASE0.md`.
+- Étape 8 : `tools/fetch.sh` clone PKForge @ `8014a25` et ses sous-modules (PKHeX `f220aee`, ALM `8e80759`). API PKHeX confirmées.
+- `managed/PkProbe` (G3 et G4) écrit dès maintenant. En G0, il tourne sous Mono sur 30 Pokémon générés et donne **exactement** les mêmes espèces, PID et verdicts que CoreCLR.
+- Étape 9 : G5 passera par `SaveEngine` (D13).
+
+**Résultats G0, PkProbe `--pk3`** (Linux x64, interpréteur) :
+
+```
+[     59.7] PkProbe : debut (mono), memoire 16 Mo
+[    904.1] legalite : 30/30 legaux, premier 677.5 ms, moyenne a chaud 0.6 ms
+[   1134.8] memoire : GC 22 Mo, processus 58 Mo ; rapport dans report.json
+[   1134.8] P/Invoke : 20 symboles resolus statiquement, 0 refuses
+```
+
+CoreCLR sur les mêmes Pokémon : premier 111 ms, moyenne à chaud 0,1 ms.
+
+**Ouvert :**
+- Il faut une vraie save Émeraude (idéalement de mGBA sur la Vita) pour tester la détection, le round-trip et G5. Une save Gen 3 vierge de PKHeX ne peut pas être écrite.
+- Le test `files.two-open` devra être adapté pour la Vita (bug n°12 : pas de verrou de fichier).
+- Toujours rien sur Vita3K ni sur console.
+
 ## 20/12/2026 — Phase 0 (partielle) et G0 sur Linux x64
 
 **Fait :**
