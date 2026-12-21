@@ -80,10 +80,11 @@ else
     echo "$sum" > "$TC/sum"
   fi
   # SK_BUILD_FOR_UNIX : sans __linux__ ni __unix__, Skia se croirait sur Mac.
-  # compat/ : le sys/mman.h de vita/native (mmap échoue en ENOSYS, Skia relit le fichier).
+  # compat/ : le sys/mman.h de vita/native (mmap échoue en ENOSYS, Skia relit le fichier)
+  # et le dlfcn.h de vita/skia (déclarations seules, pas de chargement dynamique).
   ARGS="$COMMON target_os=\"linux\" target_cpu=\"arm\" cc=\"$TC/vclang\" cxx=\"$TC/vclang++\"
 ar=\"$VITASDK/bin/arm-vita-eabi-ar\"
-extra_cflags=[\"-DSK_BUILD_FOR_UNIX\", \"-I$ROOT/vita/native/compat\", \"-I$VITASDK/arm-vita-eabi/include/freetype2\"]"
+extra_cflags=[\"-DSK_BUILD_FOR_UNIX\", \"-I$ROOT/vita/skia/compat\", \"-I$ROOT/vita/native/compat\", \"-I$VITASDK/arm-vita-eabi/include/freetype2\"]"
 fi
 
 log "gn gen ${OUT#$ROOT/}"
