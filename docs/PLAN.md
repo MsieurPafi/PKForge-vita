@@ -359,6 +359,8 @@ Chaque test logue `PASS`/`FAIL` et sa durée.
 5. Crypto des saves Gen 6+ : seulement si un vrai besoin apparaît sur Vita. Les saves viendront surtout d'émulateurs GB, GBA et DS (Gen 1 à 5). Le cas échéant : rebuild de `System.Security.Cryptography` hors Android, ou implémentations managées.
 6. Exécution d'ALM : mesurée à part (réflexion, CPU).
 
+7. Leviers Skia non mesurés en U1 : surface `BGRA` (format natif de Skia, `SK_R32_SHIFT=16`), pipeline `lowp`, Ganesh sur vitaGL. Skia comme rastériseur de calques pour une UI composée au GPU (R3).
+
 ## 10. Références
 
 - Runtime pack : `Microsoft.NETCore.App.Runtime.Mono.android-arm` 10.0.x (NuGet). Commit dans le `.nuspec`, code dans `dotnet/dotnet` sous `src/runtime/`.

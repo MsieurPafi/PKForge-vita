@@ -56,6 +56,40 @@ Configuration visée : `skia_enable_ganesh=false`, `skia_use_gl=false`, `skia_us
 - L'eboot de l'hôte avec Skia et vita2d fait 4,6 Mo.
 - **G0 (Linux x64, interpréteur Mono) :** SkiaProbe peint la vue d'ensemble des boîtes de `PKForge.Chrome` (12 boîtes, 360 icônes) : première peinture 45 ms, 140 i/s en statique, 146 i/s en défilement, 54 Mo. Image : `docs/images/u1-g0-frame.png`. Ce n'est pas un chiffre Vita : c'est U1 sur console qui compte.
 
+### U1 sur console (6.3) : LENT, et le plafond est natif
+
+Runs 11 à 13 (`PROGRESS.md`). Pas de crash, image identique à G0, affichage vita2d à 9 ms par image.
+
+**SkiaProbe** (managé, interpréteur), vue d'ensemble des boîtes en 960×544 :
+
+| | 333 MHz (run 11) | 444 MHz (run 12) | G0 |
+|---|---|---|---|
+| Statique | 0,7 i/s (1 461 ms) | 1,0 i/s (1 033 ms) | 140 i/s |
+| Défilement | 0,8 i/s (1 306 ms) | 1,1 i/s (925 ms) | 146 i/s |
+| Raster seul (dégradé + image) | 3,0 i/s (326 ms) | 4,0 i/s (240 ms) | 188 i/s |
+| Première peinture | 5,1 s | 3,8 s | 45 ms |
+| `AverageColor` 256×256 (une fois) | — | 4,6 s | 16 ms |
+| Mémoire du processus | 63 Mo | 52 Mo | 54 Mo |
+
+**Banc en C pur** (`host/skia_bench.c`, API C de Skia, sans Mono), ms par image plein écran (run 13) :
+
+| | 333 MHz | 444 MHz | G0 |
+|---|---|---|---|
+| `clear` | 2,4 | 1,8 | 0,04 |
+| Dégradé linéaire | 95 | 70 | 1,2 |
+| Image agrandie, bilinéaire | 226 | 167 | 4,1 |
+| Image agrandie, plus proche voisin | 58 | 43 | 1,1 |
+| 360 icônes 40×30 (×1,2) | 154 | 120 | 2,4 |
+| 30 lignes de texte | 36 | 27 | 0,4 |
+
+Lecture :
+- Tout va 1,33 fois plus vite à 444 MHz, le rapport exact des fréquences : le raster est limité par le CPU, pas par la mémoire. NEON est bien utilisé (`SkOpts.o`).
+- **Le plafond est natif.** Une image de PKForge, qui contient au moins un fond, un dégradé, des icônes et du texte, coûte déjà plus de 300 ms en C pur à 444 MHz, soit moins de 4 i/s. L'AOT supprimerait le surcoût managé (environ 0,8 s par image), mais pas ce plafond.
+- Le repère de 20 i/s demande moins de 50 ms par image : il faudrait diviser le coût natif par 6 au moins. Repeindre tout l'écran au CPU à chaque image n'est donc pas possible sur la Vita.
+- Le dessin par élément coûte cher (environ 0,3 ms par icône), et le filtrage bilinéaire coûte 4 fois le plus proche voisin.
+
+Ce qui reste possible avec Skia : s'en servir pour **rastériser une fois** des calques (une carte de boîte, un panneau, du texte) en textures, puis composer et faire défiler ces textures au **GPU** (GXM, vita2d). Une carte de boîte faite une fois en 100 à 300 ms se tolère au chargement, pas à chaque image.
+
 ## 2. Inventaire de `PKForge.App` (6.4)
 
 ### Volume
@@ -124,15 +158,15 @@ Les jours sont des jours de travail de ma part, avec quelques runs console de C�
 - [OpenMaui `maui-linux`](https://github.com/open-maui/maui-linux) (MIT, `net10.0`, SkiaSharp) implémente déjà des handlers MAUI dessinés en Skia pour une cinquantaine de contrôles, y compris `CollectionView`, `Entry`, `Picker` et `Shell`. Ses couches X11, Wayland, DBus et Harmony sont à remplacer par l'hôte Vita. Harmony (patch d'IL à l'exécution) ne marchera probablement pas sous AOT.
 - [`Platform.Maui.Skia`](https://www.nuget.org/packages/Platform.Maui.Skia/) (MIT) fait la même chose avec un cœur sans plateforme, mais il vise `net11.0` et il est en bêta : à garder en tête si le probe passe à .NET 11.
 
-### Recommandation provisoire
+### Recommandation (après U1 sur console)
 
-**R1, avec R3 en repli.**
-- PKForge est déjà manette et Skia : la partie MAUI se limite à de la mise en page et à une quinzaine de contrôles.
-- R1 garde toutes les fonctions et suit les nouvelles versions de PKForge sans réécriture.
-- OpenMaui donne une base de handlers Skia existante.
+**R3, une UI Vita dédiée, dessinée au GPU.** La première condition de R1 (au moins 20 i/s en plein écran) échoue largement : 1 i/s, et moins de 4 i/s même en C pur (voir U1 ci-dessus).
 
-La recommandation tient à deux conditions, à vérifier avant d'engager R1 :
-1. **U1** : Skia atteint au moins 20 i/s en plein écran sur la console.
-2. **L'AOT** (option C) marche, sinon MAUI sera inutilisable sur la Vita.
+- R1 et R2 reposent sur les peintres de `PKForge.Chrome` et sur Skia, qui repeignent tout l'écran au CPU. Sur la Vita, c'est 20 à 100 fois trop lent, avec ou sans AOT.
+- Les sauver demanderait un compositeur à calques (peinture incrémentale, rastérisation en textures, composition au GPU) sous MAUI ou sous les 144 vues. C'est un chantier de moteur de rendu, pas un portage, et il ajouterait au moins 15 à 25 jours aux estimations de R1, sans garantie sur le défilement des listes.
+- R3 dessine avec vita2d ou GXM : sprites en textures, rectangles et dégradés au GPU, texte par atlas de glyphes. Skia peut servir à rastériser une fois des éléments complexes (cartes, icônes composées) et à reprendre une partie des peintres de `PKForge.Chrome`.
+- Estimation de R3 : 20 à 30 jours pour le cœur (inchangée), plus 3 à 5 jours pour la couche de dessin GPU et l'atlas de texte, en plus de la base commune.
 
-Si l'une des deux échoue, R3 devient le bon choix : une UI plus légère, dessinée directement, qui demande moins au CPU et à l'interpréteur.
+Leviers Skia non mesurés, notés pour mémoire (`PLAN.md` §9) : surface au format natif de Skia (`BGRA`, `SK_R32_SHIFT=16`, ce qui éviterait une conversion par pixel), pipeline `lowp`, et Ganesh sur vitaGL. Aucun ne peut raisonnablement donner le facteur 6 qui manque à un rendu plein écran au CPU.
+
+La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (225 s pour la première analyse de légalité) en a besoin.

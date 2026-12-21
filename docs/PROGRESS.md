@@ -1,5 +1,27 @@
 # Journal
 
+## 21/12/2026 (nuit) — Run console 13 : Skia en C pur sur la Vita, U1 conclu
+
+**Commit** `2ccc7f0`, eboot sha256 `9cfed585…` (4 636 577 octets). `app.txt` = `PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444 Hello.dll`. Pas de crash, aucun nouveau dump, Hello `G1b: OK`.
+
+```
+skia natif [333 MHz] clear      :    2.42 ms par image
+skia natif [333 MHz] degrade    :   95.42 ms par image
+skia natif [333 MHz] image      :  225.65 ms par image
+skia natif [333 MHz] image-nn   :   57.84 ms par image
+skia natif [333 MHz] icones     :  153.67 ms par image
+skia natif [333 MHz] texte      :   36.43 ms par image
+cpu : 333 MHz -> 444 MHz (demande 444, retour 0x0)
+skia natif [444 MHz] clear      :    1.81 ms par image
+skia natif [444 MHz] degrade    :   70.35 ms par image
+skia natif [444 MHz] image      :  166.51 ms par image
+skia natif [444 MHz] image-nn   :   42.85 ms par image
+skia natif [444 MHz] icones     :  119.57 ms par image
+skia natif [444 MHz] texte      :   26.89 ms par image
+```
+
+**Conclusion U1 :** LENT, et pas seulement à cause de l'interpréteur. En C pur à 444 MHz, une scène de PKForge (fond, dégradé, icônes, texte) dépasse 300 ms par image. Repeindre l'écran au CPU avec Skia ne tient pas 20 i/s, même avec l'AOT. Recommandation mise à jour dans `UI_STUDY.md` (R3 au GPU) et dans `PROBE_REPORT.md`.
+
 ## 21/12/2026 (nuit) — Run console 12 : 444 MHz marche, le banc C avait deux bugs
 
 **Commit** `09d0010`, eboot sha256 `785ea75b…` (4 636 991 octets). Pas de crash, aucun nouveau dump, `frame.png` identique au run 11.
