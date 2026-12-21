@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Phase 1 : builde Mono pour la PS Vita (arm-vita-eabi) et l'eboot « vide »
-# qui le lie en entier.
+# Builde Mono et System.Native pour la PS Vita (arm-vita-eabi), puis l'eboot
+# « vide » qui lie le tout (phases 1 et 2).
 #
 #   1. tools/prepare-runtime-src.sh : copie propre de dotnet/runtime au commit
 #      épinglé + patches/runtime/*.patch (external/ n'est jamais modifié) ;
 #   2. CMake de Mono piloté directement, toolchain cmake/vita.toolchain.cmake ;
-#   3. vita/empty : eboot.bin et VPK (PKFP00001) dans build/vita/empty/.
+#   3. vita/native : System.Native avec le pal_config.h de la Vita, plus les
+#      stubs bruyants des points d'entrée réseau (tools/gen-native-stubs.sh) ;
+#   4. vita/empty : eboot.bin et VPK (PKFP00001) dans build/vita/empty/.
 #
 # Même config que G0 (tools/build-runtime-dev.sh) : suspension coopérative,
 # composants statiques, pas de SIMD, de debugger ni d'EventPipe.
 #
 # Variables : VITASDK (obligatoire, voir tools/fetch-vitasdk.sh),
 #             CONFIG=Debug|Release (Debug par défaut, comme G0).
-# System.Native pour la Vita arrive en phase 2.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +50,14 @@ cmake -S "$SRC/src/mono" -B "$OUT/mono" -G Ninja \
 log "build Mono"
 ninja -C "$OUT/mono" > "$OUT/mono-build.log" 2>&1 || { grep -E 'error|FAILED' "$OUT/mono-build.log" | head -30; exit 1; }
 
+log "System.Native pour la Vita (vita/native)"
+cmake -S "$ROOT/vita/native" -B "$OUT/native" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/vita.toolchain.cmake" \
+  -DCMAKE_BUILD_TYPE="$CONFIG" \
+  > "$OUT/native-configure.log" 2>&1 || { tail -20 "$OUT/native-configure.log"; exit 1; }
+ninja -C "$OUT/native" > "$OUT/native-build.log" 2>&1 || { grep -E 'error|FAILED' "$OUT/native-build.log" | head -30; exit 1; }
+grep -h 'gen-native-stubs' "$OUT/native-build.log" | sed 's/^/  /' || true
+
 log "configure et build de l'eboot vide (vita/empty)"
 cmake -S "$ROOT/vita/empty" -B "$OUT/empty" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
@@ -61,6 +70,6 @@ ninja -C "$OUT/empty" > "$OUT/empty-build.log" 2>&1 || {
   exit 1; }
 
 log "bibliothèques et eboot produits :"
-find "$OUT/mono" -name '*.a' | sed "s|$ROOT/||" | sort
+find "$OUT/mono" "$OUT/native" -name '*.a' | sed "s|$ROOT/||" | sort
 ls -l "$OUT/empty/eboot.bin" "$OUT/empty/pkprobe-empty.vpk" | sed "s|$ROOT/||"
 log "terminé"
