@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: pkforge-vita <pkforge-vita@invalid>
 Date: Mon, 21 Dec 2026 10:38:17 +0000
-Subject: [PATCH 6/9] =?UTF-8?q?mini-arm=20:=20encadrer=20les=20=C3=A9critu?=
- =?UTF-8?q?res=20de=20code=20par=20MINI=5FBEGIN/END=5FCODEGEN?=
+Subject: [PATCH] =?UTF-8?q?mini-arm=20:=20encadrer=20les=20=C3=A9critures?=
+ =?UTF-8?q?=20de=20code=20par=20MINI=5FBEGIN/END=5FCODEGEN?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

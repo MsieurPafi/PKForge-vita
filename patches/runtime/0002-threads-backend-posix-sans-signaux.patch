@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: pkforge-vita <pkforge-vita@invalid>
 Date: Mon, 21 Dec 2026 10:33:49 +0000
-Subject: [PATCH 2/9] threads : backend POSIX sans signaux pour la Vita
+Subject: [PATCH] threads : backend POSIX sans signaux pour la Vita
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

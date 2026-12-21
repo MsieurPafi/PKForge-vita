@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:27:35 +0000
+Subject: [PATCH] =?UTF-8?q?minipal=20:=20identifiant=20de=20thread=20et=20?=
+ =?UTF-8?q?al=C3=A9a=20du=20noyau=20sur=20la=20Vita?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+minipal_get_current_thread_id utilise sceKernelGetThreadId, comme
+mono_native_thread_os_id_get. minipal_set_thread_name renvoie ENOTSUP,
+car un thread Vita ne se renomme pas après sa création.
+L'aléa cryptographique passe par sceKernelGetRandomNumber, par blocs de
+64 octets, puisqu'il n'y a pas de /dev/urandom.
+---
+ src/native/minipal/random.c | 15 +++++++++++++++
+ src/native/minipal/thread.h | 12 ++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/src/native/minipal/random.c b/src/native/minipal/random.c
+index 3c2b33a..c1efa68 100644
+--- a/src/native/minipal/random.c
++++ b/src/native/minipal/random.c
+@@ -20,6 +20,9 @@
+ #if defined(__APPLE__) && __APPLE__
+ #include <CommonCrypto/CommonRandom.h>
+ #endif
++#if defined(__vita__)
++#include <psp2/kernel/rng.h>
++#endif
+ 
+ #include "random.h"
+ 
+@@ -95,6 +98,18 @@ int32_t minipal_get_cryptographically_secure_random_bytes(uint8_t* buffer, int32
+     {
+         return 0;
+     }
++#elif defined(__vita__)
++    // PS Vita : générateur du noyau. Pas de /dev/urandom. On demande au plus
++    // 64 octets par appel, la taille maximale acceptée par le noyau.
++    for (int32_t offset = 0; offset < bufferLength; offset += 64)
++    {
++        int32_t chunk = bufferLength - offset < 64 ? bufferLength - offset : 64;
++        if (sceKernelGetRandomNumber(buffer + offset, (SceSize)chunk) < 0)
++        {
++            return -1;
++        }
++    }
++    return 0;
+ #elif HAVE_BCRYPT_H
+     NTSTATUS status = BCryptGenRandom(NULL, buffer, (ULONG)bufferLength, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+     return BCRYPT_SUCCESS(status) ? 0 : -1;
+diff --git a/src/native/minipal/thread.h b/src/native/minipal/thread.h
+index b5532c3..c8a94b9 100644
+--- a/src/native/minipal/thread.h
++++ b/src/native/minipal/thread.h
+@@ -20,6 +20,9 @@
+ #include <lwp.h>
+ #elif defined(__HAIKU__)
+ #include <kernel/OS.h>
++#elif defined(__vita__)
++#include <errno.h>
++#include <psp2/kernel/threadmgr.h>
+ #endif
+ 
+ #ifdef PTHREAD_MAX_NAMELEN_NP
+@@ -66,6 +69,10 @@ static inline size_t minipal_get_current_thread_id_no_cache(void)
+     tid = (size_t)pthread_self();
+ #elif defined(__wasm)
+     tid = (size_t)(void*)pthread_self();
++#elif defined(__vita__)
++    // PS Vita : identifiant noyau du thread courant (le même que celui
++    // de mono_native_thread_os_id_get dans mono-threads-vita.c).
++    tid = (size_t)sceKernelGetThreadId();
+ #else
+ #error "Unsupported platform"
+ #endif
+@@ -132,6 +139,11 @@ static inline int minipal_set_thread_name(pthread_t thread, const char* name)
+     return pthread_setname_np(threadName);
+ #elif defined(__HAIKU__)
+     return rename_thread(get_pthread_thread_id(thread), threadName);
++#elif defined(__vita__)
++    // PS Vita : un thread ne peut pas être renommé après sa création
++    // (le nom est un argument de sceKernelCreateThread). On le signale.
++    (void)thread; (void)threadName;
++    return ENOTSUP;
+ #else
+     return pthread_setname_np(thread, threadName);
+ #endif

@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:27:35 +0000
+Subject: [PATCH] =?UTF-8?q?System.Native=20:=20fichiers=20sur=20la=20Vita,?=
+ =?UTF-8?q?=20verrous=20simul=C3=A9s?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+FLock et LockFileRegion réussissent toujours (PLAN.md §3.1, bug 12 : une
+seule app tourne à la fois), avec une ligne de log la première fois.
+MkNod renvoie ENOTSUP, GetDeviceIdentifiers renvoie 0/0 et
+GetFileSystemType renvoie 0 (inconnu) : la Vita n'a ni fichiers spéciaux
+ni statfs.
+---
+ src/native/libs/System.Native/pal_io.c | 43 +++++++++++++++++++++++---
+ 1 file changed, 39 insertions(+), 4 deletions(-)
+
+diff --git a/src/native/libs/System.Native/pal_io.c b/src/native/libs/System.Native/pal_io.c
+index 7553906..051e8a5 100644
+--- a/src/native/libs/System.Native/pal_io.c
++++ b/src/native/libs/System.Native/pal_io.c
+@@ -11,6 +11,10 @@
+ 
+ #include <assert.h>
+ #include <fcntl.h>
++#if defined(TARGET_VITA)
++// vita/shim/shim.c : une ligne de log par fonction, la première fois seulement.
++extern void vita_shim_log_once(int* flag, const char* fmt, ...);
++#endif
+ #include <errno.h>
+ #include <fnmatch.h>
+ #include <stddef.h>
+@@ -749,7 +753,14 @@ int32_t SystemNative_FSync(intptr_t fd)
+ int32_t SystemNative_FLock(intptr_t fd, int32_t operation)
+ {
+     int32_t result;
+-#if !defined(TARGET_WASI)
++#if defined(TARGET_VITA)
++    // PS Vita, PLAN.md §3.1 bug 12 : pas de verrous de fichiers, et une seule
++    // app tourne à la fois. Le verrou est simulé : il réussit toujours.
++    static int logged;
++    vita_shim_log_once(&logged, "SystemNative_FLock : verrou simulé (une seule app), succès");
++    (void)fd, (void)operation;
++    result = 0;
++#elif !defined(TARGET_WASI)
+     while ((result = flock(ToFileDescriptor(fd), operation)) < 0 && errno == EINTR);
+ #else /* TARGET_WASI */
+     result = EINTR;
+@@ -804,7 +815,7 @@ int32_t SystemNative_SymLink(const char* target, const char* linkPath)
+ 
+ void SystemNative_GetDeviceIdentifiers(uint64_t dev, uint32_t* majorNumber, uint32_t* minorNumber)
+ {
+-#if !defined(TARGET_WASI)
++#if !defined(TARGET_WASI) && !defined(TARGET_VITA)
+     dev_t castedDev = (dev_t)dev;
+     *majorNumber = (uint32_t)major(castedDev);
+     *minorNumber = (uint32_t)minor(castedDev);
+@@ -817,7 +828,14 @@ void SystemNative_GetDeviceIdentifiers(uint64_t dev, uint32_t* majorNumber, uint
+ 
+ int32_t SystemNative_MkNod(const char* pathName, uint32_t mode, uint32_t major, uint32_t minor)
+ {
+-#if !defined(TARGET_WASI)
++#if defined(TARGET_VITA)
++    // PS Vita : pas de fichiers spéciaux.
++    static int logged;
++    vita_shim_log_once(&logged, "SystemNative_MkNod(%s) : pas de fichiers spéciaux, ENOTSUP", pathName);
++    (void)mode, (void)major, (void)minor;
++    errno = ENOTSUP;
++    return -1;
++#elif !defined(TARGET_WASI)
+     dev_t dev = (dev_t)makedev(major, minor);
+ 
+     int32_t result;
+@@ -1726,6 +1744,11 @@ uint32_t SystemNative_GetFileSystemType(intptr_t fd)
+ #endif
+ #elif defined(TARGET_WASI)
+     return EINTR;
++#elif defined(TARGET_VITA)
++    // PS Vita : pas de type de système de fichiers. 0 = inconnu, la même
++    // réponse que quand fstatvfs échoue ci-dessous.
++    (void)fd;
++    return 0;
+ #elif !HAVE_NON_LEGACY_STATFS
+     int statfsRes;
+     struct statvfs statfsArgs;
+@@ -1740,7 +1763,19 @@ uint32_t SystemNative_GetFileSystemType(intptr_t fd)
+ 
+ int32_t SystemNative_LockFileRegion(intptr_t fd, int64_t offset, int64_t length, int16_t lockType)
+ {
+-#if !defined(TARGET_WASI)
++#if defined(TARGET_VITA)
++    // PS Vita, PLAN.md §3.1 bug 12 : fcntl(F_SETLK) renvoie EINVAL. Verrou
++    // simulé comme SystemNative_FLock (une seule app).
++    static int logged;
++    vita_shim_log_once(&logged, "SystemNative_LockFileRegion : verrou simulé (une seule app), succès");
++    (void)fd, (void)lockType;
++    if (offset < 0 || length < 0)
++    {
++        errno = EINVAL;
++        return -1;
++    }
++    return 0;
++#elif !defined(TARGET_WASI)
+     int16_t unixLockType = ConvertLockType(lockType);
+     if (offset < 0 || length < 0)
+     {
