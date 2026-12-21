@@ -1,5 +1,31 @@
 # Journal
 
+## 21/12/2026 (après-midi) — P1 : l'eboot vide passe sur console
+
+Premiers runs sur la Vita de Côme (PCH-1000, FW 3.65), déployés par vitacompanion (FTP `10.0.0.140:1337`, commandes `1338`). L'app a été installée par `promote` d'un dossier `ux0:data/`, puis mise à jour en remplaçant `ux0:app/PKFP00001/eboot.bin`.
+
+**Run 1** (eboot `e39ff16d…`, commit `9593544`) : data abort juste après la ligne de version de Mono. Dump `psp2core-1797860340-…psp2dmp` : PC dans `strlen`, appelé par `_svfprintf_r`. R2 pointe sur le format `vita-jit : arène de %zu Ko à %p (bloc 0x%08x), domaine VM %s`, R0 = `0x40010105` (l'UID du bloc VM). Le printf de newlib de VitaSDK ne connaît pas `%zu` : il n'en consomme pas l'argument, et le `%s` reçoit l'UID. Le bloc VM, lui, avait bien été alloué. Un relancement de cet eboot par Côme a donné le même dump.
+
+**Run 2** (eboot `5c7c3a33…`, commit `6e14b94` : plus de `%zu` dans le code Vita, et un test des formats de printf) :
+
+```
+P1: eboot vide démarré
+P1: Mono 6.0.0.0 (42.42.42.42424 @Commit: AAA)
+P1: printf %zu=[zu] %llu=[12345678901] %lld=[-12345678901] %jd=[jd] (attendu 123, 12345678901, -12345678901, -42)
+P1: code VM (domaine fermé) -> 42 OK
+P1: code VM réécrit -> 7 OK
+P1: arène 8192 Ko, occupée 4 Ko, pic 4 Ko
+P1: OK
+```
+
+Aucun nouveau dump.
+
+- Code écrit dans l'arène VM puis exécuté, domaine fermé : **OK sur console**. Réécrit puis réexécuté : la synchronisation d'I-cache par `sceKernelSyncVMDomain` fonctionne (bugs n°17 et 18).
+- printf de newlib : `%llu` et `%lld` corrects, **`%zu` et `%jd` non gérés**. Mono utilise `%zu` à quelques endroits (sgen-gc.c, sgen-descriptor.c, mono-threads.c, interp-pgo.c…). Ce sont des chemins rares, mais à corriger avant qu'un message d'erreur ne fasse planter le process. Piste : remplacer les `%zu` de ces fichiers par un patch, ou faire passer eglib par son propre formatage.
+- La version affichée de Mono est le placeholder du build CMake (`6.0.0.0 … @Commit: AAA`), comme en G0.
+- Pas encore testé : l'exécution de code pendant que le domaine VM est ouvert (`vm-open-test`, D17).
+
+
 ## 21/12/2026 — Phase 1 : Mono compilé pour la Vita, eboot vide lié
 
 **Save mGBA de la Vita.** Côme a fourni `Pokemon - Version Emeraude (France) mgba.srm` (131 072 octets, SHA-256 `5e9ee9da…f438`), produite par mGBA sur sa Vita. Une copie a été passée dans PkProbe en G0 (l'original n'est jamais ouvert en écriture) :
