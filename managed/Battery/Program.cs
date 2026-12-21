@@ -1,8 +1,12 @@
 // G2 : batterie de conformité (PLAN.md §6), en un seul lancement.
 //
 // Chaque test logue PASS ou FAIL avec sa durée, dès qu'il est fini, pour
-// qu'un crash ne masque pas les résultats précédents. Les arguments filtrent
-// les tests par préfixe de nom (ex. « gc thread ») ; sans argument, tout passe.
+// qu'un crash ne masque pas les résultats précédents. Le même résultat est
+// ajouté et flushé dans battery.txt (dossier courant, ux0:data/pkprobe sur la
+// Vita). Les arguments filtrent les tests par préfixe de nom (ex. « gc
+// thread ») ; sans argument, tout passe. « --resume » saute les tests déjà
+// présents dans battery.txt : après un crash, on relance avec
+// « Battery.dll --resume » dans app.txt pour finir la batterie.
 // Les tests de thread pool sont en dernier (problème connu de GC.Collect avec
 // un worker vivant, PLAN.md §3.1).
 using System;
@@ -23,11 +27,18 @@ public static partial class Program
 {
     static int s_pass, s_fail;
     static readonly List<string> s_failed = new();
+    const string ResultsFile = "battery.txt";
 
     public static int Main(string[] args)
     {
-        string[] filters = args;
-        Native.Log($"Battery : debut, filtres [{string.Join(' ', filters)}]");
+        bool resume = args.Contains("--resume");
+        string[] filters = args.Where(a => a != "--resume").ToArray();
+        var done = new HashSet<string>();
+        if (resume)
+            done = ReadDone();
+        else
+            TryWriteResults(null);
+        Native.Log($"Battery : debut, filtres [{string.Join(' ', filters)}]{(resume ? $", reprise apres {done.Count} tests" : "")}");
 
         var tests = new (string Name, Func<string?> Body)[]
         {
@@ -87,9 +98,26 @@ public static partial class Program
         {
             if (filters.Length > 0 && !filters.Any(f => name.StartsWith(f, StringComparison.Ordinal)))
                 continue;
+            if (done.Contains(name))
+                continue;
+            // Noté avant de lancer : si le test plante l'app, --resume le saute.
+            TryWriteResults($"START {name}");
             Run(name, body);
         }
 
+        if (resume)
+        {
+            // Bilan sur toute la batterie : battery.txt contient aussi les
+            // tests du lancement précédent. Un START sans résultat = crash.
+            var lines = File.ReadAllLines(ResultsFile);
+            var finished = lines.Where(l => l.StartsWith("PASS ") || l.StartsWith("FAIL ")).Select(l => l.Split(' ')[1]).ToHashSet();
+            var crashed = lines.Where(l => l.StartsWith("START ")).Select(l => l.Split(' ')[1]).Where(n => !finished.Contains(n)).ToList();
+            s_pass = lines.Count(l => l.StartsWith("PASS "));
+            s_fail = lines.Count(l => l.StartsWith("FAIL ")) + crashed.Count;
+            s_failed.Clear();
+            s_failed.AddRange(lines.Where(l => l.StartsWith("FAIL ")).Select(l => l.Split(' ')[1]));
+            s_failed.AddRange(crashed.Select(n => n + " (crash)"));
+        }
         Native.Log($"Battery : {s_pass} PASS, {s_fail} FAIL");
         if (s_fail > 0)
             Native.Log("echecs : " + string.Join(", ", s_failed));
@@ -111,16 +139,65 @@ public static partial class Program
             error = $"exception {e.GetType().Name} : {e.Message}";
         }
         sw.Stop();
+        string line;
         if (error == null)
         {
             s_pass++;
-            Native.Log($"PASS {name} ({sw.Elapsed.TotalMilliseconds:F1} ms)");
+            line = $"PASS {name} ({sw.Elapsed.TotalMilliseconds:F1} ms)";
         }
         else
         {
             s_fail++;
             s_failed.Add(name);
-            Native.Log($"FAIL {name} ({sw.Elapsed.TotalMilliseconds:F1} ms) : {error}");
+            line = $"FAIL {name} ({sw.Elapsed.TotalMilliseconds:F1} ms) : {error}";
         }
+        Native.Log(line);
+        TryWriteResults(line);
+    }
+
+    // battery.txt : une ligne par test, flushée tout de suite. Un échec
+    // d'écriture (les tests de fichiers sont justement en question) est logué
+    // une fois et n'arrête pas la batterie. line == null : fichier remis à zéro.
+    static bool s_resultsBroken;
+
+    static void TryWriteResults(string? line)
+    {
+        if (s_resultsBroken)
+            return;
+        try
+        {
+            using var fs = new FileStream(ResultsFile, line == null ? FileMode.Create : FileMode.Append, FileAccess.Write);
+            if (line != null)
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(line + "\n");
+                fs.Write(bytes);
+            }
+            fs.Flush(flushToDisk: true);
+        }
+        catch (Exception e)
+        {
+            s_resultsBroken = true;
+            Native.Log($"battery.txt inutilisable ({e.GetType().Name} : {e.Message}), resultats dans le log seulement");
+        }
+    }
+
+    // Tests déjà tentés (START, PASS ou FAIL) dans battery.txt.
+    static HashSet<string> ReadDone()
+    {
+        var done = new HashSet<string>();
+        try
+        {
+            foreach (var l in File.ReadAllLines(ResultsFile))
+            {
+                var parts = l.Split(' ');
+                if (parts.Length >= 2)
+                    done.Add(parts[1]);
+            }
+        }
+        catch (Exception e)
+        {
+            Native.Log($"reprise impossible ({e.GetType().Name} : {e.Message}), batterie complete");
+        }
+        return done;
     }
 }
