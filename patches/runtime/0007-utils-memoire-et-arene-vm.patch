@@ -1,0 +1,497 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:38:17 +0000
+Subject: [PATCH 7/9] =?UTF-8?q?utils=20:=20m=C3=A9moire=20sans=20mmap=20et?=
+ =?UTF-8?q?=20ar=C3=A8ne=20de=20code=20VM=20pour=20la=20Vita?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- mono-mmap-vita.c : mémoire ordinaire par memalign, code dans une arène
+  sceKernelAllocMemBlockForVM (8 Mo par défaut, MONO_VITA_JIT_ARENA_KB) ;
+- écriture de code : domaine VM ouvert/fermé avec un compteur global, ou
+  ouvert en permanence avec MONO_VITA_JIT_DOMAIN=open (à trancher sur
+  console) ;
+- mono_codeman_enable/disable_write appellent ces crochets ;
+- mono_arch_flush_icache passe par sceKernelSyncVMDomain (bugs 17 à 19).
+---
+ src/mono/mono/mini/mini-arm.c        |   5 +
+ src/mono/mono/utils/CMakeLists.txt   |   2 +
+ src/mono/mono/utils/mono-codeman.c   |   6 +
+ src/mono/mono/utils/mono-mmap-vita.c | 350 +++++++++++++++++++++++++++
+ src/mono/mono/utils/mono-mmap-vita.h |  26 ++
+ src/mono/mono/utils/mono-mmap.c      |   4 +
+ 6 files changed, 393 insertions(+)
+ create mode 100644 src/mono/mono/utils/mono-mmap-vita.c
+ create mode 100644 src/mono/mono/utils/mono-mmap-vita.h
+
+diff --git a/src/mono/mono/mini/mini-arm.c b/src/mono/mono/mini/mini-arm.c
+index 4a03cb3..f25c744 100644
+--- a/src/mono/mono/mini/mini-arm.c
++++ b/src/mono/mono/mini/mini-arm.c
+@@ -21,6 +21,7 @@
+ #include <mono/metadata/tokentype.h>
+ #include <mono/utils/mono-mmap.h>
+ #include <mono/utils/mono-hwcap.h>
++#include <mono/utils/mono-mmap-vita.h>
+ #include <mono/utils/mono-memory-model.h>
+ #include <mono/utils/mono-threads-coop.h>
+ #include <mono/utils/unlocked.h>
+@@ -1062,6 +1063,10 @@ mono_arch_flush_icache (guint8 *code, gint size)
+ #if defined(MONO_CROSS_COMPILE)
+ #elif __APPLE__
+ 	sys_icache_invalidate (code, size);
++#elif defined(HOST_VITA)
++	/* Vita : __builtin___clear_cache est sans effet (checklist §3.1,
++	 * bugs 17 à 19) ; le code vit dans l'arène VM, synchronisée par le noyau. */
++	mono_vita_jit_flush (code, size);
+ #else
+     __builtin___clear_cache ((char*)code, (char*)code + size);
+ #endif
+diff --git a/src/mono/mono/utils/CMakeLists.txt b/src/mono/mono/utils/CMakeLists.txt
+index 1bccbcb..2933ecd 100644
+--- a/src/mono/mono/utils/CMakeLists.txt
++++ b/src/mono/mono/utils/CMakeLists.txt
+@@ -128,6 +128,8 @@ set(utils_common_sources
+     mono-threads-android.c
+     mono-threads-haiku.c
+     mono-threads-vita.c
++    mono-mmap-vita.c
++    mono-mmap-vita.h
+     mono-threads-aix.c
+     mono-threads-wasm.h
+     mono-threads-wasm.c
+diff --git a/src/mono/mono/utils/mono-codeman.c b/src/mono/mono/utils/mono-codeman.c
+index 26f8715..fc164f6 100644
+--- a/src/mono/mono/utils/mono-codeman.c
++++ b/src/mono/mono/utils/mono-codeman.c
+@@ -14,6 +14,7 @@
+ 
+ #include "mono-codeman.h"
+ #include "mono-mmap.h"
++#include "mono-mmap-vita.h"
+ #include <mono/utils/mono-counters.h>
+ #if _WIN32
+ static void* mono_code_manager_heap;
+@@ -741,6 +742,9 @@ mono_codeman_enable_write (void)
+ 		mono_native_tls_set_value (write_level_tls_id, GINT_TO_POINTER (level));
+ 		pthread_jit_write_protect_np (0);
+ 	}
++#elif defined(HOST_VITA)
++	/* Vita : ouvre le domaine VM (global, compté) pour écrire dans l'arène. */
++	mono_vita_jit_write_begin ();
+ #elif defined(HOST_MACCAT) && defined(__aarch64__)
+ 	/* JITing in Catalyst apps is not allowed on Apple Silicon, so assume if we're here we don't really have executable pages. */
+ #endif
+@@ -766,6 +770,8 @@ mono_codeman_disable_write (void)
+ 		if (level == 0)
+ 			pthread_jit_write_protect_np (1);
+ 	}
++#elif defined(HOST_VITA)
++	mono_vita_jit_write_end ();
+ #elif defined(HOST_MACCAT) && defined(__aarch64__)
+ 	/* JITing in Catalyst apps is not allowed on Apple Silicon, so assume if we're here we don't really have executable pages */
+ #endif
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+new file mode 100644
+index 0000000..f62f5bb
+--- /dev/null
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -0,0 +1,350 @@
++/**
++ * \file
++ * Mémoire virtuelle de Mono sur la PS Vita (arm-vita-eabi, newlib).
++ *
++ * La Vita n'a ni mmap ni mprotect. On distingue deux sortes de mémoire :
++ *
++ *  - la mémoire ordinaire (tas du GC, pools, files lock-free…) vient de
++ *    memalign() dans le tas newlib, mise à zéro comme le ferait mmap ;
++ *
++ *  - la mémoire de code (MONO_MMAP_EXEC) vient d'une arène unique allouée
++ *    avec sceKernelAllocMemBlockForVM, le seul type de bloc exécutable
++ *    pour une application (16 Mo au plus). On y découpe des pages de 4 Ko.
++ *
++ * Écrire dans l'arène exige d'« ouvrir le domaine VM » (sceKernelOpenVMDomain)
++ * puis de le refermer, et de synchroniser les caches (sceKernelSyncVMDomain)
++ * avant d'exécuter le code écrit. Le domaine est global au processus : on
++ * compte les ouvertures imbriquées, tous threads confondus, sous un verrou.
++ * Mono encadre ses écritures de code par mono_codeman_enable_write () /
++ * mono_codeman_disable_write () puis mono_arch_flush_icache (), qui
++ * appellent mono_vita_jit_write_begin/end et mono_vita_jit_flush.
++ *
++ * Ce que la doc de VitaSDK ne dit pas clairement : peut-on exécuter le code
++ * de l'arène pendant que le domaine est ouvert ? Si oui, le mode
++ * MONO_VITA_JIT_DOMAIN=open (domaine ouvert une fois pour toutes) évite les
++ * bascules ; sinon le mode par défaut « toggle » est le seul sûr, à condition
++ * qu'aucun thread n'exécute de code de l'arène pendant une écriture. Les deux
++ * hypothèses sont à trancher sur console.
++ */
++
++#include <config.h>
++
++#if defined(HOST_VITA)
++
++#include <errno.h>
++#include <malloc.h>
++#include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include <psp2/kernel/sysmem.h>
++
++#include <glib.h>
++#include "mono-mmap.h"
++#include "mono-mmap-internals.h"
++#include "mono-mmap-vita.h"
++
++/* Attention : le printf de newlib de VitaSDK ne connaît pas %zu. Il
++ * n'en consomme pas l'argument, ce qui décale les suivants (crash console
++ * du 21/12/2026 dans strlen). Toujours caster en unsigned et utiliser %u. */
++#define VITA_PAGE_SIZE 4096
++/* Taille maximale d'un bloc VM (doc VitaSDK de sceKernelAllocMemBlockForVM). */
++#define VITA_JIT_ARENA_MAX (16 * 1024 * 1024)
++#define VITA_JIT_ARENA_DEFAULT (8 * 1024 * 1024)
++
++int
++mono_pagesize (void)
++{
++	return VITA_PAGE_SIZE;
++}
++
++int
++mono_valloc_granule (void)
++{
++	return VITA_PAGE_SIZE;
++}
++
++void
++mono_setmmapjit (int flag)
++{
++	/* Pas de MAP_JIT ici : l'arène VM en tient lieu. */
++}
++
++/* ------------------------------------------------------------------ */
++/* Arène de code exécutable                                            */
++/* ------------------------------------------------------------------ */
++
++static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_mutex_t domain_lock = PTHREAD_MUTEX_INITIALIZER;
++
++static SceUID arena_block = -1;
++static guint8 *arena_base;
++static size_t arena_size;
++static size_t arena_pages;
++static guint8 *arena_used;      /* un octet par page : 0 libre, 1 occupée */
++static size_t arena_used_pages, arena_peak_pages;
++
++static int domain_depth;        /* ouvertures imbriquées, tous threads confondus */
++static gboolean domain_always_open;
++
++static size_t
++arena_size_from_env (void)
++{
++	const char *s = g_getenv ("MONO_VITA_JIT_ARENA_KB");
++	size_t size = VITA_JIT_ARENA_DEFAULT;
++	if (s && *s) {
++		size = (size_t)strtoul (s, NULL, 10) * 1024;
++		if (size < 256 * 1024 || size > VITA_JIT_ARENA_MAX)
++			g_error ("MONO_VITA_JIT_ARENA_KB=%s hors limites (256 à %d Ko)", s, VITA_JIT_ARENA_MAX / 1024);
++	}
++	/* sceKernelAllocMemBlockForVM veut un multiple de 1 Mo. */
++	return (size + 0xFFFFF) & ~(size_t)0xFFFFF;
++}
++
++/* Appelée sous arena_lock. */
++static void
++arena_init_locked (void)
++{
++	void *base = NULL;
++	const char *mode;
++	int res;
++
++	if (arena_block >= 0)
++		return;
++
++	arena_size = arena_size_from_env ();
++	arena_block = sceKernelAllocMemBlockForVM ("mono-jit", arena_size);
++	if (arena_block < 0)
++		g_error ("sceKernelAllocMemBlockForVM(%u) a échoué : 0x%08x", (unsigned)arena_size, (unsigned)arena_block);
++	res = sceKernelGetMemBlockBase (arena_block, &base);
++	if (res < 0 || !base)
++		g_error ("sceKernelGetMemBlockBase a échoué : 0x%08x", (unsigned)res);
++
++	arena_base = (guint8 *)base;
++	arena_pages = arena_size / VITA_PAGE_SIZE;
++	arena_used = (guint8 *)calloc (arena_pages, 1);
++	g_assert (arena_used);
++
++	mode = g_getenv ("MONO_VITA_JIT_DOMAIN");
++	domain_always_open = mode && !strcmp (mode, "open");
++	if (domain_always_open) {
++		res = sceKernelOpenVMDomain ();
++		if (res < 0)
++			g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
++	}
++	g_message ("vita-jit : arène de %u Ko à %p (bloc 0x%08x), domaine VM %s",
++		   (unsigned)(arena_size / 1024), arena_base, (unsigned)arena_block,
++		   domain_always_open ? "ouvert en permanence" : "ouvert à chaque écriture");
++}
++
++gboolean
++mono_vita_jit_contains (const void *addr)
++{
++	const guint8 *p = (const guint8 *)addr;
++	return arena_base && p >= arena_base && p < arena_base + arena_size;
++}
++
++static void *
++arena_alloc (size_t length)
++{
++	size_t n = (length + VITA_PAGE_SIZE - 1) / VITA_PAGE_SIZE;
++	size_t i, run = 0;
++	void *res = NULL;
++
++	pthread_mutex_lock (&arena_lock);
++	arena_init_locked ();
++	/* Premier ajustement : l'arène est petite et les allocations rares. */
++	for (i = 0; i < arena_pages; ++i) {
++		run = arena_used [i] ? 0 : run + 1;
++		if (run == n) {
++			size_t first = i + 1 - n;
++			memset (arena_used + first, 1, n);
++			arena_used_pages += n;
++			if (arena_used_pages > arena_peak_pages)
++				arena_peak_pages = arena_used_pages;
++			res = arena_base + first * VITA_PAGE_SIZE;
++			break;
++		}
++	}
++	pthread_mutex_unlock (&arena_lock);
++
++	if (!res) {
++		g_warning ("vita-jit : arène pleine (%u pages demandées, %u/%u occupées)", (unsigned)n, (unsigned)arena_used_pages, (unsigned)arena_pages);
++		return NULL;
++	}
++
++	/* mmap rend de la mémoire nulle ; dlmalloc et le codeman y comptent. */
++	mono_vita_jit_write_begin ();
++	memset (res, 0, n * VITA_PAGE_SIZE);
++	mono_vita_jit_write_end ();
++	mono_vita_jit_flush (res, n * VITA_PAGE_SIZE);
++	return res;
++}
++
++static void
++arena_free (void *addr, size_t length)
++{
++	size_t first = ((guint8 *)addr - arena_base) / VITA_PAGE_SIZE;
++	size_t n = (length + VITA_PAGE_SIZE - 1) / VITA_PAGE_SIZE;
++	size_t i;
++
++	g_assert (((guint8 *)addr - arena_base) % VITA_PAGE_SIZE == 0);
++	g_assert (first + n <= arena_pages);
++	pthread_mutex_lock (&arena_lock);
++	for (i = first; i < first + n; ++i) {
++		g_assert (arena_used [i]);
++		arena_used [i] = 0;
++	}
++	arena_used_pages -= n;
++	pthread_mutex_unlock (&arena_lock);
++}
++
++void
++mono_vita_jit_write_begin (void)
++{
++	int res;
++
++	if (domain_always_open)
++		return;
++	pthread_mutex_lock (&domain_lock);
++	if (domain_depth++ == 0) {
++		res = sceKernelOpenVMDomain ();
++		if (res < 0)
++			g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
++	}
++	pthread_mutex_unlock (&domain_lock);
++}
++
++void
++mono_vita_jit_write_end (void)
++{
++	int res;
++
++	if (domain_always_open)
++		return;
++	pthread_mutex_lock (&domain_lock);
++	g_assert (domain_depth > 0);
++	if (--domain_depth == 0) {
++		res = sceKernelCloseVMDomain ();
++		if (res < 0)
++			g_error ("sceKernelCloseVMDomain a échoué : 0x%08x", (unsigned)res);
++	}
++	pthread_mutex_unlock (&domain_lock);
++}
++
++void
++mono_vita_jit_flush (void *addr, size_t size)
++{
++	int res;
++
++	if (!size)
++		return;
++	/* __builtin___clear_cache n'a pas d'effet fiable en mode utilisateur sur
++	 * la Vita (checklist §3.1, bugs 17 à 19) : seul SyncVMDomain synchronise
++	 * D-cache et I-cache pour un bloc VM. */
++	if (!mono_vita_jit_contains (addr)) {
++		static gboolean warned;
++		if (!warned) {
++			warned = TRUE;
++			g_warning ("vita-jit : flush d'une adresse hors de l'arène (%p), ignoré", addr);
++		}
++		return;
++	}
++	res = sceKernelSyncVMDomain (arena_block, addr, size);
++	if (res < 0)
++		g_error ("sceKernelSyncVMDomain(%p, %u) a échoué : 0x%08x", addr, (unsigned)size, (unsigned)res);
++}
++
++void
++mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak)
++{
++	pthread_mutex_lock (&arena_lock);
++	*size = arena_size;
++	*used = arena_used_pages * VITA_PAGE_SIZE;
++	*peak = arena_peak_pages * VITA_PAGE_SIZE;
++	pthread_mutex_unlock (&arena_lock);
++}
++
++/* ------------------------------------------------------------------ */
++/* API mono_valloc                                                      */
++/* ------------------------------------------------------------------ */
++
++void*
++mono_valloc (void *addr, size_t length, int flags, MonoMemAccountType type)
++{
++	void *res;
++
++	/* Sans mmap, impossible de placer de la mémoire à une adresse imposée
++	 * (pages de garde de pile, MONO_MMAP_FIXED) : l'appelant sait s'en passer. */
++	if (flags & MONO_MMAP_FIXED)
++		return NULL;
++	if (!mono_valloc_can_alloc (length))
++		return NULL;
++
++	if (flags & MONO_MMAP_EXEC) {
++		/* addr n'est qu'un indice de placement (codeman) : ignoré. */
++		res = arena_alloc (length);
++	} else {
++		res = memalign (VITA_PAGE_SIZE, length);
++		if (res && !(flags & MONO_MMAP_NOZERO))
++			memset (res, 0, length);
++	}
++	if (res)
++		mono_account_mem (type, (ssize_t)length);
++	return res;
++}
++
++void*
++mono_valloc_aligned (size_t size, size_t alignment, int flags, MonoMemAccountType type)
++{
++	void *res;
++
++	if (flags & MONO_MMAP_EXEC) {
++		/* Les pages de l'arène sont alignées sur 4 Ko seulement. */
++		g_assert (alignment <= VITA_PAGE_SIZE);
++		return mono_valloc (NULL, size, flags, type);
++	}
++	if (!mono_valloc_can_alloc (size))
++		return NULL;
++	res = memalign (alignment, size);
++	if (res && !(flags & MONO_MMAP_NOZERO))
++		memset (res, 0, size);
++	if (res)
++		mono_account_mem (type, (ssize_t)size);
++	return res;
++}
++
++int
++mono_vfree (void *addr, size_t length, MonoMemAccountType type)
++{
++	if (mono_vita_jit_contains (addr))
++		arena_free (addr, length);
++	else
++		free (addr); /* toujours un bloc entier rendu par memalign */
++	mono_account_mem (type, -(ssize_t)length);
++	return 0;
++}
++
++int
++mono_mprotect (void *addr, size_t length, int flags)
++{
++	/* Pas de protection de pages : seul MONO_MMAP_DISCARD a un effet visible. */
++	if (flags & MONO_MMAP_DISCARD) {
++		if (mono_vita_jit_contains (addr)) {
++			mono_vita_jit_write_begin ();
++			memset (addr, 0, length);
++			mono_vita_jit_write_end ();
++		} else {
++			memset (addr, 0, length);
++		}
++	}
++	return 0;
++}
++
++#else
++
++#include <mono/utils/mono-compiler.h>
++
++MONO_EMPTY_SOURCE_FILE (mono_mmap_vita);
++
++#endif /* HOST_VITA */
+diff --git a/src/mono/mono/utils/mono-mmap-vita.h b/src/mono/mono/utils/mono-mmap-vita.h
+new file mode 100644
+index 0000000..cbecd45
+--- /dev/null
++++ b/src/mono/mono/utils/mono-mmap-vita.h
+@@ -0,0 +1,26 @@
++/**
++ * \file
++ * Arène de code exécutable de la PS Vita (voir mono-mmap-vita.c).
++ */
++#ifndef __MONO_UTILS_MMAP_VITA_H__
++#define __MONO_UTILS_MMAP_VITA_H__
++
++#include <config.h>
++
++#ifdef HOST_VITA
++
++#include <stddef.h>
++#include <glib.h>
++
++/* Encadrent une écriture dans l'arène (ouverture du domaine VM, imbricable). */
++void mono_vita_jit_write_begin (void);
++void mono_vita_jit_write_end (void);
++/* Synchronise D-cache et I-cache après écriture de code (sceKernelSyncVMDomain). */
++void mono_vita_jit_flush (void *addr, size_t size);
++gboolean mono_vita_jit_contains (const void *addr);
++/* Taille de l'arène, octets occupés, pic : pour les rapports du probe. */
++void mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak);
++
++#endif /* HOST_VITA */
++
++#endif /* __MONO_UTILS_MMAP_VITA_H__ */
+diff --git a/src/mono/mono/utils/mono-mmap.c b/src/mono/mono/utils/mono-mmap.c
+index 09af6f8..14fe36c 100644
+--- a/src/mono/mono/utils/mono-mmap.c
++++ b/src/mono/mono/utils/mono-mmap.c
+@@ -133,6 +133,10 @@ mono_mem_account_register_counters (void)
+ // WebAssembly implementation in mono-mmap-wasm.c
+ #define HAVE_VALLOC_ALIGNED
+ 
++#elif defined(HOST_VITA)
++// PS Vita : implémentation dans mono-mmap-vita.c (pas de mmap)
++#define HAVE_VALLOC_ALIGNED
++
+ #else
+ 
+ #if defined(HAVE_MMAP)

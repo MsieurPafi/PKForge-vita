@@ -10,18 +10,19 @@
 #   - bibliothèques statiques seulement, pas d'exécutable mono ;
 #   - pas de SIMD, pas d'agent de debug, pas de GC concurrent.
 #
-# Les patchs de patches/runtime/ ne sont pas appliqués ici tant qu'ils sont
-# propres à la Vita (ils seront gardés par #ifdef __vita__).
+# On builde l'arbre patché (tools/prepare-runtime-src.sh) : les patchs de
+# patches/runtime/ sont gardés par HOST_VITA ou propres à ARM, ils ne
+# changent rien ici, et G0 vérifie justement qu'ils ne cassent rien.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VMR="$ROOT/external/dotnet/src/runtime"
+"$ROOT/tools/prepare-runtime-src.sh"
+VMR="$ROOT/build/vita/runtime-src"
 OUT="$ROOT/build/dev"
 CONFIG="${CONFIG:-Debug}"
 
 log() { printf '[build-runtime-dev] %s\n' "$*"; }
 
-[ -d "$VMR/src/mono" ] || { echo "ERREUR : lancer tools/fetch.sh d'abord" >&2; exit 1; }
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)  ARCH=x64;   RID=linux-x64 ;;

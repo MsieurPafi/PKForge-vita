@@ -51,7 +51,9 @@ Ce n'est pas encore le port : pas d'UI réelle, pas de MAUI.
 Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, échouer bruyamment (`set -euo pipefail`) et afficher ce qu'il fait.
 
 - `tools/fetch.sh` — télécharge et extrait le nupkg, lit le commit dans le `.nuspec`, prépare `external/`.
-- `tools/build-runtime.sh` — applique les patchs et builde Mono et System.Native pour la Vita.
+- `tools/fetch-vitasdk.sh` — installe VitaSDK depuis l'image Docker épinglée, si `$VITASDK` n'existe pas déjà (D14).
+- `tools/prepare-runtime-src.sh` — copie propre des sources du runtime dans `build/vita/runtime-src`, puis applique `patches/runtime/` avec `git am`.
+- `tools/build-runtime.sh` — applique les patchs et builde Mono pour la Vita, puis l'eboot vide (`vita/empty`). System.Native s'y ajoute en phase 2.
 - `tools/build-runtime-dev.sh` — builde la même config pour la machine de dev (G0, Linux x64 ou macOS arm64).
 - `tools/run-dev.sh` — G0 : prépare le dossier d'app (BCL du pack android de l'arch de dev) et lance `pkprobe`.
 - `tools/gen-pinvoke-table.sh` — génère la table P/Invoke statique depuis `libSystem.Native.a`.

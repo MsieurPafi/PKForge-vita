@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 21 Dec 2026 10:33:49 +0000
+Subject: [PATCH 2/9] threads : backend POSIX sans signaux pour la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- mono-threads.h : backend POSIX même sans _POSIX_VERSION (newlib) ;
+- mono-threads-vita.c : bornes de pile et identifiant via les threads Sce ;
+- posix-signals : aucun signal installé, suspension coopérative exigée ;
+- abort_syscall : pas de pthread_kill (checklist §3.1, bug 7) ;
+- mono_process_current_pid : constante.
+---
+ src/mono/mono/utils/CMakeLists.txt            |  1 +
+ src/mono/mono/utils/mono-proclib.c            |  3 +
+ .../mono/utils/mono-threads-posix-signals.c   | 44 +++++++++++++-
+ src/mono/mono/utils/mono-threads-posix.c      | 10 ++++
+ src/mono/mono/utils/mono-threads-vita.c       | 58 +++++++++++++++++++
+ src/mono/mono/utils/mono-threads.h            |  4 +-
+ 6 files changed, 118 insertions(+), 2 deletions(-)
+ create mode 100644 src/mono/mono/utils/mono-threads-vita.c
+
+diff --git a/src/mono/mono/utils/CMakeLists.txt b/src/mono/mono/utils/CMakeLists.txt
+index 8c124a1..1bccbcb 100644
+--- a/src/mono/mono/utils/CMakeLists.txt
++++ b/src/mono/mono/utils/CMakeLists.txt
+@@ -127,6 +127,7 @@ set(utils_common_sources
+     mono-threads-openbsd.c
+     mono-threads-android.c
+     mono-threads-haiku.c
++    mono-threads-vita.c
+     mono-threads-aix.c
+     mono-threads-wasm.h
+     mono-threads-wasm.c
+diff --git a/src/mono/mono/utils/mono-proclib.c b/src/mono/mono/utils/mono-proclib.c
+index 0daec19..1eb8813 100644
+--- a/src/mono/mono/utils/mono-proclib.c
++++ b/src/mono/mono/utils/mono-proclib.c
+@@ -44,6 +44,9 @@ mono_process_current_pid (void)
+ 	return (int) getpid ();
+ #elif defined(HOST_WASI)
+ 	return 0;
++#elif defined(HOST_VITA)
++	/* Vita : un seul processus applicatif ; l'identifiant n'a pas de sens. */
++	return 1;
+ #else
+ #error getpid
+ #endif
+diff --git a/src/mono/mono/utils/mono-threads-posix-signals.c b/src/mono/mono/utils/mono-threads-posix-signals.c
+index 1e1c471..c281e07 100644
+--- a/src/mono/mono/utils/mono-threads-posix-signals.c
++++ b/src/mono/mono/utils/mono-threads-posix-signals.c
+@@ -13,7 +13,7 @@
+ 
+ #include "mono-threads.h"
+ 
+-#if defined(USE_POSIX_BACKEND)
++#if defined(USE_POSIX_BACKEND) && !defined(HOST_VITA)
+ 
+ #include <errno.h>
+ #include <mono/utils/mono-errno.h>
+@@ -295,6 +295,48 @@ mono_threads_suspend_get_abort_signal (void)
+ 	return abort_signal_num;
+ }
+ 
++#elif defined(HOST_VITA)
++
++#include "mono-threads-coop.h"
++
++/*
++ * PS Vita : pas de signaux POSIX. La suspension est coopérative
++ * (GC_SUSPEND=coop), donc aucun signal de suspension, de reprise ni
++ * d'interruption n'est installé. Les accesseurs renvoient -1 ; un appelant
++ * qui voudrait vraiment envoyer un signal échoue bruyamment dans
++ * mono_threads_pthread_kill (HAVE_PTHREAD_KILL vaut 0).
++ */
++
++gint
++mono_threads_suspend_search_alternative_signal (void)
++{
++	return -1;
++}
++
++void
++mono_threads_suspend_init_signals (void)
++{
++	g_assert (mono_threads_is_cooperative_suspension_enabled ());
++}
++
++gint
++mono_threads_suspend_get_suspend_signal (void)
++{
++	return -1;
++}
++
++gint
++mono_threads_suspend_get_restart_signal (void)
++{
++	return -1;
++}
++
++gint
++mono_threads_suspend_get_abort_signal (void)
++{
++	return -1;
++}
++
+ #else
+ 
+ #include <mono/utils/mono-compiler.h>
+diff --git a/src/mono/mono/utils/mono-threads-posix.c b/src/mono/mono/utils/mono-threads-posix.c
+index fa18993..0709ee0 100644
+--- a/src/mono/mono/utils/mono-threads-posix.c
++++ b/src/mono/mono/utils/mono-threads-posix.c
+@@ -363,9 +363,19 @@ mono_threads_suspend_abort_syscall (MonoThreadInfo *info)
+ 	/* We signal a thread to break it from the current syscall.
+ 	 * This signal should not be interpreted as a suspend request. */
+ 	info->syscall_break_signal = TRUE;
++#ifdef HOST_VITA
++	/* Vita : pas de pthread_kill (checklist §3.1, bug 7). Un appel système
++	 * bloquant n'est pas interrompu : le thread verra l'abort à son retour. */
++	static gboolean logged;
++	if (!logged) {
++		logged = TRUE;
++		g_warning ("%s: pas de signal sur la Vita, l'appel système en cours n'est pas interrompu", __func__);
++	}
++#else
+ 	if (mono_threads_pthread_kill (info, mono_threads_suspend_get_abort_signal ()) == 0) {
+ 		mono_threads_add_to_pending_operation_set (info);
+ 	}
++#endif
+ }
+ 
+ void
+diff --git a/src/mono/mono/utils/mono-threads-vita.c b/src/mono/mono/utils/mono-threads-vita.c
+new file mode 100644
+index 0000000..b591036
+--- /dev/null
++++ b/src/mono/mono/utils/mono-threads-vita.c
+@@ -0,0 +1,58 @@
++/**
++ * \file
++ * Hooks de plateforme de mono-threads pour la PS Vita (arm-vita-eabi).
++ *
++ * Les pthreads de VitaSDK sont des threads Sce : la pile et l'identifiant
++ * viennent du noyau (sceKernelGetThreadInfo, sceKernelGetThreadId). Pas de
++ * pthread_getattr_np dans newlib.
++ */
++
++#include <config.h>
++
++#if defined(HOST_VITA)
++
++#include <string.h>
++#include <pthread.h>
++#include <psp2/kernel/threadmgr.h>
++#include <mono/utils/mono-threads.h>
++
++void
++mono_threads_platform_get_stack_bounds (guint8 **staddr, size_t *stsize)
++{
++	SceKernelThreadInfo info;
++
++	memset (&info, 0, sizeof (info));
++	info.size = sizeof (info);
++	if (sceKernelGetThreadInfo (sceKernelGetThreadId (), &info) < 0 || !info.stack || info.stackSize <= 0)
++		g_error ("%s: sceKernelGetThreadInfo a échoué, pile du thread inconnue", __func__);
++
++	/* La doc dit seulement « thread stack pointer ». On s'attend à l'adresse
++	 * basse ; on le vérifie avec le frame courant et on corrige si le noyau
++	 * donne le sommet. À confirmer par le log console (G1a). */
++	guint8 *lo = (guint8 *)info.stack;
++	size_t size = (size_t)info.stackSize;
++	guint8 *sp = (guint8 *)__builtin_frame_address (0);
++	if (!(sp >= lo && sp < lo + size)) {
++		if (sp < lo && sp >= lo - size) {
++			lo -= size;
++		} else {
++			g_error ("%s: pile du thread incohérente (stack=%p taille=%u sp=%p)", __func__, info.stack, (unsigned)size, sp);
++		}
++	}
++	*staddr = lo;
++	*stsize = size;
++}
++
++guint64
++mono_native_thread_os_id_get (void)
++{
++	return (guint64)sceKernelGetThreadId ();
++}
++
++#else
++
++#include <mono/utils/mono-compiler.h>
++
++MONO_EMPTY_SOURCE_FILE (mono_threads_vita);
++
++#endif
+diff --git a/src/mono/mono/utils/mono-threads.h b/src/mono/mono/utils/mono-threads.h
+index 44f2535..02a222d 100644
+--- a/src/mono/mono/utils/mono-threads.h
++++ b/src/mono/mono/utils/mono-threads.h
+@@ -130,7 +130,9 @@ and reduce the number of casts drastically.
+ 
+ #ifdef HOST_WASM
+ #define USE_WASM_BACKEND
+-#elif defined (_POSIX_VERSION)
++#elif defined (_POSIX_VERSION) || defined (HOST_VITA)
++/* HOST_VITA : newlib ne définit pas _POSIX_VERSION, mais la Vita a pthread
++ * (au-dessus des threads Sce) ; la suspension est coopérative, sans signaux. */
+ #if defined (__MACH__) && !defined (USE_SIGNALS_ON_MACH)
+ #define USE_MACH_BACKEND
+ #else

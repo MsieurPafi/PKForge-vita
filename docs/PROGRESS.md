@@ -1,5 +1,86 @@
 # Journal
 
+## 21/12/2026 (après-midi) — P1 : l'eboot vide passe sur console
+
+Premiers runs sur la Vita de Côme (PCH-1000, FW 3.65), déployés par vitacompanion (FTP `10.0.0.140:1337`, commandes `1338`). L'app a été installée par `promote` d'un dossier `ux0:data/`, puis mise à jour en remplaçant `ux0:app/PKFP00001/eboot.bin`.
+
+**Run 1** (eboot `e39ff16d…`, commit `9593544`) : data abort juste après la ligne de version de Mono. Dump `psp2core-1797860340-…psp2dmp` : PC dans `strlen`, appelé par `_svfprintf_r`. R2 pointe sur le format `vita-jit : arène de %zu Ko à %p (bloc 0x%08x), domaine VM %s`, R0 = `0x40010105` (l'UID du bloc VM). Le printf de newlib de VitaSDK ne connaît pas `%zu` : il n'en consomme pas l'argument, et le `%s` reçoit l'UID. Le bloc VM, lui, avait bien été alloué. Un relancement de cet eboot par Côme a donné le même dump.
+
+**Run 2** (eboot `5c7c3a33…`, commit `6e14b94` : plus de `%zu` dans le code Vita, et un test des formats de printf) :
+
+```
+P1: eboot vide démarré
+P1: Mono 6.0.0.0 (42.42.42.42424 @Commit: AAA)
+P1: printf %zu=[zu] %llu=[12345678901] %lld=[-12345678901] %jd=[jd] (attendu 123, 12345678901, -12345678901, -42)
+P1: code VM (domaine fermé) -> 42 OK
+P1: code VM réécrit -> 7 OK
+P1: arène 8192 Ko, occupée 4 Ko, pic 4 Ko
+P1: OK
+```
+
+Aucun nouveau dump.
+
+- Code écrit dans l'arène VM puis exécuté, domaine fermé : **OK sur console**. Réécrit puis réexécuté : la synchronisation d'I-cache par `sceKernelSyncVMDomain` fonctionne (bugs n°17 et 18).
+- printf de newlib : `%llu` et `%lld` corrects, **`%zu` et `%jd` non gérés**. Mono utilise `%zu` à quelques endroits (sgen-gc.c, sgen-descriptor.c, mono-threads.c, interp-pgo.c…). Ce sont des chemins rares, mais à corriger avant qu'un message d'erreur ne fasse planter le process. Piste : remplacer les `%zu` de ces fichiers par un patch, ou faire passer eglib par son propre formatage.
+- La version affichée de Mono est le placeholder du build CMake (`6.0.0.0 … @Commit: AAA`), comme en G0.
+- Run 3 (même eboot, fichier `ux0:data/pkprobe/vm-open-test` créé puis supprimé) : le code de l'arène s'exécute **avec le domaine VM ouvert**, sans crash ni dump. Le mode `MONO_VITA_JIT_DOMAIN=open` est donc possible (D17).
+  P1: appel domaine ouvert -> 7 : MONO_VITA_JIT_DOMAIN=open est possible
+
+
+## 21/12/2026 — Phase 1 : Mono compilé pour la Vita, eboot vide lié
+
+**Save mGBA de la Vita.** Côme a fourni `Pokemon - Version Emeraude (France) mgba.srm` (131 072 octets, SHA-256 `5e9ee9da…f438`), produite par mGBA sur sa Vita. Une copie a été passée dans PkProbe en G0 (l'original n'est jamais ouvert en écriture) :
+
+```
+[    102.2] save : SAV3E, E, OT Come, 131072 octets, detectee en 27.8 ms
+[    195.4]   equipe 1 : Poussifeu    niv.   5  PID 6D1FB3E0  OT Come
+[    207.7] round-trip : identique a l'octet pres (131072 octets)
+[    209.9] edition : Poussifeu copie en boite 1 slot 30, relu a l'identique
+[    863.9] legalite : 1/1 legaux, premier 653.2 ms, moyenne a chaud 653.2 ms
+[   1289.9] PKForge : SaveEngine.Open -> Gen3, Gen 3, 420 slots, 0 occupes, en 424.0 ms
+[   1307.2] PKForge : session.Serialize identique a l'original en 17.2 ms
+[   1323.3] PKForge : save editee, boite 1 slot 30 = Poussifeu, legal
+[   1477.4] G5: OK
+[   1477.4] G3: OK
+```
+
+Le `.srm` de mGBA est une save brute de 128 Ko, détectée comme SAV3E sans conversion. Sorties `*.out.sav` et `*.edit.out.sav` identiques à l'octet près entre Mono et CoreCLR. C'est cette save qui ira sur la console pour G3.
+
+**Phase 1** (commit de ce journal, branche `claude/project-thread-13ca83`) :
+
+- VitaSDK installé dans l'environnement cloud par `tools/fetch-vitasdk.sh`, depuis l'image Docker officielle épinglée par digest (D14). GCC 15.2.0, canal 2026.08.
+- `cmake/vita.toolchain.cmake` : la toolchain de VitaSDK, plus les réglages dont le CMake du runtime a besoin.
+- `tools/prepare-runtime-src.sh` : copie propre de `eng/native`, `src/mono` et `src/native` au commit épinglé dans `build/vita/runtime-src`, dépôt git local, puis `git am` des patchs. `external/` n'est jamais touché.
+- 9 patchs dans `patches/runtime/` :
+  1. OS « vita » dans le CMake (D15) ;
+  2. backend de threads POSIX sans signaux, `mono-threads-vita.c` (bornes de pile via `sceKernelGetThreadInfo`, bug n°2), pas de `pthread_kill` dans `abort_syscall` (bug n°7) ;
+  3. compilation sans signaux ni `mmap` (contextes, dlmalloc, `DISABLE_SIMD` hors x86) ;
+  4. ARMv7, Thumb-2 et VFP hard-float (bug n°1, D16) ;
+  5. `BROKEN_CLOCK_SOURCE` : attentes minutées sur l'horloge murale (bug n°9) ;
+  6. écritures de code ARM32 encadrées par `MINI_BEGIN/END_CODEGEN` (D17) ;
+  7. `mono-mmap-vita.c` : `memalign`, arène de code VM, domaine VM, `sceKernelSyncVMDomain` (bugs n°11, 17, 18, 19 ; D17) ;
+  8. pas de `-fPIC` (vita-elf-create refuse les relocations PIC) ;
+  9. sources POSIX pour la Vita : `mono-dl-vita.c` (refus de `dlopen` signalé une fois), syslog vers stderr, barrière « process-wide » locale.
+- `vita/shim` : `readlink` (pas de liens symboliques sur la Vita, EINVAL). C'est le seul symbole libc manquant au lien.
+- `vita/empty` : eboot qui lie Mono en entier (`--whole-archive`) et teste l'arène de code. `tools/build-runtime.sh` builde le tout en 41 s : `build/vita/empty/eboot.bin` (1,9 Mo) et `pkprobe-empty.vpk`, titre `PKFP00001`.
+- Builds Debug et Release passent. Relancer le script sans rien changer ne refait rien d'inutile.
+- G0 builde désormais l'arbre patché (D18). Après les patchs : batterie 39/39 (`G2: OK`), PkProbe sur la save mGBA `G3: OK`, `G5: OK`, sorties identiques à CoreCLR.
+
+**Pas encore validé :** rien de tout ça n'a tourné sur Vita3K ni sur console. Le premier lancement utile est celui de l'eboot vide. Ce qu'il doit logger dans `ux0:data/pkprobe/empty.log` (la ligne `vita-jit : arène de 8192 Ko…` de Mono va sur stderr) :
+
+```
+P1: eboot vide démarré
+P1: Mono <version>
+P1: code VM (domaine fermé) -> 42 OK
+P1: code VM réécrit -> 7 OK
+P1: arène 8192 Ko, occupée 4 Ko, pic 4 Ko
+P1: OK
+```
+
+Échecs possibles : `sceKernelAllocMemBlockForVM` refusé (app pas en mode unsafe), crash à l'appel du code (domaine ou cache), `7` attendu mais `42` lu (I-cache pas synchronisée). Avec le fichier `ux0:data/pkprobe/vm-open-test`, une ligne de plus dit si le code s'exécute domaine ouvert (D17).
+
+**Reste pour les phases suivantes :** System.Native pour la Vita (phase 2) ; `getrusage`, `flock`, chemins (bugs n°6, 12 à 16) ; hôte complet (phase 3).
+
 ## 20/12/2026 (soir) — Vraie save Émeraude en G0 : G3 et G5 passent hors console
 
 **Save :** `saves/emerald.sav` (gitignorée), fournie par Côme. Save publique de 2005 : dresseur EMERALD, un Arcko dans l'équipe, sauvegardée après le sauvetage du Prof. Seko. 131 072 octets, SHA-256 `61c0ee55…3190`. Ce n'est pas une save produite par mGBA sur Vita : il en faudra une pour la console.
