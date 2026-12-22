@@ -616,7 +616,6 @@ probe_run (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
-	probe_mem_log ("demarrage");
 	// <App>.preload : .dll à charger d'avance. PKPROBE_NO_PRELOAD=1 pour comparer.
 	if (!getenv ("PKPROBE_NO_PRELOAD")) {
 		char list[256];
@@ -625,6 +624,7 @@ probe_run (int argc, char **argv)
 		if (n > 0)
 			probe_log ("prechargement : %d .dll (%s)", n, list);
 	}
+	probe_mem_log ("demarrage");
 #ifdef __vita__
 	{
 		char cwd[256];
@@ -811,8 +811,8 @@ probe_run (int argc, char **argv)
 		return 1;
 	}
 	probe_log ("G1a: mono_jit_init_version ok en %.1f ms", now_ms () - t_init);
-	probe_mem_log ("apres l'init de Mono");
 	log_unpacked ();
+	probe_mem_log ("apres l'init de Mono");
 
 #ifndef __vita__
 	if (!getenv ("PKPROBE_ALLOW_SIGNALS"))
