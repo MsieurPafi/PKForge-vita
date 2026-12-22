@@ -1,5 +1,36 @@
 # Journal
 
+## 22/12/2026 — Run console 43 : plus aucune image de plus de 200 ms en défilement
+
+Eboot a7f4d886… (D32). Deux tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz, atlas de 512x512.
+
+| Par ajout de texte | Envoi | Dessin suivant | Total |
+|---|---|---|---|
+| 43.1, texture neuve | 7,6 ms | 64 ms | 0,07 s |
+| 43.2, témoin sans texture neuve | 118 ms | 64 ms | 0,18 s |
+
+| Passe (43.1) | i/s | Pire image | Plus de 200 ms |
+|---|---|---|---|
+| Statique | 13,6 | 91 ms | 0 |
+| Défilement | 11,9 | 184 ms | 0 |
+| Défilement, icônes en textures | 13,8 | 167 ms | 0 |
+| Statique, image enregistrée | 31,7 | 55 ms | 0 |
+| Statique, planche unique | 20,8 | 77 ms | 0 |
+| Défilement, planche unique | 20,2 | 118 ms | 0 |
+
+```
+[   1866.9] gl banc dessin ALPHA      512x512  : envoi 7.0, dessin 1 1.0 + 68.2, dessin 2 0.0 + 0.1, partiel 64 118.1, dessin 3 0.2 + 67.9, dessin 4 0.0 + 0.1 ms
+[   2957.5] gl banc dessin ALPHA     1024x1024 : envoi 26.7, dessin 1 1.8 + 278.7, dessin 2 0.0 + 0.1, partiel 64 501.0, dessin 3 0.2 + 278.4, dessin 4 0.0 + 0.1 ms
+[   7883.3] gl banc dessin ALPHA      512x500  : envoi 7.1, dessin 1 1.0 + 2.9, dessin 2 0.0 + 0.1, partiel 64 9.5, dessin 3 0.2 + 3.2, dessin 4 0.0 + 0.1 ms
+[   9280.6] gl banc dessin RGBA       512x512  : envoi 20.5, dessin 1 1.8 + 0.1, dessin 2 0.0 + 0.1, partiel 64 74.5, dessin 3 0.1 + 0.1, dessin 4 0.0 + 0.1 ms
+[  88181.3] defilement (planche) : 240 images en 11920 ms, 20.2 i/s (peinture 37.4 ms, affichage 12.2 ms par image ; pire image 118 ms, 0 de plus de 200 ms)
+```
+
+- **Le coût suit bien la surface**, de 256x256 (16 ms) à 2048x2048 (1,2 s). Il ne touche que les textures à un octet par pixel dont les deux côtés sont des puissances de 2 : 68 ms en 512x512, 3 ms en 512x500, 0,1 ms en RGBA 512x512. Le banc sans Skia le reproduit seul.
+- **D31 reste utile** : 0,07 s au lieu de 0,18 s avec le même atlas. Les deux sont maintenant actifs par défaut (`PKPROBE_GL_FRESH=0` coupe D31). Ces défauts sont vérifiés en G0, le run 43 les avait mis à la main.
+- **La passe « texte neuf » garde 20 images de plus de 200 ms**, sur 200, et 8,3 i/s. Elle mêle le premier affichage de la vue (4,4 s, dont les shaders) et des noms jamais vus à chaque ajout. Non détaillé.
+- `texte.png` identique à l'octet près entre 43.1, 43.2 et 41.1.
+
 ## 22/12/2026 — Run 43 préparé : un atlas de 512x512, et le banc du premier dessin
 
 Décision : D32. Le numéro 42 est au fil du démarrage. Pas de VPK à réinstaller, tout `build/vita/app/` est à envoyer.

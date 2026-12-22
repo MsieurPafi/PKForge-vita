@@ -109,7 +109,7 @@ Skia Ganesh en GLES2 sur le pilote PVR_PSP2 v3.9 (D24), même vue et même banc 
 
 Ce que les runs ont établi :
 - **Le GPU fait le travail en quelques ms.** La scène en C tient en 19,5 ms (51 i/s). L'attente du GPU au flush ne dépasse pas 1 ms.
-- **Le pilote attend sur les textures modifiées après avoir été lues.** Un `glTexSubImage2D` sur une texture qui a déjà servi à dessiner bloque 2,39 s fixes, puis le dessin suivant 1,2 s. La même mise à jour faite juste après la création de la texture coûte 0,4 ms. Ce n'est ni le format, ni la taille, ni le nombre de textures (K1 écarté au run 21).
+- **Le pilote attend sur les textures modifiées après avoir été lues.** (Corrigé au run 43 : la durée suit la surface de la texture, et ne touche que les formats à un octet par pixel en puissances de 2.) Un `glTexSubImage2D` sur une texture qui a déjà servi à dessiner bloque 2,39 s, puis le dessin suivant 1,2 s. La même mise à jour faite juste après la création de la texture coûte 0,4 ms. Ce n'est pas le nombre de textures (K1 écarté au run 21).
 - **Skia réécrit son atlas de glyphes à chaque image** dans la vue de PKForge (un nouveau morceau de 68x21 par image, même en statique, alors que le cache de glyphes CPU reste à 15 entrées). Le banc C, lui, ne le fait qu'à la première image. La source de ce morceau neuf n'est pas identifiée (texte qui change, ou masque rangé dans l'atlas).
 - **Contournement partiel** : comme K8 de love-vita, l'hôte garde une copie CPU de chaque texture et transforme chaque mise à jour partielle en envoi complet (`PKPROBE_GL_SHADOW=1`). L'envoi passe de 2,39 s à 115 ms, mais le dessin suivant attend encore 1,2 s.
 - **Même sans ces attentes, la vue C# resterait à environ 1 i/s** : la peinture managée coûte 700 à 930 ms par image sur l'interpréteur. Le GPU ne règle pas le coût du code managé, l'AOT reste nécessaire.
@@ -118,12 +118,12 @@ Ce que les runs ont établi :
 
 Ce que ça change : le plafond natif de U1 (plus de 300 ms par image) tombe au GPU, à condition que les textures ne changent plus après leur premier envoi. Skia sur Ganesh devient utilisable pour une UI qui garde ses textures fixes (planche d'icônes, atlas de texte rempli une fois), pas pour les peintres de PKForge tels quels.
 
-### U3 sur console : la même vue en AOT et au GPU (run 39)
+### U3 sur console : la même vue en AOT et au GPU (runs 39 à 43)
 
 La vue des boîtes de PKForge en C# passe de 0,4 à 21 i/s, en statique et en défilement, une fois les chevrons corrigés, les icônes dans une seule texture et le code en AOT (`PROGRESS.md`). C'est tout l'écran repeint à chaque image. Les repères sont 30 i/s en statique (raté) et 20 en défilement (atteint).
 
 - Les conclusions d'U1 et d'U2 sur les peintres de `PKForge.Chrome` (« 20 à 100 fois trop lents ») ne tiennent donc plus : ils sont utilisables, surtout si l'on ne repeint que ce qui change.
-- **Condition :** supprimer les blocages quand Skia ajoute du texte neuf à son atlas. 3,6 s au run 39, 0,3 s au run 41 (D31, atlas de 1024x1024). Essai suivant : un atlas de 512x512 (D32, run 43).
+- **Blocages réglés en défilement :** quand du texte neuf entre dans l'atlas de Skia, l'attente passe de 3,6 s (run 39) à 0,07 s (run 43, D31 et D32). Avec ce coût compris, le défilement fait 20,2 i/s avec la planche, 118 ms au pire.
 - **Pas mesuré :** le coût de MAUI (mise en page, liaisons), dont dépend R1. Les recommandations plus bas datent d'avant ce run et sont à revoir avec Côme.
 
 ## 2. Inventaire de `PKForge.App` (6.4)
