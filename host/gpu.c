@@ -277,13 +277,59 @@ GL_STATS (X)
 // PKPROBE_GL_SHADOW=1, l'hôte garde une copie CPU du niveau 0 de chaque
 // texture 2D et transforme chaque mise à jour partielle en envoi complet.
 
+// Les noms de texture du pilote de la Vita sont grands (46830669 au run 19) :
+// table de hachage à adressage ouvert, et non tableau indexé par le nom.
 #define MAX_TEX 4096
 typedef struct {
+	GLuint id; // 0 : case libre
 	int w, h, bpp;
 	GLenum ifmt, fmt, type;
 	unsigned char *shadow; // w*h*bpp octets, lignes serrées
 } TexInfo;
 static TexInfo g_tex[MAX_TEX];
+static int g_live; // textures connues (allouées par glTexImage2D, pas encore libérées)
+
+// create : réserve une case pour id si elle n'existe pas.
+static TexInfo *
+tex_find (GLuint id, int create)
+{
+	if (!id)
+		return NULL;
+	unsigned h = (id * 2654435761u) & (MAX_TEX - 1);
+	for (int n = 0; n < MAX_TEX; n++, h = (h + 1) & (MAX_TEX - 1)) {
+		if (g_tex[h].id == id)
+			return &g_tex[h];
+		if (g_tex[h].id == 0) {
+			if (!create)
+				return NULL;
+			g_tex[h].id = id;
+			g_live++;
+			return &g_tex[h];
+		}
+	}
+	return NULL;
+}
+
+// Suppression avec recollement de la suite (adressage ouvert).
+static void
+tex_remove (GLuint id)
+{
+	TexInfo *ti = tex_find (id, 0);
+	if (!ti)
+		return;
+	free (ti->shadow);
+	memset (ti, 0, sizeof (*ti));
+	g_live--;
+	unsigned h = ((unsigned) (ti - g_tex) + 1) & (MAX_TEX - 1);
+	while (g_tex[h].id) {
+		TexInfo moved = g_tex[h];
+		memset (&g_tex[h], 0, sizeof (TexInfo));
+		g_live--;
+		TexInfo *dst = tex_find (moved.id, 1);
+		*dst = moved;
+		h = (h + 1) & (MAX_TEX - 1);
+	}
+}
 static GLuint g_bound[16];
 static unsigned g_unit;
 static GLint g_unpack_align = 4;
@@ -315,10 +361,7 @@ void
 __wrap_glDeleteTextures (GLsizei n, const GLuint *t)
 {
 	for (GLsizei i = 0; i < n; i++)
-		if (t[i] < MAX_TEX) {
-			free (g_tex[t[i]].shadow);
-			memset (&g_tex[t[i]], 0, sizeof (TexInfo));
-		}
+		tex_remove (t[i]);
 	__real_glDeleteTextures (n, t);
 }
 
@@ -373,11 +416,12 @@ __wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, 
 	if (i)
 		g_tex_bytes += (unsigned long long) d * e * 4;
 	GLuint id = g_bound[g_unit];
-	if (a != GL_TEXTURE_2D || b != 0 || id >= MAX_TEX)
+	TexInfo *ti = a == GL_TEXTURE_2D && b == 0 ? tex_find (id, 1) : NULL;
+	if (!ti)
 		return;
-	TexInfo *ti = &g_tex[id];
 	free (ti->shadow);
 	memset (ti, 0, sizeof (*ti));
+	ti->id = id;
 	ti->w = d;
 	ti->h = e;
 	int bpp = bytes_per_pixel (g, h);
@@ -397,7 +441,7 @@ __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei 
 {
 	double t = stat_now ();
 	GLuint id = g_bound[g_unit];
-	TexInfo *ti = id < MAX_TEX ? &g_tex[id] : NULL;
+	TexInfo *ti = tex_find (id, 0);
 	if (a == GL_TEXTURE_2D && b == 0 && ti && ti->shadow && g == ti->fmt && h == ti->type && i
 	    && c >= 0 && d >= 0 && c + e <= ti->w && d + f <= ti->h) {
 		// Mise à jour de la copie, puis envoi complet (nouveau stockage côté pilote).
@@ -417,8 +461,8 @@ __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei 
 	// Les appels lents (plus de 20 ms) sont décrits, 40 au plus.
 	if (dt > 20 && g_sub_logged < 40) {
 		g_sub_logged++;
-		probe_log ("gl : TexSubImage2D lent, %.1f ms : tex %u (%dx%d) fmt 0x%x type 0x%x rect %d,%d %dx%d%s", dt, id,
-			ti ? ti->w : -1, ti ? ti->h : -1, (unsigned) g, (unsigned) h, c, d, e, f,
+		probe_log ("gl : TexSubImage2D lent, %.1f ms : tex %u (%dx%d, %d vivantes) fmt 0x%x type 0x%x rect %d,%d %dx%d%s", dt, id,
+			ti ? ti->w : -1, ti ? ti->h : -1, g_live, (unsigned) g, (unsigned) h, c, d, e, f,
 			ti && ti->shadow ? ", envoi complet" : "");
 	}
 }
@@ -461,7 +505,23 @@ WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
 WRAP_SIMPLE (glLinkProgram, (GLuint a), (a))
 WRAP_SIMPLE (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d))
 WRAP_SIMPLE (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d))
-WRAP_SIMPLE (glDrawArrays, (GLenum a, GLint b, GLsizei c), (a, b, c))
+// glDrawArrays : 4,4 ms par appel dans la vue C# (run 18) contre 0,025 ms
+// dans le banc C. Les appels de plus de 2 ms sont décrits, 30 au plus.
+void
+__wrap_glDrawArrays (GLenum a, GLint b, GLsizei c)
+{
+	static int logged;
+	double t = stat_now ();
+	__real_glDrawArrays (a, b, c);
+	double dt = stat_now () - t;
+	g_ms[STAT_glDrawArrays] += dt;
+	g_calls[STAT_glDrawArrays]++;
+	if (dt > 2 && logged < 30) {
+		logged++;
+		probe_log ("gl : DrawArrays lent, %.2f ms : mode %u, %d sommets, textures liees %u %u, %d vivantes", dt, (unsigned) a,
+			(int) c, g_bound[0], g_bound[1], g_live);
+	}
+}
 WRAP_SIMPLE (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d))
 WRAP_SIMPLE (glReadPixels, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void *g), (a, b, c, d, e, f, g))
 WRAP_SIMPLE (glUseProgram, (GLuint a), (a))

@@ -132,6 +132,21 @@ public static class Program
                 return t.Elapsed.TotalMilliseconds;
             };
 
+        // Run 20 (K1 de love-vita) : le pilote n'a qu'environ 31 synchros pour
+        // les textures, et une texture créée après n'en a pas. Avec
+        // PKPROBE_GPU_WARMUP=1, une peinture sans icônes ni fond crée les atlas
+        // de Skia (texte, masques) avant les textures des images.
+        if (gr != null && Environment.GetEnvironmentVariable("PKPROBE_GPU_WARMUP") != null)
+        {
+            sw.Restart();
+            var bare = cards.Select(c => c with { Icons = new List<SKImage?>(), Wallpaper = null }).ToList();
+            canvas.Clear(SKColors.Black);
+            BankOverviewPaint.Paint(canvas, info, SceneOf(bare, 0, 0), face);
+            gr.Flush(true);
+            Native.GpuStats(1);
+            Out.Log($"prechauffage (vue sans icones ni fond) : {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
         sw.Restart();
         canvas.Clear(SKColors.Black);

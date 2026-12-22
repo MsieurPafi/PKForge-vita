@@ -511,6 +511,30 @@ gpu_end (void)
 	gpu_swap ();
 }
 
+static void
+gpu_warmup (double (*now) (void))
+{
+	double t = now ();
+	gr_gl_framebufferinfo_t fb = { 0, 0x8058 /* GL_RGBA8_OES */, false };
+	gr_backendrendertarget_t *rt = gr_backendrendertarget_new_gl (W, H, 0, 8, &fb);
+	sk_surface_t *surface = sk_surface_new_backend_render_target ((gr_recording_context_t *) g_ctx, rt,
+		BOTTOM_LEFT_GR_SURFACE_ORIGIN, RGBA_8888_SK_COLORTYPE, NULL, NULL);
+	if (!surface) {
+		probe_log ("skia GPU : ERREUR, surface de prechauffage");
+		gr_backendrendertarget_delete (rt);
+		return;
+	}
+	sk_canvas_t *c = sk_surface_get_canvas (surface);
+	bench_text (c, 0);
+	bench_rrect (c, 0);
+	bench_path (c, 0);
+	bench_dash (c, 0);
+	gr_direct_context_flush_and_submit (g_ctx, true);
+	sk_surface_unref (surface);
+	gr_backendrendertarget_delete (rt);
+	probe_log ("skia GPU : prechauffage (texte et primitives, avant les images) en %.1f ms", now () - t);
+}
+
 // Le même banc au GPU : la surface est le framebuffer 0 de la fenêtre EGL
 // (gpu_init, host/gpu.c), les images sont envoyées en textures une fois.
 int
@@ -546,6 +570,12 @@ skia_gpu_bench (double (*now) (void), const char *tag)
 		}
 		probe_log ("skia GPU : GrDirectContext en %.1f ms, texture max %d", now () - t,
 			gr_recording_context_max_texture_size ((gr_recording_context_t *) g_ctx));
+		// Run 20 (K1 de love-vita) : le pilote n'a qu'environ 31 synchros pour
+		// les textures, et une texture créée après n'en a pas. Avec
+		// PKPROBE_GPU_WARMUP=1, on dessine texte et primitives avant toute
+		// image, pour que les atlas de Skia naissent parmi les premières.
+		if (getenv ("PKPROBE_GPU_WARMUP"))
+			gpu_warmup (now);
 		t = now ();
 		sk_image_t *src = g_raster.sheet;
 		sk_irect_t hi = { 0, 0, sk_image_get_width (src), SHEET_SPLIT };

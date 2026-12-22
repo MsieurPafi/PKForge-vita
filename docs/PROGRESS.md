@@ -1,5 +1,29 @@
 # Journal
 
+## 22/12/2026 — Runs console 19a et 19b : 2,39 s fixes par appel lent, piste K1
+
+Commit 781a984, eboot 01598933… Les deux runs finissent (code 0), aucun dump nouveau, frame.png identique.
+
+```
+[ 115907.6] gl banc ALPHA     2048 : alloc 52.80, partiel 64 0.37 puis 0.34, partiel 16 0.30, complet 53.37, apres flush 0.40 ms
+[ 116330.1] gl banc RGBA      1024 : alloc 52.80, partiel 64 0.38 puis 0.32, partiel 16 0.30, complet 39.24, apres flush 0.48 ms
+[ 112749.1] gl : TexSubImage2D lent, 2378.8 ms : tex 25480364 (-1x-1) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[ 144413.9] gl : TexSubImage2D lent, 2391.1 ms : tex 46830669 (-1x-1) fmt 0x1906 type 0x1401 rect 64,0 68x21
+[ 171891.3] gl : TexSubImage2D lent, 2396.5 ms : tex 46830669 (-1x-1) fmt 0x1906 type 0x1401 rect 0,0 496x42
+```
+
+- Le banc isolé est rapide partout (envoi partiel 0,3 ms en ALPHA, LUMINANCE ou RGBA, même après un flush). Ni le format A8 ni l'envoi partiel ne sont lents en soi.
+- Les 28 appels lents durent tous 2,37 à 2,40 s, de 68x21 à 496x42 : une durée fixe, donc un délai d'attente qui expire, pas un travail. Tous visent des textures GL_ALPHA (atlas de Skia) créées tard.
+- `PKPROBE_GL_SHADOW=1` (19b) n'a rien changé, mais il n'a pas été exercé : les noms de texture du pilote sont grands (46830669), au-delà de la table de 4 096 cases (d'où « -1x-1 »).
+- Hypothèse : K1 de love-vita. Le pilote n'a qu'environ 31 synchros pour les textures, et une texture créée après n'en a pas. L'atlas de Skia naît après des centaines de textures (270 icônes à la première peinture, 360 dans le banc C), et chaque mise à jour pendant qu'il est référencé attendrait jusqu'au délai maximal.
+
+## 22/12/2026 — Run 20 préparé : atlas créés avant les images
+
+- `PKPROBE_GPU_WARMUP=1` : le banc C dessine texte et primitives juste après la création du contexte, et la vue C# peint une fois sans icônes ni fond, avant toute texture d'image.
+- Table des textures en hachage (les grands noms du pilote), avec le nombre de textures vivantes dans chaque appel lent.
+- Chaque `glDrawArrays` de plus de 2 ms est décrit (textures liées, textures vivantes).
+- 20a : préchauffage seul. 20b : préchauffage et `PKPROBE_GL_SHADOW=1`.
+
 ## 22/12/2026 — Run console 18 : glTexSubImage2D coûte environ 600 ms
 
 Commit 91ae2fa, eboot a5270eac… (5 681 024 octets). `deploy.sh --no-lib`, fin : code 0 en 4 min 36, aucun dump nouveau (106 avant, 106 après), frame.png identique (sha256 2c8a527f…).
