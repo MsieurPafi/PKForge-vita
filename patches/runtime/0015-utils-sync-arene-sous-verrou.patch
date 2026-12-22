@@ -1,0 +1,45 @@
+From a775364bf5fcd45eb94e1ecf8ea7ebd4689d8520 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:39:32 +0000
+Subject: [PATCH] =?UTF-8?q?utils=20:=20synchronisation=20de=20l'ar=C3=A8ne?=
+ =?UTF-8?q?=20VM=20sous=20le=20verrou=20des=20=C3=A9critures?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 28a : au crash, un autre thread était dans sceKernelSyncVMDomain, hors
+du verrou. Le Sync se fait maintenant domaine ouvert, sous le même verrou.
+---
+ src/mono/mono/utils/mono-mmap-vita.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 2016081..f3dcd0f 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -267,7 +267,22 @@ mono_vita_jit_flush (void *addr, size_t size)
+ 		}
+ 		return;
+ 	}
++	/*
++	 * Run 28a : au crash, un autre thread était dans sceKernelSyncVMDomain,
++	 * appelé hors du verrou et domaine fermé (MINI_END_CODEGEN fait
++	 * disable_write puis flush_icache). Le Sync se fait maintenant sous le
++	 * même verrou que les écritures, domaine ouvert. Les premiers sont logués.
++	 */
++	mono_vita_jit_write_begin ();
+ 	res = sceKernelSyncVMDomain (arena_block, addr, size);
++	{
++		static int logged;
++		if (logged < 12) {
++			logged++;
++			g_message ("vita-jit : sync thread 0x%08x, %p + %u : 0x%08x", (unsigned)sceKernelGetThreadId (), addr, (unsigned)size, (unsigned)res);
++		}
++	}
++	mono_vita_jit_write_end ();
+ 	if (res < 0)
+ 		g_error ("sceKernelSyncVMDomain(%p, %u) a échoué : 0x%08x", addr, (unsigned)size, (unsigned)res);
+ }
+-- 
+2.43.0
+
