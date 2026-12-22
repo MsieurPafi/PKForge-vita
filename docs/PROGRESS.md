@@ -1,5 +1,18 @@
 # Journal
 
+## 22/12/2026 — Run console 32 : le domaine VM reste ouvert sur le mauvais thread (point d'étape)
+
+Commit a77e2a6 (patch 0018 : réouverture avant chaque correction, traces copiées sur la pile), arène de 8 Mo, `MONO_VITA_JIT_REOPEN=1`. `tools/coredump-regs.py` (649d8cc, 689130b) décode maintenant DFSR, DFAR, le DACR de chaque thread et les traces TRCE.
+
+- Le thread principal passe cette fois toute la zone de l'ancien crash (0x160bc8 à 0x160d04). Le crash se déplace sur l'autre thread (0x400101cf), dans le `memset (cfg->thunks)` de `mono_codegen`, juste après `mono_codeman_enable_write ()` (comme au 27a). Faute de permission en écriture, domaine 2, décalage 0x160e5c.
+- **DACR** : le thread fautif a le domaine 2 fermé (0x15455551), le thread principal, qui n'écrit pas, l'a ouvert (0x15455571). Au run 31, relu, c'était l'inverse : le principal écrivait, fermé, et 0x400101cf, qui n'écrivait pas, l'avait ouvert. Tous les autres threads sont fermés.
+- Chaque réouverture (Open alors que le domaine est déjà ouvert par ce thread) renvoie 0x80010058 et n'a aucun effet. Les open et close sont appariés et renvoient 0.
+- Aucune ligne « premiere ouverture » pour 0x400101cf, ni au 31 ni au 32 : soit la ligne se perd au crash, soit ce thread écrit sans passer par l'ouverture matérielle.
+
+Lecture : l'ouverture du domaine VM ne s'applique pas au thread qui écrit, mais reste sur un seul thread, qui n'est pas forcément le bon. Ce qui est écarté depuis le run 26 : la mémoire (30), les courses entre écritures (0014, 0015), un compteur déséquilibré (0017), une ouverture perdue en route qu'on pourrait refaire (0018).
+
+Hypothèses restantes : le noyau ne bascule le DACR que sur la transition fermé → ouvert du processus et ne le retire pas du thread qui l'a eu, ou 0x400101cf compile sans ouvrir. Correctifs possibles : tout le JIT sur un seul thread (verrou global et compilation déléguée), ou pas de JIT hors du thread principal (interpréteur ailleurs). Les deux sont des chantiers, hors du périmètre du probe.
+
 ## 22/12/2026 — Run console 31 : le domaine VM est fermé au moment de l'écriture
 
 Commit 68f4960 (patch 0017, traces), arène de 8 Mo. Même crash, même décalage (0x160c28), aucune ligne « hors fenetre d'ecriture » : pour Mono, la fenêtre d'écriture est ouverte.
