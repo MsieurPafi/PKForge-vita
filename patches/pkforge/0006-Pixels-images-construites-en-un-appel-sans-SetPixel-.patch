@@ -1,0 +1,122 @@
+From ad679ca007bd83d6fb6e60063576ddb8a6218f3e Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 23:08:49 +0000
+Subject: [PATCH] Pixels : images construites en un appel, sans SetPixel par
+ point
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+SKBitmap.SetPixel ouvre un canevas par point : la scène d'évolution figeait
+l'app plusieurs secondes sur la Vita (run 49).
+---
+ src/PKForge.App/Views/QrPopup.cs          |  4 +++-
+ src/PKForge.Chrome/EvolutionScenePaint.cs | 10 +++++++---
+ src/PKForge.Chrome/PortalPaint.cs         |  7 +++++--
+ src/PKForge.Chrome/WalkerPixels.cs        |  6 +++---
+ 4 files changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/src/PKForge.App/Views/QrPopup.cs b/src/PKForge.App/Views/QrPopup.cs
+index c63bcaa..8efb981 100644
+--- a/src/PKForge.App/Views/QrPopup.cs
++++ b/src/PKForge.App/Views/QrPopup.cs
+@@ -42,9 +42,11 @@ public static class QrPopup
+         var path = System.IO.Path.Combine(FileSystem.CacheDirectory, "qr-latest.png");
+         using (var bitmap = new SKBitmap(matrix.Width, matrix.Height))
+         {
++            var pixels = new SKColor[matrix.Width * matrix.Height];
+             for (var y = 0; y < matrix.Height; y++)
+             for (var x = 0; x < matrix.Width; x++)
+-                bitmap.SetPixel(x, y, matrix[x, y] ? SKColors.Black : SKColors.White);
++                pixels[y * matrix.Width + x] = matrix[x, y] ? SKColors.Black : SKColors.White;
++            bitmap.Pixels = pixels;
+             using var image = SKImage.FromBitmap(bitmap);
+             using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+             using var file = File.Create(path);
+diff --git a/src/PKForge.Chrome/EvolutionScenePaint.cs b/src/PKForge.Chrome/EvolutionScenePaint.cs
+index e71e3b3..5948a8f 100644
+--- a/src/PKForge.Chrome/EvolutionScenePaint.cs
++++ b/src/PKForge.Chrome/EvolutionScenePaint.cs
+@@ -21,11 +21,13 @@ public sealed class EvolutionMon : IDisposable
+ 
+     public EvolutionMon(SKBitmap sprite)
+     {
++        // All at once: one native call instead of one (or a whole canvas, to write) per pixel.
++        var source = sprite.Pixels;
+         int minX = sprite.Width, minY = sprite.Height, maxX = -1, maxY = -1;
+         for (var y = 0; y < sprite.Height; y++)
+         for (var x = 0; x < sprite.Width; x++)
+         {
+-            if (sprite.GetPixel(x, y).Alpha < 128) continue;
++            if (source[y * sprite.Width + x].Alpha < 128) continue;
+             minX = Math.Min(minX, x);
+             minY = Math.Min(minY, y);
+             maxX = Math.Max(maxX, x);
+@@ -39,7 +41,7 @@ public sealed class EvolutionMon : IDisposable
+         for (var x = 0; x < Width; x++)
+         {
+             // Art pixels are either there or not: half-covered edges of a scaled sprite snap.
+-            var c = sprite.GetPixel(minX + x, minY + y);
++            var c = source[(minY + y) * sprite.Width + minX + x];
+             _pixels[y * Width + x] = c.Alpha < 128 ? SKColors.Transparent : c.WithAlpha(255);
+         }
+         var stage = EvolutionScenePaint.Palette.Current();
+@@ -69,12 +71,14 @@ public sealed class EvolutionMon : IDisposable
+     private SKImage Recolour(Func<int, int, SKColor, SKColor> map)
+     {
+         using var copy = new SKBitmap(Width, Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
++        var mapped = new SKColor[Width * Height];
+         for (var y = 0; y < Height; y++)
+         for (var x = 0; x < Width; x++)
+         {
+             var c = _pixels[y * Width + x];
+-            copy.SetPixel(x, y, c.Alpha == 0 ? SKColors.Transparent : map(x, y, c));
++            mapped[y * Width + x] = c.Alpha == 0 ? SKColors.Transparent : map(x, y, c);
+         }
++        copy.Pixels = mapped;
+         return SKImage.FromBitmap(copy);
+     }
+ 
+diff --git a/src/PKForge.Chrome/PortalPaint.cs b/src/PKForge.Chrome/PortalPaint.cs
+index 50dde71..273e37f 100644
+--- a/src/PKForge.Chrome/PortalPaint.cs
++++ b/src/PKForge.Chrome/PortalPaint.cs
+@@ -39,13 +39,16 @@ public sealed class PortalMon : IDisposable
+     private static SKImage Recolour(SKBitmap icon, Func<SKColor, SKColor> map)
+     {
+         using var copy = new SKBitmap(Width, Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
++        var source = icon.Pixels;
++        var mapped = new SKColor[Width * Height];
+         for (var y = 0; y < Height; y++)
+         for (var x = 0; x < Width; x++)
+         {
+-            var c = x < icon.Width && y < icon.Height ? icon.GetPixel(x, y) : SKColors.Transparent;
++            var c = x < icon.Width && y < icon.Height ? source[y * icon.Width + x] : SKColors.Transparent;
+             // Art pixels are either there or not: half-covered edges of a scaled sprite snap.
+-            copy.SetPixel(x, y, c.Alpha < 128 ? SKColors.Transparent : map(c.WithAlpha(255)));
++            mapped[y * Width + x] = c.Alpha < 128 ? SKColors.Transparent : map(c.WithAlpha(255));
+         }
++        copy.Pixels = mapped;
+         return SKImage.FromBitmap(copy);
+     }
+ 
+diff --git a/src/PKForge.Chrome/WalkerPixels.cs b/src/PKForge.Chrome/WalkerPixels.cs
+index b882456..4c2ed43 100644
+--- a/src/PKForge.Chrome/WalkerPixels.cs
++++ b/src/PKForge.Chrome/WalkerPixels.cs
+@@ -125,9 +125,9 @@ public sealed class WalkerLcd
+     public SKImage ToImage(IReadOnlyList<SKColor> tones)
+     {
+         using var bitmap = new SKBitmap(new SKImageInfo(Columns, Rows, SKColorType.Rgba8888, SKAlphaType.Premul));
+-        for (var y = 0; y < Rows; y++)
+-            for (var x = 0; x < Columns; x++)
+-                bitmap.SetPixel(x, y, tones[_px[y * Columns + x]]);
++        var pixels = new SKColor[Columns * Rows];
++        for (var i = 0; i < pixels.Length; i++) pixels[i] = tones[_px[i]];
++        bitmap.Pixels = pixels;
+         return SKImage.FromBitmap(bitmap);
+     }
+ 
+-- 
+2.43.0
+
