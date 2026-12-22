@@ -27,3 +27,7 @@ set(CMAKE_ASM_COMPILER_TARGET arm-vita-eabi)
 # On garde les niveaux d'optimisation, sans ces macros.
 set(CMAKE_C_FLAGS_DEBUG   "-O0 -g" CACHE STRING "" FORCE)
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g" CACHE STRING "" FORCE)
+# -O2 et pas le -O3 de CMake : sur ARM, un Mono en -O3 rate read_enum_value
+# (icall.c, vu avec GCC 13 en G0-ARM, voir D26). -g garde les symboles pour les dumps.
+set(CMAKE_C_FLAGS_RELEASE   "-O2 -g -DNDEBUG" CACHE STRING "" FORCE)
+set(CMAKE_CXX_FLAGS_RELEASE "-O2 -g -DNDEBUG" CACHE STRING "" FORCE)
