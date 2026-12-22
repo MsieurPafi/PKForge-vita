@@ -172,3 +172,8 @@
   - **Mémoire :** avec le build GPU, tas newlib 128 Mo (au lieu de 192) et `sceLibcHeapSize` 64 Mo, les valeurs de love-vita : le pilote prend environ 76 Mo à la création de la fenêtre (love-vita, K9).
 - **Raison :** PVR_PSP2 est un vrai pilote GLES2 avec un compilateur GLSL, déjà éprouvé sur la console de Côme. Ganesh vise GLES2 depuis toujours (les anciens Android). C'est la voie la plus courte vers un Skia accéléré.
 - **Risques connus (love-vita) :** 31 synchros partagées par les textures et les cibles de rendu (K1, K2) ; mises à jour partielles de texture perdues (K8), qui menacent l'atlas de glyphes de Ganesh ; shaders compilés à la première utilisation, 150 à 200 ms chacun (K13).
+- **Ajouts en cours de route (runs 14 à 23) :**
+  - `eglGetProcAddress` de PVR ne rend pas toutes les fonctions (`glGetFloatv` manquait) : `-Wl,--wrap=eglGetProcAddress` et une table statique générée depuis le stub (`tools/gen-gl-table.sh`).
+  - Texture max 4 096 : la planche d'icônes (480×4110) est coupée en deux.
+  - Copies de textures (`PKPROBE_GL_SHADOW=1`, comme K8) : une mise à jour partielle devient un envoi complet, ce qui évite l'attente de 2,39 s du pilote. Option du probe, pas une solution : il reste 1,2 s d'attente au dessin suivant.
+  - L'hôte empêche la veille pendant un run (`sceKernelPowerTick`) : un écran verrouillé a figé le run 20.

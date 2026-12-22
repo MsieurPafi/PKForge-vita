@@ -1,5 +1,22 @@
 # Journal
 
+## 22/12/2026 — Run console 23 et conclusion d'U2
+
+Commit 53aede1, eboot 096c526b… Fin : code 0 en 169 s, aucun dump, frame.png identique. Côme a choisi ce dernier run de diagnostic avant de conclure.
+
+```
+[  60192.6]   statique : cache de glyphes CPU 26 Ko sur 8192 Ko, 15 entrees
+[  40773.7] gl : TexSubImage2D lent, 113.9 ms : tex 21630309 (2048x2048, 298 vivantes) fmt 0x1906 type 0x1401 rect 64,0 68x21, envoi complet
+[  41990.3] gl : DrawArrays lent, 1206.45 ms : mode 5, 4 sommets, textures liees 8190117 0, FBO 0, 298 vivantes, 0 passes hors ecran
+[  41994.3] gl :   texture 8190117 : 40x30 fmt 0x80e1, 2 envois, dernier il y a 9764.9 ms, copie
+[ 169063.7] U2: LENT (statique 0.4 i/s, defilement 0.4 i/s ; reperes 30 et 20)
+```
+
+- Le cache de glyphes CPU n'est pas en cause : 15 entrées, 27 Ko, stable.
+- Le dessin lent dessine une icône 40x30 envoyée il y a des secondes, qui change d'une image à l'autre. Ce qui ne change pas, c'est sa place : le premier dessin après la réécriture de l'atlas. L'icône subit l'attente, elle ne la cause pas.
+- L'atlas A8 reçoit un morceau neuf à chaque image (68x21, à une position qui avance), source non identifiée.
+- **Conclusion d'U2 :** voir `UI_STUDY.md` (U2) et `PROBE_REPORT.md`. Le GPU rend la scène en C en 19,5 ms ; la vue de PKForge en C# reste à 0,4 à 0,5 i/s, à cause des attentes du pilote sur l'atlas, puis de la peinture managée (0,7 à 0,9 s par image). R3 reste recommandée, avec GLES2 par PVR_PSP2 comme couche de dessin possible.
+
 ## 22/12/2026 — Runs console 22a et 22b, et point d'étape (timebox)
 
 Commit 7f30ebb, eboot af027363… Les deux runs finissent (code 0, 168 s), aucun dump, frame.png identique.
