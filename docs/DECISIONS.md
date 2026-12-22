@@ -231,3 +231,13 @@
 - **Les « 73 Mo du pilote » (U2) :** la mesure entourait aussi le chargement de la libc de Sony, dont notre hôte fixe le tas à 64 Mo (`sceLibcHeapSize`). Le pilote lui-même n'en prendrait qu'une dizaine. Hypothèse : l'hôte logue maintenant la mémoire libre à chaque étape. Si c'est confirmé, ce tas pourra baisser.
 - **PKForge :** ses corrections deviennent des patchs numérotés dans `patches/pkforge/`, appliqués par `tools/fetch.sh` sur le commit épinglé. 0001 : les chevrons « << >> » sont construits une fois (image identique au pixel près sur CPU, à quatre échelles). 0002 : `BankOverviewPaint` peut prendre ses icônes dans une planche unique, au choix de l'appelant.
 - **Résultat console (run 39) :** confirmé. 82 Mo libres avec tout PKForge en AOT, Mono et le pilote. La libc de Sony prend 65 Mo, le pilote environ 8 Mo de mémoire principale et 21 Mo de CDRAM : `sceLibcHeapSize` est la prochaine réserve à réduire si la mémoire manque.
+
+## D31 — Atlas de texte : une texture neuve au lieu d'une modification
+
+(D30 est prise par le fil du démarrage.)
+
+- **Contexte :** au run 39, l'écran se fige 3,6 s chaque fois que Skia ajoute un morceau à son atlas A8 déjà utilisé : 2,4 s dans `glTexSubImage2D`, 1,2 s dans le dessin suivant. Une vraie app affiche sans cesse du texte nouveau.
+- **Options :** remplir l'atlas au chargement (impossible pour des noms saisis ou d'autres tailles) ; `PKPROBE_GL_SHADOW=1`, qui renvoie tout dans la même texture (l'attente de 1,2 s reste, runs 20 à 22) ; ou remplacer la texture par une neuve.
+- **Choix, `PKPROBE_GL_FRESH=1` (`host/gpu.c`) :** l'hôte garde une copie des textures à un octet par pixel d'au moins 256x256. Si Skia en modifie une qui a servi, il envoie la copie dans une texture neuve et rend l'ancienne 4 images plus tard. Skia ne voit que des noms donnés par l'hôte. Les petites textures, que le pilote modifie sans attendre, ne sont pas touchées.
+- **Coût :** un envoi complet de l'atlas à chaque ajout, d'où un atlas de 1024x1024 (`PKPROBE_GLYPH_ATLAS_KB=1024`) au lieu de 2048x2048.
+- **État :** en G0, image identique au pixel près après 56 remplacements. À confirmer sur console (run 41), puis à activer par défaut.

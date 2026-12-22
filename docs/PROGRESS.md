@@ -1,5 +1,15 @@
 # Journal
 
+## 22/12/2026 — Run 41 préparé : du texte neuf sans figer l'écran
+
+Décision : D31. Le numéro 40 est au fil du démarrage. Pas de VPK à réinstaller. Tout `build/vita/app/` est à envoyer.
+
+1. **41.1 :** `PKPROBE_GL_FRESH=1`, atlas de 1024x1024, texte neuf puis toutes les passes du run 39. On attend « texture neuve … », aucun « TexSubImage2D lent » de 2,4 s, et 0 image de plus de 200 ms en défilement.
+2. **41.2 :** pareil avec l'atlas par défaut (2048x2048), texte neuf seulement : le prix d'un atlas plus grand.
+3. **41.3, témoin :** sans `PKPROBE_GL_FRESH`, atlas de 1024x1024. S'il ne se fige pas non plus, c'est la taille de l'atlas qui compte.
+
+**Échec :** des « DrawArrays lent » d'environ 1,2 s après « texture neuve », un « DeleteTextures lent », du texte abîmé dans `texte.png`, ou un dump.
+
 ## 22/12/2026 — Run console 39 : l'AOT et le GPU ensemble, la vue des boîtes de 0,4 à 21 i/s
 
 Commit 1be3d23, eboot 12820d7a… VPK réinstallé par `promote` (`ATTRIBUTE2` 0 -> 12). Trois tests, tous au bout, aucun dump, saves inchangées.
