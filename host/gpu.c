@@ -14,6 +14,7 @@
 #ifdef __vita__
 #define __psp2__ 1 // eglplatform.h de PVR : types natifs de la Vita
 #include <psp2/kernel/modulemgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <gpu_es4/psp2_pvr_hint.h>
 #endif
 #include <EGL/egl.h>
@@ -23,6 +24,20 @@
 #include "gpu.h"
 
 void probe_log (const char *fmt, ...);
+
+// Mémoire libre de l'utilisateur, en Mo (Vita) ; -1 en G0. love-vita a vu
+// 76 Mo partir à la création de la fenêtre (K9).
+static int
+free_user_mb (void)
+{
+#ifdef __vita__
+	SceKernelFreeMemorySizeInfo info;
+	info.size = sizeof (info);
+	if (sceKernelGetFreeMemorySize (&info) == 0)
+		return info.size_user / (1024 * 1024);
+#endif
+	return -1;
+}
 
 static EGLDisplay g_dpy = EGL_NO_DISPLAY;
 static EGLSurface g_surf = EGL_NO_SURFACE;
@@ -111,6 +126,7 @@ gpu_init (void)
 	if (g_state)
 		return g_state > 0 ? 0 : -1;
 	g_state = -1;
+	int free_before = free_user_mb ();
 #ifdef __vita__
 	if (load_driver () != 0)
 		return -1;
@@ -166,6 +182,7 @@ gpu_init (void)
 		return -1;
 	}
 	eglSwapInterval (g_dpy, 0);
+	probe_log ("gpu : memoire utilisateur libre %d Mo avant le pilote, %d Mo apres le contexte", free_before, free_user_mb ());
 	probe_log ("gpu : EGL %d.%d, %s, %s", major, minor, glGetString (GL_VERSION), glGetString (GL_RENDERER));
 	const char *ext = (const char *) glGetString (GL_EXTENSIONS);
 	probe_log ("gpu : extensions %s", ext ? ext : "(aucune)");

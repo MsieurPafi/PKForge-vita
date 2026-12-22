@@ -1,5 +1,52 @@
 # Journal
 
+## 22/12/2026 — Run console 15 : Skia dessine au GPU sur la Vita
+
+**Commit** `87b742d`, eboot sha256 `a80553c5…` (5 676 585 octets). Pas de crash, aucun nouveau dump. Avec l'accord de Côme, `skia.json` et `frame.png` (périmés, du run 12) ont été effacés avant le run.
+
+```
+gpu : glGetStringi introuvable (eglGetProcAddress et table)
+gpu : glGetFloatv absent d'eglGetProcAddress, pris dans la table statique
+skia GPU : interface GL valide
+skia GPU : GrDirectContext en 1.1 ms, texture max 4096
+skia GPU : ERREUR, sk_image_make_texture_image a echoue, images envoyees a chaque dessin
+rendu : GPU (Ganesh GLES2), contexte en 49.3 ms
+premiere peinture : 8319.4 ms
+statique : 5 images en 23153 ms, 0.2 i/s (peinture 1014.4 ms, affichage 3614.6 ms par image)
+defilement : 7 images en 34751 ms, 0.2 i/s (peinture 832.7 ms, affichage 4130.3 ms par image)
+raster seul : 60 images en 335 ms, 181.0 i/s (peinture 0.8 ms, affichage 4.0 ms par image)
+memoire : GC 4 Mo, processus 58 Mo
+U2: LENT
+```
+
+Banc en C, ms par image :
+
+| | 333 CPU | 333 GPU | 444 CPU | 444 GPU |
+|---|---|---|---|---|
+| clear | 2,44 | 2,01 | 1,83 | 3,44 |
+| dégradé | 95,7 | 3,9 | 70,6 | 3,5 |
+| image bilinéaire | 225,7 | 2,3 | 166,7 | 3,5 |
+| image plus proche voisin | 58,0 | 2,3 | 43,0 | 3,5 |
+| 360 icônes | 153,2 | 184,2 | 119,5 | 59,4 |
+| 30 lignes de texte | 36,4 | 8,4 | 27,0 | 6,6 |
+| **scène** | 549,8 | 91,0 | 414,6 | **67,5** |
+
+- **Le correctif marche** : `glGetFloatv` manquait dans l'EGL d'IMG, et la table le fournit. `glGetStringi` (ES 3) est absent partout, ce qui est normal en ES 2.
+- **Le GPU divise la scène par 6** : 67,5 ms à 444 MHz, soit environ 15 i/s, en C. Le dégradé et l'image plein écran tombent à 3,5 ms.
+- **`frame.png`, relue au GPU, est juste** : texte complet, sans glyphe perdu (le K8 de love-vita ne se montre pas). Seuls 0,8 % des pixels diffèrent du rendu CPU, sur des filets d'un pixel (antialiasing).
+- **Les icônes restent lentes** : la planche fait 480×4110, au-delà de la texture maximale du SGX (4096). Elle ne devient pas une texture et repart au GPU à chaque dessin.
+- **SkiaProbe** : environ 1 s de peinture interprétée, plus 3,6 à 4,1 s d'« affichage » (flush et swap). Hypothèse : les 360 icônes de la vue sont des images raster, renvoyées au GPU à chaque image. « Raster seul », sans icônes, tient 181 i/s.
+
+## 22/12/2026 — Run 16 préparé : icônes en textures
+
+- Banc C : la planche est coupée en deux textures (sous 4096), et une nouvelle mesure `icones-sep` dessine 360 icônes qui ont chacune leur texture, comme dans PKForge.Chrome. Les jeux d'images raster et GPU sont séparés : chaque backend dessine les siennes.
+- SkiaProbe : deux passes de plus au GPU, `statique (textures)` et `defilement (textures)`, avec les icônes et le fond envoyés une fois au GPU (`ToTextureImage`).
+- `gpu : memoire utilisateur libre … avant le pilote, … apres le contexte` (`sceKernelGetFreeMemorySize`), pour la question K9.
+- G0 (Mesa) : tout passe, `U2: OK`.
+- Lecture du run 16 :
+  - si `icones-sep` reste lent sur la console, c'est le coût par texture du pilote (le stock de synchros de love-vita) : il faudra alors un atlas ;
+  - si `statique (textures)` reste à 1 i/s, c'est l'interpréteur seul, et l'AOT est la suite.
+
 ## 22/12/2026 — Run console 14 : PVR_PSP2 démarre, Ganesh refuse le contexte
 
 **Commit** `841ba3b`, eboot sha256 `826aa48c…` (5 672 627 octets). Pas de crash, aucun nouveau dump. Les modules sont identiques à ceux de love-vita.

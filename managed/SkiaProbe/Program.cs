@@ -77,7 +77,8 @@ public static class Program
         var runs = new List<BankOverviewRun> { new("Kanto", Enumerable.Range(0, 4).ToList()), new(null, Enumerable.Range(4, Boxes - 4).ToList()) };
         var layout = BankOverviewPaint.Layout(runs, new SKSizeI(Width, Height));
         float maxScroll = Math.Max(0, layout.ContentHeight - layout.Viewport.Height);
-        BankOverviewScene Scene(int cursor, float scroll) => new(cards, runs, "All boxes", true, cursor, scroll, null, false,
+        BankOverviewScene Scene(int cursor, float scroll) => SceneOf(cards, cursor, scroll);
+        BankOverviewScene SceneOf(List<BankOverviewCard> cs, int cursor, float scroll) => new(cs, runs, "All boxes", true, cursor, scroll, null, false,
             $"{Boxes} boites", new List<(string, string)> { ("A", "Open"), ("Y", "Move"), ("B", "Back") }, StoragePaint.WallpaperStyle.Veiled, null);
         report["scene_ms"] = sw.Elapsed.TotalMilliseconds;
         Out.Log($"scene : {Boxes} boites, {icons.Count} icones, defilement max {maxScroll:F0}, preparee en {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -157,6 +158,34 @@ public static class Program
             canvas.DrawImage(wallpaper, new SKRect(i % 40, 0, Width - 40 + i % 40, Height), new SKSamplingOptions(SKFilterMode.Linear));
         }, present);
         report["raster_fps"] = raster.Fps; report["raster_paint_ms"] = raster.Paint;
+
+        // 8. U2 : les icônes et le fond déjà en textures (envoyés une fois au GPU), au
+        // lieu d'images raster renvoyées à chaque image (run 15 : 3,6 s d'affichage).
+        if (gr != null)
+        {
+            sw.Restart();
+            var texIcons = icons.Select(x => x.ToTextureImage(gr)).ToList();
+            using var texWall = wallpaper.ToTextureImage(gr);
+            int uploaded = texIcons.Count(x => x != null);
+            var texCards = cards.Select((c, b) => c with
+            {
+                Icons = texIcons.Skip(b * 30).Take(30).Select(x => (SKImage?)x).ToList(),
+                Wallpaper = c.Wallpaper == null ? null : texWall,
+            }).ToList();
+            gr.Flush(true);
+            report["texture_upload_ms"] = sw.Elapsed.TotalMilliseconds;
+            Out.Log($"textures : {uploaded}/{texIcons.Count} icones et le fond envoyes au GPU en {sw.Elapsed.TotalMilliseconds:F1} ms");
+            var texStat = Frames("statique (textures)", 60, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(texCards, 0, 0), face); }, present);
+            report["tex_static_fps"] = texStat.Fps; report["tex_static_paint_ms"] = texStat.Paint; report["tex_present_ms"] = texStat.Present;
+            var texAnim = Frames("defilement (textures)", 120, 30000, i =>
+            {
+                float t = (i % 60) / 59f;
+                canvas.Clear(SKColors.Black);
+                BankOverviewPaint.Paint(canvas, info, SceneOf(texCards, (int)(t * (Boxes - 1)), t * maxScroll), face);
+            }, present);
+            report["tex_anim_fps"] = texAnim.Fps; report["tex_anim_paint_ms"] = texAnim.Paint;
+            foreach (var x in texIcons) x?.Dispose();
+        }
 
         report["gc_heap_mb"] = Mb(GC.GetTotalMemory(false));
         report["process_mb"] = Mb(Out.ProcessMemory());
