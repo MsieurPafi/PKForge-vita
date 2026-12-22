@@ -1,0 +1,25 @@
+From 95adbf81d670971c2b24c5ef41cd351987fdb781 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 16:25:15 +0000
+Subject: [PATCH] profiler aot : ne pas fermer deux fois le fichier de sortie
+
+---
+ src/mono/mono/profiler/aot.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/profiler/aot.c b/src/mono/mono/profiler/aot.c
+index 3fd9128..1433402 100644
+--- a/src/mono/mono/profiler/aot.c
++++ b/src/mono/mono/profiler/aot.c
+@@ -708,7 +708,7 @@ prof_save (MonoProfiler *prof, FILE* file)
+ 	} else {
+ 		g_assert (file);
+ 		fwrite (prof->buf, 1, prof->buf_pos, file);
+-		fclose (file);
++		/* Les deux appelants ferment le fichier : un fclose ici le fermait deux fois. */
+ 
+ 		mono_profiler_printf ("AOT profiler data written to '%s'", prof->command_port >= 0 ? "socket" : prof->outfile_name);
+ 	}
+-- 
+2.43.0
+

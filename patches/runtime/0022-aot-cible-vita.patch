@@ -1,0 +1,135 @@
+From 47b38658d7fc7bf9bb33cd2224fbf843ff6abdbc Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 16:16:04 +0000
+Subject: [PATCH] aot : cible armv7-vita-eabi pour mono-aot-cross
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+mono-aot-cross ne connaît que Android en ARM 32 bits. TARGET_VITA prend les
+mêmes chemins (sections, table des méthodes par ldr pc, alignement des i8,
+Thumb), en hard-float. Les null checks explicites passent par
+MONO_ARCH_DISABLE_HW_TRAPS, donc aussi dans le code AOT : la Vita n'a pas de
+signaux.
+---
+ src/mono/CMakeLists.txt           | 3 +++
+ src/mono/mono/mini/aot-compiler.c | 8 ++++----
+ src/mono/mono/mini/mini-arm.c     | 9 +++++----
+ src/mono/mono/mini/mini-arm.h     | 8 ++++++--
+ 4 files changed, 18 insertions(+), 10 deletions(-)
+
+diff --git a/src/mono/CMakeLists.txt b/src/mono/CMakeLists.txt
+index 1113d10..01fa63e 100644
+--- a/src/mono/CMakeLists.txt
++++ b/src/mono/CMakeLists.txt
+@@ -163,6 +163,9 @@ if(NOT AOT_TARGET_TRIPLE STREQUAL "")
+   elseif(AOT_TARGET_TRIPLE STREQUAL "armv7-none-linux-androideabi")
+     set(TARGET_SYSTEM_NAME "android")
+     set(TARGET_ARCH "arm")
++  elseif(AOT_TARGET_TRIPLE STREQUAL "armv7-vita-eabi")
++    set(TARGET_SYSTEM_NAME "vita")
++    set(TARGET_ARCH "arm")
+   elseif(AOT_TARGET_TRIPLE STREQUAL "aarch64-linux-gnu")
+     set(TARGET_SYSTEM_NAME "linux")
+     set(TARGET_ARCH "arm64")
+diff --git a/src/mono/mono/mini/aot-compiler.c b/src/mono/mono/mini/aot-compiler.c
+index 9598e9d..9e6da30 100644
+--- a/src/mono/mono/mini/aot-compiler.c
++++ b/src/mono/mono/mini/aot-compiler.c
+@@ -112,13 +112,13 @@ get_method_nofail (MonoClass *klass, const char *method_name, int param_count, i
+ #define EMIT_WIN32_UNWIND_INFO
+ #endif
+ 
+-#if defined(TARGET_ANDROID) || defined(__linux__)
++#if defined(TARGET_ANDROID) || defined(TARGET_VITA) || defined(__linux__)
+ #define RODATA_REL_SECT ".data.rel.ro"
+ #else
+ #define RODATA_REL_SECT ".text"
+ #endif
+ 
+-#if defined(__linux__)
++#if defined(TARGET_VITA) || defined(__linux__)
+ #define RODATA_SECT ".rodata"
+ #elif defined(TARGET_MACH)
+ #define RODATA_SECT ".section __TEXT, __const"
+@@ -1755,7 +1755,7 @@ arch_emit_direct_call (MonoAotCompile *acfg, const char *target, gboolean extern
+ static void
+ arch_emit_label_address (MonoAotCompile *acfg, const char *target, gboolean external_call, gboolean thumb, MonoJumpInfo *ji, int *call_size)
+ {
+-#if defined(TARGET_ARM) && defined(TARGET_ANDROID)
++#if defined(TARGET_ARM) && (defined(TARGET_ANDROID) || defined(TARGET_VITA))
+ 	/* binutils ld does not support branch islands on arm32 */
+ 	if (!thumb) {
+ 		emit_unset_mode (acfg);
+@@ -11024,7 +11024,7 @@ emit_code (MonoAotCompile *acfg)
+ 	 * To work around linker issues, we emit a table of branches, and disassemble them at runtime.
+ 	 * This is PIE code, and the linker can update it if needed.
+ 	 */
+-#if defined(TARGET_ANDROID) || defined(__linux__)
++#if defined(TARGET_ANDROID) || defined(TARGET_VITA) || defined(__linux__)
+ 	gboolean is_func = FALSE;
+ #else
+ 	gboolean is_func = TRUE;
+diff --git a/src/mono/mono/mini/mini-arm.c b/src/mono/mono/mini/mini-arm.c
+index 5e0e1d1..fd73a6d 100644
+--- a/src/mono/mono/mini/mini-arm.c
++++ b/src/mono/mono/mini/mini-arm.c
+@@ -792,8 +792,8 @@ mono_arch_cpu_init (void)
+ 	i8_align = MONO_ABI_ALIGNOF (gint64);
+ #ifdef MONO_CROSS_COMPILE
+ 	/* Need to set the alignment of i8 since it can different on the target */
+-#ifdef TARGET_ANDROID
+-	/* linux gnueabi */
++#if defined(TARGET_ANDROID) || defined(TARGET_VITA)
++	/* linux gnueabi, AAPCS */
+ 	mono_type_set_alignment (MONO_TYPE_I8, i8_align);
+ #endif
+ #endif
+@@ -821,7 +821,8 @@ mono_arch_init (void)
+ 		mono_mprotect (bp_trigger_page, mono_pagesize (), 0);
+ 	}
+ 
+-#if defined(__ARM_EABI__)
++#if defined(__ARM_EABI__) || defined(TARGET_VITA)
++	/* TARGET_VITA : le compilateur AOT croise ne tourne pas sur ARM. */
+ 	eabi_supported = TRUE;
+ #endif
+ 
+@@ -878,7 +879,7 @@ mono_arch_init (void)
+ 	   have a way to properly detect CPU features on it. */
+ 	thumb_supported = TRUE;
+ 	iphone_abi = TRUE;
+-#elif defined(TARGET_ANDROID)
++#elif defined(TARGET_ANDROID) || defined(TARGET_VITA)
+ 	thumb_supported = TRUE;
+ #else
+ 	thumb_supported = mono_hwcap_arm_has_thumb;
+diff --git a/src/mono/mono/mini/mini-arm.h b/src/mono/mono/mini/mini-arm.h
+index dc49edf..9b81cb7 100644
+--- a/src/mono/mono/mini/mini-arm.h
++++ b/src/mono/mono/mini/mini-arm.h
+@@ -347,7 +347,7 @@ typedef struct MonoCompileArch {
+ #define MONO_ARCH_HAVE_OP_TAILCALL_MEMBASE 1
+ #define MONO_ARCH_HAVE_OP_TAILCALL_REG 1
+ 
+-#if !(defined(TARGET_ANDROID) && defined(MONO_CROSS_COMPILE)) && !defined(HOST_VITA)
++#if !(defined(TARGET_ANDROID) && defined(MONO_CROSS_COMPILE)) && !defined(HOST_VITA) && !defined(TARGET_VITA)
+ /* Vita : le débogueur logiciel repose sur des pages piège et SIGSEGV. */
+ #define MONO_ARCH_SOFT_DEBUG_SUPPORTED 1
+ #endif
+@@ -373,7 +373,11 @@ typedef struct MonoCompileArch {
+ #define MONO_ARCH_HAVE_INTERP_PINVOKE_TRAMP 1
+ #define MONO_ARCH_HAVE_INTERP_NATIVE_TO_MANAGED 1
+ 
+-#if defined(TARGET_WATCHOS) || (defined(__linux__) && !defined(TARGET_ANDROID) && !defined(TARGET_LINUX_MUSL))
++#if defined(TARGET_VITA)
++/* Vita : pas de signaux. Null checks et divisions verifies par le code genere,
++ * en JIT comme en AOT, quel que soit l'hote du compilateur croise. */
++#define MONO_ARCH_DISABLE_HW_TRAPS 1
++#elif defined(TARGET_WATCHOS) || (defined(__linux__) && !defined(TARGET_ANDROID) && !defined(TARGET_LINUX_MUSL))
+ #define MONO_ARCH_DISABLE_HW_TRAPS 1
+ #define MONO_ARCH_HAVE_UNWIND_BACKTRACE 1
+ #endif
+-- 
+2.43.0
+
