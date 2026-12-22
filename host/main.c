@@ -37,6 +37,10 @@
 #include "pinvoke.h"
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
+
+#ifdef __vita__
+static void tls_probe (void);
+#endif
 #endif
 #ifdef PKPROBE_HAVE_SKIA_GPU
 #include "gpu.h"
@@ -477,6 +481,9 @@ probe_run (int argc, char **argv)
 	// D3, option A : le JIT est compilé (pour les trampolines), mais tout le
 	// code managé passe par l'interpréteur.
 	// PKPROBE_JIT=1 : JIT complet, deuxième point de mesure de G4.
+#ifdef __vita__
+	tls_probe ();
+#endif
 	if (getenv ("PKPROBE_JIT")) {
 		probe_log ("mode d'execution : JIT");
 		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
@@ -590,6 +597,38 @@ vita_read_app (char *line, size_t size, char **argv, int max)
 	argv[argc] = NULL;
 	return argc;
 }
+
+#ifdef __vita__
+// Run 34 : au run 33, une variable __thread du runtime (emutls) s'est révélée
+// partagée entre deux threads. Ce test vérifie emutls entre deux pthreads.
+static __thread int tls_probe_var;
+
+static void *
+tls_probe_thread (void *arg)
+{
+	int *out = (int *) arg;
+	out[0] = tls_probe_var;                 // attendu : 0 (copie neuve)
+	tls_probe_var = 222;
+	out[1] = (int) (intptr_t) &tls_probe_var;
+	return NULL;
+}
+
+static void
+tls_probe (void)
+{
+	int out[2] = { -1, 0 };
+	pthread_t t;
+	tls_probe_var = 111;
+	if (pthread_create (&t, NULL, tls_probe_thread, out) != 0) {
+		probe_log ("tls : pthread_create a echoue");
+		return;
+	}
+	pthread_join (t, NULL);
+	probe_log ("tls : %s (thread 2 a vu %d au depart, ici %d apres ; adresses %p / 0x%08x)",
+		(out[0] == 0 && tls_probe_var == 111) ? "PASS, __thread local" : "FAIL, __thread partage",
+		out[0], tls_probe_var, (void *) &tls_probe_var, (unsigned) out[1]);
+}
+#endif
 
 // Run 20 : la Vita s'est verrouillée pendant un long run, écran noir et app
 // figée. Ce thread empêche la mise en veille et l'extinction de l'écran.

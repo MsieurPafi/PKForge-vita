@@ -1,0 +1,117 @@
+From 2bc6cf86b314a237fe8cecdc0b4a68a59e89f806 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:27:10 +0000
+Subject: [PATCH] =?UTF-8?q?utils=20:=20propri=C3=A9taire=20de=20la=20fen?=
+ =?UTF-8?q?=C3=AAtre=20d'=C3=A9criture=20par=20SceUID,=20plus=20de=20=5F?=
+ =?UTF-8?q?=5Fthread?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 33 : thread_depth et thread_open, en __thread (emutls), étaient
+partagés entre threads. Le second thread du JIT voyait la profondeur du
+premier, sautait le verrou et sceKernelOpenVMDomain, et écrivait domaine
+fermé. Le propriétaire est désormais owner_tid (sceKernelGetThreadId),
+sous writer_lock.
+---
+ src/mono/mono/utils/mono-mmap-vita.c | 44 ++++++++++++++++++++--------
+ 1 file changed, 32 insertions(+), 12 deletions(-)
+
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 851e924..1bb83b1 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -87,8 +87,18 @@ static guint8 *arena_used;      /* un octet par page : 0 libre, 1 occupée */
+ static size_t arena_used_pages, arena_peak_pages;
+ 
+ static gboolean domain_always_open;
+-static __thread int thread_depth;     /* imbrication des écritures dans ce thread */
+-static __thread gboolean thread_open; /* ce thread a déjà ouvert le domaine (log) */
++/* Run 33 : les variables __thread (emutls) se sont révélées partagées entre
++ * threads sur la Vita. Le propriétaire de la fenêtre d'écriture est donc
++ * identifié par son SceUID, et l'imbrication n'est comptée que pour lui. */
++static volatile SceUID owner_tid;     /* thread qui tient la fenêtre, 0 sinon */
++static int owner_depth;               /* imbrication, valable pour owner_tid */
++static SceUID opened_tids [16];       /* threads ayant déjà ouvert (log) */
++
++static int
++current_depth (void)
++{
++	return owner_tid == sceKernelGetThreadId () ? owner_depth : 0;
++}
+ 
+ /*
+  * Tampon circulaire des 64 derniers événements du domaine (run 31). Après un
+@@ -112,7 +122,7 @@ mono_vita_jit_trace_event (guint32 op, const void *addr, guint32 arg)
+ 	e->seq = seq;
+ 	e->tid = (guint32)sceKernelGetThreadId ();
+ 	e->op = op;
+-	e->depth = (guint32)thread_depth;
++	e->depth = (guint32)current_depth ();
+ 	e->addr = (guint32)(gsize)addr;
+ 	e->arg = arg;
+ }
+@@ -120,7 +130,7 @@ mono_vita_jit_trace_event (guint32 op, const void *addr, guint32 arg)
+ int
+ mono_vita_jit_write_depth (void)
+ {
+-	return thread_depth;
++	return current_depth ();
+ }
+ 
+ gboolean
+@@ -328,9 +338,11 @@ mono_vita_jit_write_begin (void)
+ {
+ 	int res;
+ 
+-	if (thread_depth++ > 0) {
+-		/* Run 33 : trace aussi les ouvertures imbriquées (sans appel noyau). */
+-		mono_vita_jit_trace_event (VITA_TRACE_BEGIN, NULL, (guint32)thread_depth);
++	SceUID self = sceKernelGetThreadId ();
++
++	if (owner_tid == self) {
++		owner_depth++;
++		mono_vita_jit_trace_event (VITA_TRACE_BEGIN, NULL, (guint32)owner_depth);
+ 		return;
+ 	}
+ 	if (!writer_lock_inited) {
+@@ -342,11 +354,18 @@ mono_vita_jit_write_begin (void)
+ 		pthread_mutex_unlock (&domain_lock);
+ 	}
+ 	mono_coop_mutex_lock (&writer_lock);
++	owner_tid = self;
++	owner_depth = 1;
+ 	res = sceKernelOpenVMDomain ();
+ 	mono_vita_jit_trace_event (VITA_TRACE_OPEN, NULL, (guint32)res);
+-	if (!thread_open) {
+-		thread_open = TRUE;
+-		g_message ("vita-jit : thread 0x%08x, premiere ouverture du domaine : 0x%08x", (unsigned)sceKernelGetThreadId (), (unsigned)res);
++	for (int i = 0; i < 16; ++i) {
++		if (opened_tids [i] == self)
++			break;
++		if (!opened_tids [i]) {
++			opened_tids [i] = self;
++			g_message ("vita-jit : thread 0x%08x, premiere ouverture du domaine : 0x%08x", (unsigned)self, (unsigned)res);
++			break;
++		}
+ 	}
+ 	if (res < 0)
+ 		g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
+@@ -357,11 +376,12 @@ mono_vita_jit_write_end (void)
+ {
+ 	int res;
+ 
+-	g_assert (thread_depth > 0);
+-	if (--thread_depth > 0)
++	g_assert (owner_tid == sceKernelGetThreadId () && owner_depth > 0);
++	if (--owner_depth > 0)
+ 		return;
+ 	res = sceKernelCloseVMDomain ();
+ 	mono_vita_jit_trace_event (VITA_TRACE_CLOSE, NULL, (guint32)res);
++	owner_tid = 0;
+ 	mono_coop_mutex_unlock (&writer_lock);
+ 	if (res < 0)
+ 		g_error ("sceKernelCloseVMDomain a échoué : 0x%08x", (unsigned)res);
+-- 
+2.43.0
+
