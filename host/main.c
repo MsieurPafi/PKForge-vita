@@ -16,6 +16,7 @@
 
 #include <mono/jit/jit.h>
 #include <mono/jit/mono-private-unstable.h>
+#include <mono/metadata/appdomain.h>
 #include <mono/metadata/assembly.h>
 #include <mono/metadata/class.h>
 #include <mono/metadata/exception.h>
@@ -35,12 +36,14 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+#ifdef PKPROBE_HAVE_AOT
+int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
+#endif
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
-
+#endif
 #ifdef __vita__
 static void tls_probe (void);
-#endif
 #endif
 #ifdef PKPROBE_HAVE_SKIA_GPU
 #include "gpu.h"
@@ -63,6 +66,10 @@ static void tls_probe (void);
 // love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+#elif defined(PKPROBE_HAVE_AOT)
+// Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout. PkProbe tient en
+// 75 Mo de processus (run 35b), le tas peut donc baisser (D26).
+int _newlib_heap_size_user = 128 * 1024 * 1024;
 #else
 // Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
 int _newlib_heap_size_user = 192 * 1024 * 1024;
@@ -282,7 +289,7 @@ install_signal_guard (void)
 		// Mono traduit en DivideByZeroException. Sur ARM32 (Vita), le JIT fait
 		// ce test lui-même (MONO_ARCH_NEED_DIV_CHECK, pas de division
 		// matérielle) : laisser SIGFPE à Mono ne masque donc rien (D25).
-		if (sigs[i] == SIGFPE && getenv ("PKPROBE_JIT"))
+		if (sigs[i] == SIGFPE && (getenv ("PKPROBE_JIT") || getenv ("PKPROBE_AOT")))
 			continue;
 		struct sigaction sa;
 		memset (&sa, 0, sizeof (sa));
@@ -465,7 +472,7 @@ probe_run (int argc, char **argv)
 		"dev",
 #endif
 		// Mode d'exécution (G4 : interpréteur, ou JIT complet avec PKPROBE_JIT=1).
-		getenv ("PKPROBE_JIT") ? "jit" : "interp",
+		getenv ("PKPROBE_AOT") ? "aot" : getenv ("PKPROBE_JIT") ? "jit" : "interp",
 	};
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
 	probe_log ("monovm_initialize -> %d", rv);
@@ -484,7 +491,29 @@ probe_run (int argc, char **argv)
 #ifdef __vita__
 	tls_probe ();
 #endif
-	if (getenv ("PKPROBE_JIT")) {
+	// PKPROBE_AOT=1 : code compilé d'avance et lié dans l'hôte
+	// (tools/build-aot.sh), le JIT prend le reste. PKPROBE_AOT_LOG=1 logue
+	// chaque méthode absente de l'image AOT, donc compilée sur place.
+	int aot = 0;
+	if (getenv ("PKPROBE_AOT")) {
+#ifdef PKPROBE_HAVE_AOT
+		aot = 1;
+#else
+		probe_log ("ERREUR : PKPROBE_AOT=1, mais cet hote est construit sans AOT");
+		return 1;
+#endif
+	}
+	if (getenv ("PKPROBE_JIT") || aot) {
+#ifdef PKPROBE_HAVE_AOT
+		if (aot) {
+			int n = probe_aot_register ();
+			probe_log ("mode d'execution : AOT (%d modules) et JIT", n);
+			if (getenv ("PKPROBE_AOT_LOG")) {
+				mono_trace_set_level_string ("debug");
+				mono_trace_set_mask_string ("aot");
+			}
+		} else
+#endif
 		probe_log ("mode d'execution : JIT");
 		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
 		// SIGSEGV pour lever NullReferenceException (D25).
@@ -503,6 +532,18 @@ probe_run (int argc, char **argv)
 			probe_log ("options interpreteur : %s", iopts);
 		}
 	}
+
+#ifdef PKPROBE_HAVE_AOT_PROFILER
+	// G0-ARM : note chaque méthode compilée par le JIT, pour que l'AOT reprenne
+	// ces instances génériques (tools/g0-arm.sh profile).
+	const char *profile = getenv ("PKPROBE_AOT_PROFILE");
+	if (profile) {
+		char desc[512];
+		extern void mono_profiler_init_aot (const char *desc);
+		snprintf (desc, sizeof (desc), "aot:output=%s,write-at-method=System.Version:get_MajorRevision", profile);
+		mono_profiler_init_aot (desc);
+	}
+#endif
 
 	double t_init = now_ms ();
 	MonoDomain *domain = mono_jit_init_version ("pkprobe", "v4.0.30319");
@@ -536,6 +577,13 @@ probe_run (int argc, char **argv)
 	char **margv = argv + 2;
 	rv = mono_jit_exec (domain, assembly, margc, margv);
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
+	{
+		// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot,
+		// deux gint32 en tête. En AOT, zéro méthode AOT voudrait dire que les
+		// modules sont refusés et que tout est passé par le JIT.
+		extern int mono_jit_stats [];
+		probe_log ("methodes : %d prises dans l'AOT, %d compilees par le JIT", mono_jit_stats [1], mono_jit_stats [0]);
+	}
 #ifdef __vita__
 	{
 		// Arène de code (D17) : en JIT complet, tout le code généré y va.
@@ -548,6 +596,14 @@ probe_run (int argc, char **argv)
 #endif
 #ifndef __vita__
 	pinvoke_report ();
+#endif
+#ifdef PKPROBE_HAVE_AOT_PROFILER
+	// Le profileur n'écrit son fichier qu'à la compilation d'une méthode
+	// convenue : on en prend une que rien n'utilise.
+	if (profile) {
+		MonoClass *version = mono_class_from_name (mono_get_corlib (), "System", "Version");
+		mono_compile_method (mono_class_get_method_from_name (version, "get_MajorRevision", 0));
+	}
 #endif
 
 	// Sur Vita, mono_jit_cleanup n'est pas fiable (vita-mono-port) : on sort

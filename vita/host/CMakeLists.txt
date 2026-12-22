@@ -52,6 +52,9 @@ target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
 # de vita-elf-create (voir sce-reserve.ld).
 target_link_options(pkprobe PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce-reserve.ld")
 target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub)
+# AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
+include("${PKPROBE_ROOT}/host/aot.cmake")
+pkprobe_link_aot(pkprobe)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)
