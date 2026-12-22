@@ -21,6 +21,10 @@ target_include_directories(pkprobe PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${RUNTIME_SRC}/native/public")
 
+# AOT : objets et table d'enregistrement de tools/build-aot.sh.
+include("${PKPROBE_ROOT}/host/aot.cmake")
+pkprobe_link_aot(pkprobe)
+
 set(MONO_MINI "${MONO_BUILD}/mono/mini")
 # Les composants sont trouvés par symbole à l'init : il faut tout lier.
 set(MONO_WHOLE
@@ -29,6 +33,12 @@ set(MONO_WHOLE
   "${MONO_MINI}/libmono-component-debugger-stub-static.a"
   "${MONO_MINI}/libmono-component-diagnostics_tracing-stub-static.a"
   "${MONO_MINI}/libmono-component-hot_reload-stub-static.a")
+# G0-ARM : profileur AOT de Mono, pour tools/g0-arm.sh profile.
+option(PKPROBE_AOT_PROFILER "lie le profileur AOT de Mono" OFF)
+if(PKPROBE_AOT_PROFILER)
+  target_compile_definitions(pkprobe PRIVATE PKPROBE_HAVE_AOT_PROFILER=1)
+  list(APPEND MONO_WHOLE "${MONO_BUILD}/mono/profiler/libmono-profiler-aot.a")
+endif()
 set(OTHER_LIBS
   "${SYSTEM_NATIVE_A}"
   "${MONO_BUILD}/mono/minipal/minipal/libminipal.a"

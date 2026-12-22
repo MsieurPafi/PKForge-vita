@@ -18,6 +18,8 @@ set(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${PKPROBE_ROOT}/vita/mono-link.cmake")
 
 add_executable(pkprobe-empty main.c p2_native.c)
+# Place pour les données SCE de vita-elf-create, comme vita/host.
+target_link_options(pkprobe-empty PRIVATE "-Wl,-T,${PKPROBE_ROOT}/vita/host/sce-reserve.ld")
 pkprobe_vita_link(pkprobe-empty)
 
 vita_create_self(eboot.bin pkprobe-empty UNSAFE)

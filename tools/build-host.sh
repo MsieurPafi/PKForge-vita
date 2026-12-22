@@ -18,6 +18,9 @@
 #   GPU=1 : U2, hôte lié au build GPU de Skia (build/vita/skia-gl, GPU=1
 #   tools/build-skia.sh) et à PVR_PSP2 (tools/fetch-pvr.sh) ; les modules
 #   du pilote vont dans app/module/ (-> ux0:data/pkprobe/module).
+#   AOT=1 : lie dans l'eboot le code ARM de la BCL et des apps (tools/build-aot.sh),
+#   utilisé avec PKPROBE_AOT=1 dans app.txt. L'eboot et tout build/vita/app/
+#   (lib/ comprise) viennent du même build et s'envoient ensemble.
 # tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
 set -euo pipefail
 
@@ -25,6 +28,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/vita"
 APPS=("${@:-Hello}")
 CONFIG="${CONFIG:-Debug}"
+if [ "${AOT:-0}" = 1 ] && [ "${GPU:-0}" = 1 ]; then
+  echo "ERREUR : AOT=1 avec GPU=1 ne tient pas en mémoire (45 Mo de code, 73 Mo de pilote), voir D26" >&2
+  exit 1
+fi
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 
 log() { printf '[build-host] %s\n' "$*"; }
@@ -39,17 +46,6 @@ fi
   || { echo "ERREUR : lance d'abord tools/build-runtime.sh" >&2; exit 1; }
 [ -d "$PACK/lib/net10.0" ] || { echo "ERREUR : pack android-arm absent, lance tools/fetch.sh" >&2; exit 1; }
 export PATH="$VITASDK/bin:$PATH"
-
-log "eboot de l'hôte (vita/host), configuration $CONFIG"
-cmake -S "$ROOT/vita/host" -B "$OUT/host" -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
-  -DCMAKE_BUILD_TYPE="$CONFIG" \
-  -DPKPROBE_SKIA_GPU="$([ "${GPU:-0}" = 1 ] && echo ON || echo OFF)" \
-  > "$OUT/host-configure.log" 2>&1 || { tail -20 "$OUT/host-configure.log"; exit 1; }
-ninja -C "$OUT/host" > "$OUT/host-build.log" 2>&1 || {
-  grep -oE "undefined reference to \`[^']*'" "$OUT/host-build.log" | sort | uniq -c | sort -rn | head -40
-  grep -E 'error|FAILED' "$OUT/host-build.log" | head -20
-  exit 1; }
 
 log "dossier à envoyer : build/vita/app/ (BCL android-arm)"
 rm -rf "$OUT/app"
@@ -73,6 +69,26 @@ if [ "${GPU:-0}" = 1 ]; then
 fi
 echo "${APP_ENV:+$APP_ENV }${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
 log "app.txt : $(cat "$OUT/app/app.txt")"
+
+# L'eboot vient après les .dll : en AOT, il contient leur code compilé.
+AOT_DIR=""
+if [ "${AOT:-0}" = 1 ]; then
+  AOT_DIR="$OUT/aot"
+  "$ROOT/tools/build-aot-cross.sh"
+  "$ROOT/tools/build-aot.sh" "$OUT/app" "$AOT_DIR"
+fi
+
+log "eboot de l'hôte (vita/host), configuration $CONFIG"
+cmake -S "$ROOT/vita/host" -B "$OUT/host" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+  -DCMAKE_BUILD_TYPE="$CONFIG" \
+  -DPKPROBE_SKIA_GPU="$([ "${GPU:-0}" = 1 ] && echo ON || echo OFF)" \
+  -DPKPROBE_AOT_DIR="$AOT_DIR" \
+  > "$OUT/host-configure.log" 2>&1 || { tail -20 "$OUT/host-configure.log"; exit 1; }
+ninja -C "$OUT/host" > "$OUT/host-build.log" 2>&1 || {
+  grep -oE "undefined reference to \`[^']*'" "$OUT/host-build.log" | sort | uniq -c | sort -rn | head -40
+  grep -E 'error|FAILED' "$OUT/host-build.log" | head -20
+  exit 1; }
 
 ls -l "$OUT/host/eboot.bin" "$OUT/host/pkprobe.vpk" | sed "s|$ROOT/||"
 log "$(ls "$OUT/app/lib" | wc -l | tr -d ' ') assemblies dans lib/, $(du -sh "$OUT/app" | cut -f1) en tout"

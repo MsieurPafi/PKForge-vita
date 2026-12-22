@@ -1,5 +1,63 @@
 # Journal
 
+## 22/12/2026 — Run console 36 : l'AOT tourne sur la Vita, PkProbe en 15 s
+
+Commit c27cd25, un seul eboot (`AOT=1 CONFIG=Release`, sha256 53a03aa0…), 333 MHz, arène de 8 Mo. Un passage par mode.
+
+| PkProbe | JIT `-O0` (35b) | JIT `-O2` (36.3) | AOT `-O2` (36.4) |
+|---|---|---|---|
+| Légalité à froid | 17 702 ms | 8 510 ms | 3 761 ms |
+| `SaveEngine.Open` | 17 681 ms | 7 993 ms | 3 567 ms |
+| Légalité à chaud, moyenne | 28,8 ms | 14,3 ms | 6,0 ms |
+| Début de PkProbe | 7 207 ms | 4 256 ms | 4 501 ms |
+| Total | 64 951 ms | 30 190 ms | 15 055 ms |
+| Mémoire du processus | 75 Mo | 75 Mo | 77 Mo |
+
+Le code AOT de l'eboot n'est pas forcément compté dans la mémoire du processus.
+
+- **36.1, Hello en AOT** : les images AOT sont trouvées, aucune refusée ; 270 méthodes AOT, 57 JIT.
+- **36.2, Battery en AOT** : 38 PASS et 1 FAIL (`exceptions.cctor`, D25), puis arrêt dans `threadpool.gc`, le dernier test. G2 n'est donc pas validé en AOT. Même assertion et même pile qu'au run 35a (`sgen_stop_world` → `unified_suspend_stop_world` → `mono_thread_info_get_suspend_state`).
+- **36.3 et 36.4, PkProbe en JIT puis en AOT** : G3 et G5 OK, 31 Pokémon légaux sur 31.
+- Le démarrage (4,5 s avant `Main`) ne profite pas de l'AOT.
+
+```
+[  14054.5] legalite : 31 analyses, premiere (a froid) 3760.7 ms, moyenne a chaud 6.0 ms
+[  15058.8] methodes : 3670 prises dans l'AOT, 372 compilees par le JIT
+[  15062.5] arene de code : 384 Ko occupes, pic 384 Ko, sur 8192 Ko
+[   7638.3] mono[-:error] Cannot read suspend state when target 0x86506888 is in the ASYNC_SUSPEND_REQUESTED state   (Battery)
+```
+
+**Suite :** `threadpool.gc` est le dernier bug connu du runtime, commun au JIT et à l'AOT. Ensuite, le démarrage.
+
+## 22/12/2026 — AOT : le code compilé d'avance tourne en émulateur ARM, eboot Vita lié (pas encore de run console)
+
+Décision et détails : D26. Rien n'a tourné sur la console dans cette session.
+
+- **G0-ARM** (qemu-arm, runtime `-O2`) :
+  - Batterie : interpréteur 40/40, JIT 39/40, AOT 39/40. Le seul FAIL est `exceptions.cctor`, l'écart connu (D25).
+  - PkProbe avec une copie de la save et `box1.pk3` : G3 et G5 OK en JIT et en AOT.
+  - Temps sous qemu, à prendre comme des ordres de grandeur :
+
+| | JIT | AOT |
+|---|---|---|
+| Légalité à froid | 3 432 ms | 1 316 ms |
+| `SaveEngine.Open` | 3 598 ms | 1 271 ms |
+| Total PkProbe | 11 974 ms | 4 361 ms |
+| Méthodes compilées sur place | 4 288 | 372 |
+
+- **G0 (x64)** avec les patchs 0022 et 0023 : 40/40 en interpréteur, 39/40 en JIT, comme avant.
+- **Eboot Vita** (`AOT=1 CONFIG=Release`) : 21 modules, 45,3 Mo de code, `vita-elf-create` accepte les relocations, eboot de 18 Mo.
+- **À savoir :** les runs console 1 à 35 utilisaient un runtime en Debug (`-O0`). Le prochain run mesure d'abord le JIT en Release, sans quoi le gain de l'AOT serait surestimé.
+- Corrigé au passage : `vita/empty` ne se liait plus (place des données SCE, comme `vita/host`), et l'hôte Vita ne compilait pas sans Skia (`tls_probe`).
+
+**Prochain run (36), à 333 MHz comme le 35b, même eboot, arène de 8 Mo :**
+
+1. `Hello` en AOT avec `PKPROBE_AOT_LOG=1` : on attend « Found statically linked AOT module » et « image … found », puis `Hello` qui rend 0. Échec : « is unusable », ou une ligne `methodes : 0 prises dans l'AOT`.
+2. `Battery` en AOT : 39/40 attendu, avec un arrêt possible dans `threadpool.gc` (bug connu du run 35a).
+3. `PkProbe` en JIT puis en AOT : G3 et G5 OK. À comparer : légalité à froid, `SaveEngine.Open`, mémoire du processus, ligne `methodes`.
+
+Un crash avant la première ligne de log voudrait dire que l'eboot ne se charge pas (taille ou relocations).
+
 ## 22/12/2026 — Runs console 35b et 35c : mesures en JIT
 
 Build 3944a7d (patches 0020, 0021). Les deux runs vont au bout, code 0, sans dump. Save : copie du run 10 (sha256 5e9ee9da…), sorties en `*.out.sav`.
