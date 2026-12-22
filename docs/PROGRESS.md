@@ -1,5 +1,30 @@
 # Journal
 
+## 22/12/2026 — Runs console 22a et 22b, et point d'étape (timebox)
+
+Commit 7f30ebb, eboot af027363… Les deux runs finissent (code 0, 168 s), aucun dump, frame.png identique.
+
+```
+[  11063.3] gl : TexSubImage2D lent, 113.3 ms : tex 280004 (2048x2048, 28 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21, envoi complet
+[  42052.2] gl : DrawArrays lent, 1201.63 ms : mode 5, 4 sommets, textures liees 8190117 0, FBO 0, 298 vivantes, 0 passes hors ecran
+[  60108.2]   statique : flush 1354.0 ms, attente du GPU 0.8 ms par image
+[  60172.5] statique : 9 images en 20534 ms, 0.4 i/s (peinture 921.7 ms, affichage 1354.9 ms par image)
+[ 167710.3] memoire : GC 4 Mo, processus 83 Mo
+```
+
+- `glFlush` ou `glFinish` en sortie de FBO ne changent rien : les 30 dessins lents ont lieu sur l'écran (FBO 0), sans aucune passe hors écran.
+- Avec les copies, plus aucune attente de 2,4 s dans `glTexSubImage2D` : chaque envoi complet coûte 59 à 124 ms. La première image de texte en C passe de 3,58 à 1,32 s.
+- Il reste, par image de la vue C#, un `glDrawArrays` d'environ 1,2 s : un quad de 4 sommets à l'écran, avec toujours la même texture (8190117), créée à la première peinture, et juste après l'envoi complet de l'atlas. Ce peut être l'attente déplacée de l'atlas.
+- Le C# réécrit l'atlas 4 fois par image, même en statique : environ 4 Mo par image avec les copies, et 83 Mo pour le processus.
+
+### Point d'étape (règle 10)
+
+Sur la lenteur de la vue C# au GPU, cinq approches ont été tentées : préchauffage des atlas (20), peu de textures vivantes (21), copies et envoi complet (20b, 22), synchro en sortie de FBO (22a, 22b). Seules les copies ont porté (0,2 à 0,4–0,5 i/s).
+
+- **Observé :** le pilote attend environ 1,2 s (ou 2 × 1,2 s) quand une texture déjà lue par le GPU est modifiée, puis relue. Le GPU, lui, a fini (0,5 ms d'attente au flush). Une texture qui ne change pas après son premier envoi ne coûte rien : la scène en C tient en 19 ms.
+- **Hypothèses restantes :** (1) la texture 8190117 partage le stockage de l'atlas, ou en est une autre page, et l'attente se déplace vers le premier dessin qui la lit ; (2) Skia ajoute des glyphes à chaque image parce que son cache de glyphes CPU (2 Mo par défaut) est purgé, ou parce que les positions changent au sous-pixel ; s'il ne réécrivait plus l'atlas, l'attente disparaîtrait.
+- **À décider avec Côme :** un dernier run de diagnostic (taille, format et date de modification de la texture du dessin lent, cache de glyphes CPU agrandi), ou conclure U2 avec ces chiffres.
+
 ## 22/12/2026 — Run console 21, et 20 rejoué : l'attente suit le passé de la texture
 
 Le gel du run 20 venait de l'écran verrouillé (Côme l'a trouvé sur un écran noir). 20a et 20b, rejoués en gardant l'écran allumé, finissent tous les deux. L'hôte empêche désormais la veille (5c35f6a).
