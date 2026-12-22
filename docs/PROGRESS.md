@@ -1,5 +1,28 @@
 # Journal
 
+## 22/12/2026 — Run console 14 : PVR_PSP2 démarre, Ganesh refuse le contexte
+
+**Commit** `841ba3b`, eboot sha256 `826aa48c…` (5 672 627 octets). Pas de crash, aucun nouveau dump. Les modules sont identiques à ceux de love-vita.
+
+```
+gpu : module vs0:sys/external/libfios2.suprx -> 0x40010109 (status 0)
+gpu : module vs0:sys/external/libc.suprx -> 0x40010123 (status 0)
+gpu : module ux0:data/pkprobe/module/libgpu_es4_ext.suprx -> 0x40010153 (status 0)
+gpu : module ux0:data/pkprobe/module/libIMGEGL.suprx -> 0x4001015f (status 0)
+gpu : apphints -> 1
+gpu : EGL 1.4, OpenGL ES 2.0 build 1.8@869593, PowerVR SGX 543MP
+skia natif [333 MHz] scene      :  550.25 ms par image
+skia GPU : ERREUR, gr_direct_context_make_gl a echoue (extensions GLES2 ?)
+cpu : 333 MHz -> 444 MHz (demande 444, retour 0x0)
+skia natif [444 MHz] scene      :  414.83 ms par image
+U2: ECHEC, GRContext.CreateGl a echoue
+```
+
+- Le pilote se charge depuis `ux0:data/pkprobe/module`, et la fenêtre EGL 960×544 et le contexte GLES2 sont créés avec les tas de 128 et 64 Mo.
+- **La scène complète en C, au CPU, coûte 415 ms à 444 MHz** (2,4 i/s) : la confirmation d'U1.
+- Cause probable de l'échec : `GrGLInterface::validate()` exige les fonctions de chaque extension annoncée (`GL_OES_vertex_array_object`, `GL_OES_mapbuffer`, `GL_IMG_multisampled_render_to_texture`…). Skia les demande à `eglGetProcAddress`, et l'EGL 1.4 d'IMG n'en rend qu'une partie (love-vita, patch 03). Le stub de PVR_PSP2 les exporte toutes.
+- **Correctif (`34e59c9`) :** `eglGetProcAddress` est enveloppé à l'édition de liens (`--wrap`). Le wrapper prend d'abord une table statique des 158 fonctions du stub (`tools/gen-gl-table.sh`), et logue chaque nom qu'IMGEGL ne rend pas. Le banc logue aussi le résultat de `gr_glinterface_validate`.
+
 ## 21/12/2026 (nuit) — U2 : Skia au GPU par PVR_PSP2, prêt pour la console
 
 **Contexte :** U1 conclut que Skia au CPU plafonne sous 4 i/s sur la Vita. Côme fait tourner LÖVE sur la Vita avec PVR_PSP2 (GLES2, dépôt `MsieurPafi/love-vita`). Go de Côme pour un probe GPU, **sans rien envoyer à la console avant son accord**. Décision D24.
