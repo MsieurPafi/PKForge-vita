@@ -26,7 +26,7 @@ Ce que Côme a vu à la main, et la cause trouvée dans le code :
 
 ### Run 49 préparé : manette, clavier, tactile, animations (D36)
 
-G0 (Mesa) et qemu-arm en AOT : `R1: OK`, 0 peinture au CPU. Les dix captures du scénario sont identiques à celles d'avant, au pixel près. Nom changé avec un clavier simulé, appui et glissement du doigt vérifiés sur captures. **Rien de tout ça n'est encore prouvé sur la console**, surtout `sceImeOpen` à côté de PVR_PSP2.
+G0 (Mesa) et qemu-arm en AOT : `R1: OK`, 0 peinture au CPU. Huit des dix captures d'avant sont identiques au pixel près ; les deux autres diffèrent par l'animation du curseur et par le panneau, que le scénario fait maintenant défiler. Nom changé avec un clavier simulé, appui et glissement du doigt vérifiés sur captures. **Rien de tout ça n'est encore prouvé sur la console**, surtout `sceImeOpen` à côté de PVR_PSP2.
 
 Un seul lancement, scénario puis écran à la main. Le clavier s'ouvre et se referme tout seul pendant le scénario.
 
