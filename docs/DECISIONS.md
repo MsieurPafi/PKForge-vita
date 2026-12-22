@@ -273,3 +273,17 @@
 - **Options :** sauver d8 à d15 dans l'hôte autour de chaque appel managé (à refaire dans chaque callback) ; corriger l'adresse.
 - **Choix :** corriger l'adresse, `sp + param_size`. L'hôte place un motif dans d8 à d15 avant `Main` et logue une `ERREUR` s'il a changé.
 - D29 est réservée par le chantier mémoire et GPU.
+
+## D33 — Un écran de PKForge sur la Vita : le vrai MAUI, un seul handler dessiné en Skia
+
+- **Contexte :** Côme a accepté de porter un écran complet, la vue des boîtes, pour mesurer l'effort réel avant de choisir entre l'UI d'origine et une UI dédiée (R1, R2, R3 dans `UI_STUDY.md`). Les autres écrans restent hors périmètre.
+- **Options :** réécrire l'écran en Skia avec une petite bibliothèque de mise en page (R2) ; reprendre OpenMaui `maui-linux` (Harmony, qui patche l'IL à l'exécution, et des couches X11 et Wayland à retirer) ; compiler les vues telles quelles contre le vrai `Microsoft.Maui.Controls` (`net10.0`, sans plateforme) avec nos propres handlers.
+- **Choix :** la troisième (`managed/PkForgeApp`).
+  - Les sources de PKForge.App entrent sans modification : 223 fichiers sur 229 hors `Platforms/`. Les 6 autres sont liés à Android (vsync, sons, mise à jour, widgets) et ont un remplaçant bruyant (règle 6).
+  - Des classes du même nom dans l'espace `PKForge.App` (`MainThread`, `FileSystem`, `Preferences`…) passent devant celles de MAUI Essentials, qui lèvent une exception sans plateforme. Aucun patch de PKForge.
+  - Un seul handler, `Hote/Noeud.cs`, tient lieu de vue native pour tous les contrôles. MAUI garde ses algorithmes de mise en page.
+  - La scène garde son contenu : seules les zones abîmées sont redessinées, et chaque `SKCanvasView` garde sa dernière image jusqu'à son `InvalidateSurface`.
+- **MAUI épinglé** à 10.0.20, SkiaSharp à 3.116.1, comme PKForge.
+- **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). À confirmer par Côme ; la règle elle-même n'est pas modifiée.
+- **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
+- **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
