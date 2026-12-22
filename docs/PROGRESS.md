@@ -1,5 +1,37 @@
 # Journal
 
+## 22/12/2026 — Runs console 24 à 28 : les chevrons de l'atlas, et le JIT complet sur la Vita
+
+**Atlas (runs 24 et 25, commits c51289e et 9f1bc60).** Le vidage en PGM des envois lents montre que le morceau ajouté à chaque image est le double chevron « << >> » de l'en-tête. `StoragePaint.Chevron` (PKForge.Chrome) crée un `SKPath` neuf à chaque image : Ganesh rate son cache de masques, rastérise et envoie le masque dans l'atlas, et le pilote fait payer 2,4 s chaque envoi. La scène enregistrée une fois dans une `SKPicture`, puis rejouée, passe de 0,2 à 10,8 i/s :
+
+```
+[ 161112.7]   statique (image enregistree) : flush 78.0 ms, attente du GPU 0.5 ms par image
+[ 161173.7] statique (image enregistree) : 60 images en 5605 ms, 10.8 i/s (peinture 13.1 ms, affichage 78.9 ms par image)
+```
+
+Correctif côté PKForge (le fork, pas `external/`) : construire les chevrons une fois. Règle pour la Vita : ne jamais recréer à chaque image un chemin dessiné avec antialiasing.
+
+**JIT complet (D25).** En G0, réparé (SIMD gardé) : batterie 39/40, PkProbe et SkiaProbe passent. Sur la console, le JIT démarre (G1a en 1,7 s) et passe 30 tests, mais plante toujours juste après `delegates.closures`, sur une écriture dans l'arène de code (data abort) :
+
+| Run | Correctif | Thread planté | Adresse |
+|---|---|---|---|
+| 26a (0383f56) | aucun (domaine ouvert avec un compteur global) | `arm_patch_general` | 0x8e460c28, BL |
+| 27a (b0f29f8) | 0013 : domaine ouvert par thread | l'autre thread, memset des thunks (`mono_codegen`) | 0x8e460d6c |
+| 28a (cac6af0) | 0014 : écritures sérialisées | `arm_patch_general` | 0x8e460c28, BL |
+
+```
+[    127.5] mono[-:message] vita-jit : thread 0x40010101, premiere ouverture du domaine : 0x00000000
+[  32770.4] PASS delegates.closures (82.6 ms)
+```
+
+Au 28a, un seul thread a jamais ouvert le domaine, et un autre thread est dans `sceKernelSyncVMDomain` au moment du crash.
+
+### Point d'étape (règle 10)
+
+Trois approches sur le domaine VM, sans succès. Hypothèses restantes :
+1. `sceKernelSyncVMDomain`, appelé par `mono_arch_flush_icache` après `mono_codeman_disable_write`, donc hors du verrou et domaine fermé, rendrait la région non inscriptible pendant qu'un autre thread y écrit. À tester : flush sous le verrou, domaine encore ouvert, et chaque Sync logué.
+2. Une page de l'arène vers 1,4 Mo serait inutilisable en écriture. À tester : décaler l'arène et voir si l'adresse fautive suit.
+
 ## 22/12/2026 — Run console 23 et conclusion d'U2
 
 Commit 53aede1, eboot 096c526b… Fin : code 0 en 169 s, aucun dump, frame.png identique. Côme a choisi ce dernier run de diagnostic avant de conclure.
