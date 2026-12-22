@@ -28,19 +28,7 @@
 
 void probe_log (const char *fmt, ...);
 
-// Mémoire libre de l'utilisateur, en Mo (Vita) ; -1 en G0. love-vita a vu
-// 76 Mo partir à la création de la fenêtre (K9).
-static int
-free_user_mb (void)
-{
-#ifdef __vita__
-	SceKernelFreeMemorySizeInfo info;
-	info.size = sizeof (info);
-	if (sceKernelGetFreeMemorySize (&info) == 0)
-		return info.size_user / (1024 * 1024);
-#endif
-	return -1;
-}
+void probe_mem_log (const char *step); // main.c
 
 static int shadow_on (void);
 
@@ -107,6 +95,7 @@ load_driver (void)
 	// du pilote (sceLibcHeapSize, main.c).
 	load_module ("vs0:sys/external/libfios2.suprx");
 	load_module ("vs0:sys/external/libc.suprx");
+	probe_mem_log ("apres la libc de Sony (tas sceLibcHeapSize)");
 	snprintf (path, sizeof (path), "%s/libgpu_es4_ext.suprx", dir);
 	if (load_module (path) != 0)
 		return -1;
@@ -120,6 +109,10 @@ load_driver (void)
 	snprintf (hint.szGLES2, sizeof (hint.szGLES2), "%s/libGLESv2.suprx", dir);
 	snprintf (hint.szWindowSystem, sizeof (hint.szWindowSystem), "%s/libpvrPSP2_WSEGL.suprx", dir);
 	unsigned rv = PVRSRVCreateVirtualAppHint (&hint);
+	probe_log ("gpu : reglages du pilote, memoire %u Ko, parametres %u Ko, textures %u Ko en RAM et %u Ko en CDRAM (extension auto %d et %d)",
+		hint.ui32DriverMemorySize / 1024, hint.ui32ParamBufferSize / 1024, hint.ui32UNCTexHeapSize / 1024,
+		hint.ui32CDRAMTexHeapSize / 1024, hint.bEnableUNCAutoExtend, hint.bEnableCDRAMAutoExtend);
+	probe_mem_log ("apres les modules du pilote");
 	probe_log ("gpu : apphints -> %u", rv);
 	return 0;
 }
@@ -131,7 +124,7 @@ gpu_init (void)
 	if (g_state)
 		return g_state > 0 ? 0 : -1;
 	g_state = -1;
-	int free_before = free_user_mb ();
+	probe_mem_log ("avant le pilote GPU");
 #ifdef __vita__
 	if (load_driver () != 0)
 		return -1;
@@ -188,7 +181,7 @@ gpu_init (void)
 	}
 	eglSwapInterval (g_dpy, 0);
 	probe_log ("gpu : copies de textures (PKPROBE_GL_SHADOW) %s", shadow_on () ? "actives" : "inactives");
-	probe_log ("gpu : memoire utilisateur libre %d Mo avant le pilote, %d Mo apres le contexte", free_before, free_user_mb ());
+	probe_mem_log ("apres le contexte GLES2");
 	probe_log ("gpu : EGL %d.%d, %s, %s", major, minor, glGetString (GL_VERSION), glGetString (GL_RENDERER));
 	const char *ext = (const char *) glGetString (GL_EXTENSIONS);
 	probe_log ("gpu : extensions %s", ext ? ext : "(aucune)");
