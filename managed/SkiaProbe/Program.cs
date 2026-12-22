@@ -244,6 +244,36 @@ public static class Program
                 var pic = Frames("statique (image enregistree)", 60, 20000, i => { canvas.Clear(SKColors.Black); canvas.DrawPicture(picture); }, present);
                 report["picture_fps"] = pic.Fps; report["picture_paint_ms"] = pic.Paint; report["picture_present_ms"] = pic.Present;
             }
+
+            // D29 : la vraie vue, avec les 360 icônes dans une seule texture (patch PKForge
+            // 0002). Une texture par icône oblige Ganesh à faire un dessin par icône.
+            sw.Restart();
+            const int sheetColumns = 20;
+            using var packed = SKSurface.Create(new SKImageInfo(sheetColumns * 40, (icons.Count + sheetColumns - 1) / sheetColumns * 30, SKColorType.Rgba8888, SKAlphaType.Premul));
+            SKRect Cell(int i) => SKRect.Create(i % sheetColumns * 40, i / sheetColumns * 30, 40, 30);
+            packed.Canvas.Clear(SKColors.Transparent);
+            for (int i = 0; i < icons.Count; i++) packed.Canvas.DrawImage(icons[i], Cell(i).Left, Cell(i).Top);
+            using var packedImage = packed.Snapshot();
+            using var texSheet = packedImage.ToTextureImage(gr);
+            if (texSheet == null) { Out.Log("ERREUR : planche d'icones non envoyee au GPU"); return 1; }
+            var sheetCards = texCards.Select((c, b) => c with
+            {
+                Sheet = texSheet,
+                SheetCells = Enumerable.Range(b * 30, 30).Select(i => (SKRect?)Cell(i)).ToList(),
+            }).ToList();
+            gr.Flush(true);
+            Out.Log($"planche : {icons.Count} icones dans une texture {packedImage.Width}x{packedImage.Height}, en {sw.Elapsed.TotalMilliseconds:F1} ms");
+            var sheetStat = Frames("statique (planche)", 120, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, 0, 0), face); }, present);
+            report["sheet_static_fps"] = sheetStat.Fps; report["sheet_static_paint_ms"] = sheetStat.Paint; report["sheet_present_ms"] = sheetStat.Present;
+            var sheetAnim = Frames("defilement (planche)", 240, 30000, i =>
+            {
+                float t = (i % 60) / 59f;
+                canvas.Clear(SKColors.Black);
+                BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, (int)(t * (Boxes - 1)), t * maxScroll), face);
+            }, present);
+            report["sheet_anim_fps"] = sheetAnim.Fps; report["sheet_anim_paint_ms"] = sheetAnim.Paint;
+            // Même image que la vue normale : les deux chemins doivent dessiner pareil.
+            Out.Log($"planche : {DiffPixels(surface, info, canvas, () => BankOverviewPaint.Paint(canvas, info, SceneOf(texCards, 0, 0), face), () => BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, 0, 0), face))} pixels differents de la vue normale");
             foreach (var x in texIcons) x?.Dispose();
         }
 
@@ -293,6 +323,23 @@ public static class Program
         Out.Log($"  {name} : cache de glyphes CPU {SKGraphics.GetFontCacheUsed() / 1024} Ko sur {SKGraphics.GetFontCacheLimit() / 1024} Ko, {SKGraphics.GetFontCacheCountUsed()} entrees");
         Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
         return new Result(fps, paintMs / n, presentMs / n);
+    }
+
+    /// <summary>Peint les deux versions d'une image et compte les pixels différents ; -1 si la relecture échoue.</summary>
+    static int DiffPixels(SKSurface surface, SKImageInfo info, SKCanvas canvas, Action a, Action b)
+    {
+        byte[]? Grab(Action paint)
+        {
+            canvas.Clear(SKColors.Black);
+            paint();
+            using var frame = new SKBitmap(info);
+            return surface.ReadPixels(info, frame.GetPixels(), frame.RowBytes, 0, 0) ? frame.GetPixelSpan().ToArray() : null;
+        }
+        if (Grab(a) is not { } x || Grab(b) is not { } y) return -1;
+        int n = 0;
+        for (int i = 0; i < x.Length; i += 4)
+            if (x[i] != y[i] || x[i + 1] != y[i + 1] || x[i + 2] != y[i + 2]) n++;
+        return n;
     }
 
     static double Present(SKPixmap pixmap) =>
