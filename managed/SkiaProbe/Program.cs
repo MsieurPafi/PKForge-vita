@@ -83,6 +83,11 @@ public static class Program
         report["scene_ms"] = sw.Elapsed.TotalMilliseconds;
         Out.Log($"scene : {Boxes} boites, {icons.Count} icones, defilement max {maxScroll:F0}, preparee en {sw.Elapsed.TotalMilliseconds:F1} ms");
 
+        // Run 23 : le cache de glyphes CPU de Skia (2 Mo par défaut). S'il est
+        // purgé à chaque image, Skia réécrit l'atlas du GPU à chaque image.
+        if (int.TryParse(Environment.GetEnvironmentVariable("PKPROBE_FONT_CACHE_MB"), out int fontMb))
+            SKGraphics.SetFontCacheLimit(fontMb * 1024L * 1024);
+        Out.Log($"cache de glyphes CPU : {SKGraphics.GetFontCacheUsed() / 1024} Ko utilises sur {SKGraphics.GetFontCacheLimit() / 1024} Ko");
         var info = new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         // U2 : au GPU si l'hôte a un contexte GLES2 (PKPROBE_GPU=1, build GPU),
         // sinon en raster, affiché par vita2d.
@@ -270,6 +275,7 @@ public static class Program
             Native.GpuStats(n);
         }
         s_flushMs = s_submitMs = 0;
+        Out.Log($"  {name} : cache de glyphes CPU {SKGraphics.GetFontCacheUsed() / 1024} Ko sur {SKGraphics.GetFontCacheLimit() / 1024} Ko, {SKGraphics.GetFontCacheCountUsed()} entrees");
         Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
         return new Result(fps, paintMs / n, presentMs / n);
     }

@@ -286,6 +286,9 @@ typedef struct {
 	int w, h, bpp;
 	GLenum ifmt, fmt, type;
 	unsigned char *shadow; // w*h*bpp octets, lignes serrées
+	GLenum fmt0;           // format du dernier envoi (même sans copie)
+	double t_upload;       // heure du dernier envoi (ms), pour les dessins lents
+	unsigned uploads;      // nombre d'envois
 } TexInfo;
 static TexInfo g_tex[MAX_TEX];
 static int g_live; // textures connues (allouées par glTexImage2D, pas encore libérées)
@@ -425,6 +428,9 @@ __wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, 
 	ti->id = id;
 	ti->w = d;
 	ti->h = e;
+	ti->fmt0 = g;
+	ti->t_upload = stat_now ();
+	ti->uploads = 1;
 	int bpp = bytes_per_pixel (g, h);
 	if (!bpp || !shadow_on ())
 		return;
@@ -455,6 +461,10 @@ __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei 
 	} else {
 		__real_glTexSubImage2D (a, b, c, d, e, f, g, h, i);
 		g_tex_bytes += (unsigned long long) e * f * 4;
+	}
+	if (ti) {
+		ti->t_upload = stat_now ();
+		ti->uploads++;
 	}
 	double dt = stat_now () - t;
 	g_ms[STAT_glTexSubImage2D] += dt;
@@ -549,10 +559,16 @@ __wrap_glDrawArrays (GLenum a, GLint b, GLsizei c)
 	double dt = stat_now () - t;
 	g_ms[STAT_glDrawArrays] += dt;
 	g_calls[STAT_glDrawArrays]++;
-	if (dt > 2 && logged < 30) {
+	if (dt > 2 && logged < 40) {
 		logged++;
+		TexInfo *ti = tex_find (g_bound[0], 0);
 		probe_log ("gl : DrawArrays lent, %.2f ms : mode %u, %d sommets, textures liees %u %u, FBO %u, %d vivantes, %u passes hors ecran",
 			dt, (unsigned) a, (int) c, g_bound[0], g_bound[1], g_fbo, g_live, g_offscreen);
+		if (ti)
+			probe_log ("gl :   texture %u : %dx%d fmt 0x%x, %u envois, dernier il y a %.1f ms%s", ti->id, ti->w, ti->h,
+				(unsigned) ti->fmt0, ti->uploads, t - ti->t_upload, ti->shadow ? ", copie" : "");
+		else
+			probe_log ("gl :   texture %u inconnue (allouee hors glTexImage2D)", g_bound[0]);
 	}
 }
 WRAP_SIMPLE (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d))
