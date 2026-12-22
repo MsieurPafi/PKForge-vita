@@ -70,7 +70,13 @@ static void tls_probe (void);
 // U2 : le pilote GLES2 (PVR_PSP2) prend environ 76 Mo à la création de la
 // fenêtre, plus le tas de la libc de Sony, qu'il utilise. Mêmes valeurs que
 // love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
+#ifdef PKPROBE_HAVE_AOT
+// AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
+// environ 130 Mo (D33, mesuré sous qemu-arm), dont 45 Mo de .dll.
+int _newlib_heap_size_user = 160 * 1024 * 1024;
+#else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
+#endif
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 #elif defined(PKPROBE_HAVE_AOT)
 // Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout (365 avec le
