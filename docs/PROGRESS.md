@@ -1,5 +1,14 @@
 # Journal
 
+## 22/12/2026 — Démarrage : .dll compressées (à mesurer sur la console)
+
+- D'après les logs du run 37, 3,4 s des 4,6 s de démarrage passent entre l'ouverture de `PkProbe.dll` et la première ligne de `Main`. Sous qemu, `strace` montre que 27 Mo de .dll sont lus dans cet intervalle.
+- Correctif : D28, patch 0024. Le dossier `build/vita/app` passe de 48 à 20 Mo.
+- G0-ARM avec les .dll compressées : Battery 40/41 en AOT, PkProbe G3 et G5 OK en AOT et en JIT ; LZ4 rend PKHeX.Core en 40 ms (qemu). G0 x64 : 41/41 et 40/41, comme avant. Un fichier tronqué est signalé par une ligne `ERREUR`.
+- Nouveau : `PKPROBE_IO_BENCH=<.dll>` mesure le débit de la carte mémoire selon la taille et l'alignement des lectures. L'hôte logue le nombre de .dll décompressées et le temps passé.
+
+**Run 38 :** PkProbe en AOT (on espère un début vers 2 à 2,5 s au lieu de 4,6 s), Hello avec la mesure de la carte, Battery en AOT (40 PASS attendus). Échec : une ligne `ERREUR : .dll compressee`, ou un début toujours vers 4,5 s, qui voudrait dire que la lecture n'est pas le vrai coût.
+
 ## 22/12/2026 — Run console 37 : `threadpool.gc` corrigé, batterie complète en JIT et en AOT
 
 Même build que l'entrée suivante (D27), `-O2`, 333 MHz, eboot sha256 2f361ec4…, un passage par test, aucun dump.

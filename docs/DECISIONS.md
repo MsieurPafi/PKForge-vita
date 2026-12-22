@@ -219,3 +219,18 @@
 - **Cause (lue dans le binaire de `libpthread.a`) :** le `sem_post` de VitaSDK 2026.08 signale le sémaphore du noyau à chaque appel, alors que `sem_wait` ne le consomme que s'il doit bloquer. Quand le signal arrive avant l'attente, il en reste un de trop, et une attente suivante revient sans qu'aucun thread n'ait répondu. pthread-embedded a corrigé ce défaut en amont, après notre image.
 - **Options :** changer d'image VitaSDK (la version épinglée et celle du Mac, pour une ligne) ; passer Mono aux sémaphores Sce (ne corrige pas `pthread_cond_wait`, qui utilise `sem_post` pour son verrou interne) ; ou envelopper `sem_post` (`--wrap`), comme les autres corrections de newlib.
 - **Choix :** `--wrap=sem_post` dans `vita/shim/sem.c`, avec la correction amont. Il s'applique aussi à l'intérieur de libpthread. Sans effet si VitaSDK est mis à jour plus tard. L'hôte teste les deux versions à chaque démarrage : `semaphores (1 = ok, 0 = signal en trop) : shim 1, VitaSDK 0`.
+
+## D28 — .dll compressées en LZ4 sur la console
+
+- **Contexte :** 4,5 s avant la première ligne de `Main` (runs 36 et 37), en JIT comme en AOT. 3,4 s passent entre l'ouverture de PkProbe et son début. Mono ouvre alors toutes les .dll référencées et les lit en entier : 27 Mo, dont 19 pour PKHeX.Core. Le temps colle avec une carte mémoire à environ 10 Mo/s, ce que la lecture de CoreLib (4,9 Mo en 0,4 s) suggère aussi.
+- **Options :**
+  - retirer du code ou des ressources de PKHeX : modifie le fork, gain limité ;
+  - mettre les .dll dans l'eboot : même quantité à lire au lancement ;
+  - ne lire que les pages utiles : impossible, la Vita n'a pas de `mmap` ;
+  - compresser les .dll.
+- **Choix :** LZ4 par blocs de 256 Ko (`tools/pack-dll.sh`, format dans `host/dllpack.h`). 48 Mo deviennent 20 Mo, PKHeX.Core passe de 19,2 à 6,0 Mo. zlib compresse un peu mieux (5,0 Mo) mais se décompresse bien plus lentement.
+  - Patch 0024 : Mono demande à l'hôte s'il sait décoder un fichier avant de le lire. Le contenu rendu est identique, donc le MVID aussi, et l'AOT ne voit pas la différence.
+  - Une .dll non compressée marche toujours. Un fichier abîmé donne une ligne `ERREUR` dans le log.
+  - LZ4 1.10.0 vient du dépôt officiel, vérifié par empreinte (`tools/fetch-lz4.sh`).
+- **Contraintes :** un eboot sans ce patch ne lit pas les .dll compressées : l'eboot et `lib/` s'envoient ensemble. La mémoire ne baisse pas, Mono garde toujours le contenu complet.
+- « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.

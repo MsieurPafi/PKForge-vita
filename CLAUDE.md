@@ -62,6 +62,7 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/build-aot-cross.sh` — AOT (D26) : `mono-aot-cross` pour la Vita, avec les offsets de `tools/gen-aot-offsets.sh`. Appelé par `AOT=1 tools/build-host.sh`.
 - `tools/build-aot.sh` — AOT : compile la BCL et les apps en objets ARM à lier dans l'eboot, avec les profils `managed/<App>/<App>.aotprofile`.
 - `tools/g0-arm.sh` — G0-ARM : la config Vita sous `qemu-arm`, en interpréteur, JIT ou AOT, et la capture des profils AOT.
+- `tools/pack-dll.sh` — compresse les .dll à envoyer en LZ4 (D28). Appelé par `tools/build-host.sh` ; LZ4 vient de `tools/fetch-lz4.sh`.
 - `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.
 - `tools/fetch-skia.sh` — piste UI : sources de `mono/skia` au commit de SkiaSharp 3.116.1 dans `external/skia`, puis `patches/skia/` (D23).
