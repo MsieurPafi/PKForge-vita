@@ -1,5 +1,27 @@
 # Journal
 
+## 22/12/2026 — Run console 49 : clavier et tactile marchent, l'app se bloque à l'ajout d'un objet
+
+Un seul lancement. Scénario complet : `R1: OK`, 0 peinture au CPU, 129 Mo après le second tour des boîtes, au moins 13 Mo libres en mémoire principale, `emerald.sav` inchangée (sha256). Puis l'app s'est figée pendant que Côme jouait (315 s) et a été fermée à distance. Aucun dump, aucune erreur au log.
+
+- **Clavier (D36), validé sur la console :** `sceImeOpen` s'ouvre à côté de PVR_PSP2, zone 0,297 960x247. Côme a changé son nom, accent compris.
+- **Tactile :** le toucher simulé du scénario marche. Pas de trace d'un vrai doigt dans le log.
+- **Blocage :** dernière ligne au démarrage d'un thread, juste après Triangle dans le sac. PKForge y télécharge les images des objets (PokéAPI). En G0, le même geste plante dans `System.Net.Sockets`. Les fonctions réseau de la Vita ne sont pas compilées. Lien déduit de la reproduction, pas d'un dump.
+- **Gels de plusieurs secondes**, vus par Côme à la création et à l'évolution. Deux causes trouvées :
+  - `glCompileShader` : 112 ms par image en moyenne sur le tour 1, et l'appui de 6 011 ms (5 978 au run 48) passe 5 753 ms à l'affichage. Le tour 2, sans compilation, ne dépasse pas 253 ms.
+  - `SKBitmap.SetPixel` ouvre un canevas par point, et `EvolutionMon` en écrit des dizaines de milliers : 3,2 s de gel sous qemu-arm.
+- **Popups :** plus rapides, mais « l'animation a globalement disparu » (Côme). C'était le choix de D36.
+
+### Run 50 préparé (D37, D38, D39)
+
+Le scénario crée maintenant un Pokémon, le fait évoluer et ouvre l'ajout d'objet. G0 (Mesa) et qemu-arm en AOT : `R1: OK`. Sous qemu-arm, plus aucun gel de plus de 300 ms à la création (1 567 avant) ni à l'évolution (3 162 avant). Méthodes compilées par le JIT : 1 459, contre 1 937 avec l'ancien profil.
+
+Deux lancements : le premier (scénario seul) remplit `shaders.bin`, le second (scénario puis écran à la main) doit le relire.
+
+Attendu au premier : `shaders : relecture d'un programme … OK`, `entree d'une fenetre : … ms de preparation, … images`, `creation : faite`, `evolution : faite`, `non disponible sur la Vita : reseau`, dix-sept captures, `R1: OK`. Au second : `shaders : N programmes dans shaders.bin` avec N > 0, et l'appui de 6 s du tour 1 disparu.
+
+**Échec :** `ERREUR : glGetProgramBinaryOES`, `programme du cache refuse`, `ERREUR : glCopyTexImage2D`, `trop lente, coupee`, un dump. En cas de plantage, un lancement de secours avec `PKPROBE_GL_NO_SHADER_CACHE=1 PKPROBE_UI_TRANSITION=0`.
+
 ## 22/12/2026 — Run console 48 : mémoire stable, trois défauts vus à la main
 
 Un seul lancement. Scénario complet : `R1: OK`, dix captures allumées, aucune ressource absente, aucun P/Invoke refusé, aucun dump, `emerald.sav` inchangée (sha256).

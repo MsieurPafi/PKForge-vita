@@ -223,11 +223,12 @@ La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sou
 
 | Chantier | Ampleur dans PKForge | Difficulté |
 |---|---|---|
-| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | écrit (D36), à valider au run 49 |
-| Saisie de texte | 15 `Entry`, 1 `Editor` | écrite avec `sceImeOpen` (D36), à valider au run 49 |
+| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | écrit (D36), vrai doigt à confirmer sur la console |
+| Saisie de texte | 15 `Entry`, 1 `Editor` | faite avec `sceImeOpen` (D36), validée au run 49 |
 | Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
 | Ouvrir et enregistrer des fichiers | 5 `FilePicker`, 12 partages | faible : un explorateur de `ux0:` |
 | Images | petits sprites : faits (`assets.pak`, D35) ; pack de 600 Mo pour la Bank et le Poképark | faible : le préinstaller |
+| Réseau : images des objets, communauté, météo | coupé (D39) | images à livrer avec l'app, le reste demande les sockets de la Vita |
 | Sons, cris | `GameSound`, `CryService` | faible |
 | Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
 | Mémoire | 132 Mo utilisés sur 168, environ 18 Mo libres hors du tas | **le vrai risque** : grosses saves, pack de sprites, longues sessions |

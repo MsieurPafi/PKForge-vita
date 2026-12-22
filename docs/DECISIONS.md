@@ -313,4 +313,26 @@
 - **Fondus :** sans texture de rendu, une vue qui apparaît en fondu est dessinée opaque tout de suite, et une grande fenêtre à sa taille d'arrivée. C'est un écart visible avec Android, limité à 130 à 200 ms par animation. Une opacité fixe reste exacte.
 - **Peintures gardées :** une partie de l'arbre qui n'a pas changé depuis deux images est rejouée depuis une `SKPicture` (`Hote/Economie.cs`).
 - **Erreurs :** une exception dans un écran est loguée en entier et l'app continue. Le scénario, lui, échoue s'il y en a une.
-- **État :** vérifié en G0 et sous qemu-arm, pas encore sur la console.
+- **État :** clavier validé au run 49. Les fondus instantanés sont remplacés par D37.
+
+## D37 — L'entrée des fenêtres, entre deux copies de l'écran
+
+- **Contexte :** D36 supprimait les fondus. Côme a trouvé les popups plus rapides, mais sans animation (run 49).
+- **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
+- **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
+- **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
+- **État :** vérifié en G0, à valider au run 50.
+
+## D38 — Programmes GL gardés d'un lancement à l'autre
+
+- **Contexte :** compiler un shader prend de 50 ms à 5,7 s sur la Vita (runs 48 et 49).
+- **Options :** le cache de Skia (`GrContextOptions::PersistentCache`), que l'API C de SkiaSharp n'expose pas, donc un patch de Skia ; ou se placer entre Skia et GL avec `--wrap`, comme les compteurs de `gpu.c`.
+- **Choix :** la seconde (`host/shaders.c`). `GL_OES_get_program_binary` est dans les sources du pilote et dans le `libGLESv2.suprx` livré. Le fichier `shaders.bin` contient une somme par programme, et l'identité du pilote.
+- **Suite :** une fois `shaders.bin` rempli par la console, le livrer avec l'app, pour que le premier lancement en profite aussi.
+- **État :** écriture et relecture vérifiées en G0, à valider au run 50.
+
+## D39 — Pas de réseau pour l'instant
+
+- **Contexte :** l'app se bloque à la première requête HTTP (run 49).
+- **Choix :** `managed/PkForgeApp/Reseau.cs` remplace `HttpClient` dans PKForge.App, et chaque requête échoue tout de suite, comme hors ligne sur Android. PKForge a déjà ses replis.
+- **Ce que ça enlève :** images et descriptions des objets, cris, rendus HOME, boîtes de la communauté, météo du Poképark. Les images d'objets pourraient être livrées avec l'app.
