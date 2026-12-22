@@ -199,42 +199,6 @@ log_unpacked (void)
 		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
 }
 
-// Décompression seule, avec la boucle normale de LZ4 et la rapide (lz4_fast.c).
-static void
-lz4_bench (int fd, size_t size, int pass)
-{
-	extern int LZ4_decompress_safe (const char *src, char *dst, int src_size, int dst_size);
-	extern int dllpack_lz4_fast (const char *src, char *dst, int src_size, int dst_size);
-	uint32_t raw, block, count;
-	char *in = malloc (size), *out = NULL;
-	lseek (fd, 0, SEEK_SET);
-	size_t done = 0;
-	while (in && done < size) {
-		ssize_t r = read (fd, in + done, size - done);
-		if (r <= 0)
-			break;
-		done += (size_t) r;
-	}
-	if (done == size && dllpack_header (in, size, size, &raw, &block, &count) && (out = malloc (raw))) {
-		for (int fast = 0; fast <= 1; fast++) {
-			int bad = 0;
-			size_t offset = DLLPACK_HEADER + 4 * (size_t) count;
-			double t = now_ms ();
-			for (uint32_t i = 0; i < count; i++) {
-				uint32_t n, want = i + 1 < count ? block : raw - i * block;
-				memcpy (&n, in + DLLPACK_HEADER + 4 * i, 4);
-				if (n < want && (fast ? dllpack_lz4_fast : LZ4_decompress_safe) (in + offset, out + (size_t) i * block, (int) n, (int) want) != (int) want)
-					bad++;
-				offset += n;
-			}
-			double ms = now_ms () - t;
-			probe_log ("io %d : LZ4 %s : %.0f ms, %.1f Mo/s, %d blocs faux", pass, fast ? "rapide" : "normal", ms, raw / ms / 1000, bad);
-		}
-	}
-	free (in);
-	free (out);
-}
-
 // PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
 // puis lecture et décompression. Deux passes, pour voir un éventuel cache.
 static void
@@ -276,7 +240,6 @@ io_bench (const char *path)
 		void *data = dllpack_read (fd, size, &length);
 		probe_log ("io %d : lecture et LZ4 : %u Ko en %.0f ms", pass, (unsigned) ((data ? length : 0) / 1024), now_ms () - t);
 		free (data);
-		lz4_bench (fd, size, pass);
 	}
 	close (fd);
 }
@@ -460,34 +423,58 @@ install_signal_guard (void)
 // TRUSTED_PLATFORM_ASSEMBLIES : chemins relatifs (D8), car ':' est le
 // séparateur de la liste et les chemins Vita contiennent « ux0: ».
 
+static size_t
+tpa_add (char **tpa, size_t *cap, size_t len, const char *libdir, const char *name)
+{
+	size_t need = strlen (libdir) + strlen (name) + 3;
+	if (len + need >= *cap)
+		*tpa = realloc (*tpa, *cap *= 2);
+	return len + (size_t) sprintf (*tpa + len, "%s%s/%s", len ? ":" : "", libdir, name);
+}
+
 static char *
 build_tpa (const char *libdir, const char *app_dll)
 {
 	size_t cap = 1 << 16, len = 0;
 	char *tpa = malloc (cap);
 	tpa[0] = 0;
-	DIR *d = opendir (libdir);
-	if (!d) {
-		probe_log ("ERREUR : impossible d'ouvrir %s (%s)", libdir, strerror (errno));
-		exit (1);
-	}
-	struct dirent *e;
 	int count = 0;
-	while ((e = readdir (d))) {
-		size_t n = strlen (e->d_name);
-		if (n < 5 || strcmp (e->d_name + n - 4, ".dll"))
-			continue;
-		size_t need = strlen (libdir) + n + 3;
-		if (len + need >= cap)
-			tpa = realloc (tpa, cap *= 2);
-		len += sprintf (tpa + len, "%s%s/%s", len ? ":" : "", libdir, e->d_name);
-		count++;
+	// lib.txt : noms des .dll de lib/, écrit par tools/build-host.sh. Lister
+	// le dossier prend 1,2 s sur la console (run 40).
+	const char *from = "lib.txt";
+	FILE *list = fopen (from, "r");
+	if (list) {
+		char name[256];
+		while (fgets (name, sizeof (name), list)) {
+			name[strcspn (name, "\r\n")] = 0;
+			if (!name[0])
+				continue;
+			len = tpa_add (&tpa, &cap, len, libdir, name);
+			count++;
+		}
+		fclose (list);
 	}
-	closedir (d);
+	if (count == 0) {
+		from = "listage du dossier";
+		DIR *d = opendir (libdir);
+		if (!d) {
+			probe_log ("ERREUR : impossible d'ouvrir %s (%s)", libdir, strerror (errno));
+			exit (1);
+		}
+		struct dirent *e;
+		while ((e = readdir (d))) {
+			size_t n = strlen (e->d_name);
+			if (n < 5 || strcmp (e->d_name + n - 4, ".dll"))
+				continue;
+			len = tpa_add (&tpa, &cap, len, libdir, e->d_name);
+			count++;
+		}
+		closedir (d);
+	}
 	if (len + strlen (app_dll) + 2 >= cap)
 		tpa = realloc (tpa, cap + strlen (app_dll) + 2);
 	sprintf (tpa + len, ":%s", app_dll);
-	probe_log ("TPA : %d assemblies dans %s/ + %s", count, libdir, app_dll);
+	probe_log ("TPA : %d assemblies dans %s/ (%s) + %s", count, libdir, from, app_dll);
 	return tpa;
 }
 

@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/build/tools/dllpack"
 mkdir -p "$ROOT/build/tools"
 cc -O2 -Wall -I"$ROOT/external/lz4" -I"$ROOT/host" -o "$BIN" \
-  "$ROOT/tools/dllpack.c" "$ROOT/host/dllpack.c" "$ROOT/host/lz4_fast.c" "$ROOT/external/lz4/lz4.c" "$ROOT/external/lz4/lz4hc.c"
+  "$ROOT/tools/dllpack.c" "$ROOT/host/dllpack.c" "$ROOT/external/lz4/lz4.c" "$ROOT/external/lz4/lz4hc.c"
 for d in "$@"; do
   find "$d" -maxdepth 1 -name '*.dll' -print0 | xargs -0 -n 8 -P "$(getconf _NPROCESSORS_ONLN)" "$BIN"
   printf '[pack-dll] %s : %s de .dll\n' "${d#$ROOT/}" "$(du -ch "$d"/*.dll | tail -1 | cut -f1)"

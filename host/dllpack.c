@@ -1,4 +1,5 @@
 #include "dllpack.h"
+#include "lz4.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -47,8 +48,6 @@ dllpack_header (const char *data, size_t have, size_t file_length, uint32_t *raw
 	return have == DLLPACK_HEADER || have >= DLLPACK_HEADER + 4 * (size_t) h[3];
 }
 
-int dllpack_lz4_fast (const char *src, char *dst, int src_size, int dst_size);
-
 int
 dllpack_decode_block (const char *src, uint32_t size, char *dst, uint32_t raw)
 {
@@ -56,7 +55,7 @@ dllpack_decode_block (const char *src, uint32_t size, char *dst, uint32_t raw)
 		memcpy (dst, src, raw);
 		return 1;
 	}
-	return size < raw && dllpack_lz4_fast (src, dst, (int) size, (int) raw) == (int) raw;
+	return size < raw && LZ4_decompress_safe (src, dst, (int) size, (int) raw) == (int) raw;
 }
 
 void *

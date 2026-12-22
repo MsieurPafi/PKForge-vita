@@ -5,6 +5,6 @@ function(pkprobe_link_dllpack target)
     message(FATAL_ERROR "LZ4 absent : lance tools/fetch-lz4.sh")
   endif()
   target_sources(${target} PRIVATE 
-    "${PKPROBE_ROOT}/host/dllpack.c" "${PKPROBE_ROOT}/host/dllpreload.c" "${PKPROBE_ROOT}/host/lz4_fast.c" "${lz4}/lz4.c")
+    "${PKPROBE_ROOT}/host/dllpack.c" "${PKPROBE_ROOT}/host/dllpreload.c" "${lz4}/lz4.c")
   target_include_directories(${target} PRIVATE "${PKPROBE_ROOT}/host" "${lz4}")
 endfunction()

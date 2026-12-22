@@ -5,6 +5,7 @@
 #     lib/*.dll                BCL du pack android-arm + CoreLib (D8 : chemins relatifs)
 #     Hello.dll…               apps managées (managed/<App>), côte à côte
 #     box1.pk3…                données des apps (managed/<App>/*.pk3)
+#     lib.txt                  noms des .dll de lib/, lus au démarrage
 #     app.txt                  « <App>.dll [APP_ARGS] » : la première app est lancée
 #
 # Usage : tools/build-host.sh [App...]   (Hello par défaut)
@@ -54,6 +55,7 @@ rm -rf "$OUT/app"
 mkdir -p "$OUT/app/lib"
 cp "$PACK"/lib/net10.0/*.dll "$OUT/app/lib/"
 cp "$PACK/native/System.Private.CoreLib.dll" "$OUT/app/lib/"
+(cd "$OUT/app/lib" && ls -- *.dll) > "$OUT/app/lib.txt"   # évite à l'hôte de lister lib/ (D28)
 for app in "${APPS[@]}"; do
   log "app managée : managed/$app"
   dotnet build "$ROOT/managed/$app" -c Release -nologo -v q > "$OUT/$app-build.log" 2>&1 \
