@@ -229,6 +229,21 @@ public static class Program
                 BankOverviewPaint.Paint(canvas, info, SceneOf(texCards, (int)(t * (Boxes - 1)), t * maxScroll), face);
             }, present);
             report["tex_anim_fps"] = texAnim.Fps; report["tex_anim_paint_ms"] = texAnim.Paint;
+
+            // Run 24 : à chaque image, StoragePaint.Chevron crée un SKPath neuf pour les
+            // chevrons de l'en-tête. Ganesh range son masque dans l'atlas A8 sous l'identité
+            // du chemin, le rate à chaque image et le renvoie (2,4 s d'attente du pilote).
+            // Une SKPicture enregistrée une fois rejoue les mêmes chemins : si l'atlas ne
+            // bouge plus, la cause est confirmée, et on mesure le plafond côté GPU.
+            if (Environment.GetEnvironmentVariable("PKPROBE_PICTURE") != null)
+            {
+                using var recorder = new SKPictureRecorder();
+                var rec = recorder.BeginRecording(new SKRect(0, 0, Width, Height));
+                BankOverviewPaint.Paint(rec, info, SceneOf(texCards, 0, 0), face);
+                using var picture = recorder.EndRecording();
+                var pic = Frames("statique (image enregistree)", 60, 20000, i => { canvas.Clear(SKColors.Black); canvas.DrawPicture(picture); }, present);
+                report["picture_fps"] = pic.Fps; report["picture_paint_ms"] = pic.Paint; report["picture_present_ms"] = pic.Present;
+            }
             foreach (var x in texIcons) x?.Dispose();
         }
 

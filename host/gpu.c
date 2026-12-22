@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #ifdef __vita__
 #define __psp2__ 1 // eglplatform.h de PVR : types natifs de la Vita
@@ -443,6 +444,42 @@ __wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, 
 		copy_rows (ti->shadow, d * bpp, i, d, e, bpp);
 }
 
+// Vidage des envois lents (run 24, PKPROBE_ATLAS_DUMP=1). Run 23 : à chaque
+// image, Ganesh ajoute un morceau neuf de 68x21 dans l'atlas A8, et c'est lui
+// qui déclenche l'attente du pilote. On écrit les pixels envoyés en PGM
+// (ux0:data/pkprobe/atlas/NN.pgm, 24 au plus) pour voir ce que c'est :
+// glyphe, chiffre qui change, ou masque d'ombre.
+static int g_dump = -1;
+static int g_dumped = 0;
+
+static void
+dump_upload (GLenum fmt, GLenum type, int w, int h, const void *pixels, double dt, int x, int y)
+{
+	if (g_dump < 0)
+		g_dump = getenv ("PKPROBE_ATLAS_DUMP") != NULL;
+	if (!g_dump || g_dumped >= 24 || !pixels || type != GL_UNSIGNED_BYTE || w <= 0 || h <= 0)
+		return;
+	if (fmt != GL_ALPHA && fmt != GL_LUMINANCE)
+		return; // seuls les atlas à un octet par pixel nous intéressent
+	if (g_dumped == 0)
+		mkdir ("ux0:data/pkprobe/atlas", 0777);
+	char path[64];
+	snprintf (path, sizeof path, "ux0:data/pkprobe/atlas/%02d.pgm", g_dumped);
+	FILE *out = fopen (path, "wb");
+	if (!out) {
+		probe_log ("gl : ERREUR, vidage impossible dans %s", path);
+		g_dump = 0;
+		return;
+	}
+	int stride = (w + g_unpack_align - 1) / g_unpack_align * g_unpack_align;
+	fprintf (out, "P5\n%d %d\n255\n", w, h);
+	for (int r = 0; r < h; r++)
+		fwrite ((const unsigned char *) pixels + (size_t) r * stride, 1, (size_t) w, out);
+	fclose (out);
+	probe_log ("gl : envoi vide dans atlas/%02d.pgm (%dx%d en %d,%d, %.1f ms)", g_dumped, w, h, x, y, dt);
+	g_dumped++;
+}
+
 void
 __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void *i)
 {
@@ -476,6 +513,8 @@ __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei 
 			ti ? ti->w : -1, ti ? ti->h : -1, g_live, (unsigned) g, (unsigned) h, c, d, e, f,
 			ti && ti->shadow ? ", envoi complet" : "");
 	}
+	if (dt > 20)
+		dump_upload (g, h, e, f, i, dt, c, d);
 }
 
 // Avec les copies, Skia doit allouer ses textures par glTexImage2D (comme sur
