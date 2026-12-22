@@ -1,6 +1,21 @@
 # Journal
 
-## 22/12/2026 — `threadpool.gc` : cause trouvée, `sem_post` de VitaSDK (à confirmer sur la console)
+## 22/12/2026 — Run console 37 : `threadpool.gc` corrigé, batterie complète en JIT et en AOT
+
+Même build que l'entrée suivante (D27), `-O2`, 333 MHz, eboot sha256 2f361ec4…, un passage par test, aucun dump.
+
+- **37.1, Battery en AOT** : 40 PASS, 1 FAIL, 8,0 s. **37.2, Battery en JIT** : 40 PASS, 1 FAIL, 17,9 s. Le seul FAIL est `exceptions.cctor`, l'écart connu de D25 (l'app affiche donc « G2: ECHEC »).
+- **37.3, PkProbe en AOT** : G3 et G5 OK, 15,3 s au total, légalité à froid 3,8 s, à chaud 6,1 ms, 77 Mo. Comme au run 36.
+- La cause est confirmée : sur la console, le `sem_post` de VitaSDK laisse un signal en trop, le nôtre non.
+
+```
+semaphores (1 = ok, 0 = signal en trop) : shim 1, VitaSDK 0
+PASS threadpool.gc (53.3 ms)
+PASS threadpool.gc-stress (255.5 ms)
+Battery : 40 PASS, 1 FAIL
+```
+
+## 22/12/2026 — `threadpool.gc` : cause trouvée, `sem_post` de VitaSDK (confirmé au run 37)
 
 - Cause et correctif : D27. Le code machine de `sem_post` dans l'eboot du run 36 signale le noyau sans regarder s'il y a un thread en attente.
 - Nouveau test `threadpool.gc-stress` : 100 GC pendant que 3 workers allouent et se disputent un verrou. La batterie a donc 41 tests.
