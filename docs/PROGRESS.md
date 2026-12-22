@@ -1,5 +1,13 @@
 # Journal
 
+## 22/12/2026 — Runs console 33 à 35a : cause du crash du JIT trouvée et corrigée, 38 tests sur 39 en JIT
+
+- **Run 33** (patch 0019, traces copiées dans `mono_codegen`) : le second thread du JIT n'ouvre jamais le domaine. Son `write_begin` voit une profondeur de 1, celle du thread principal, et saute le verrou et `sceKernelOpenVMDomain`. Les variables `__thread` (emutls) de `mono-mmap-vita.c` sont **partagées entre threads** sur la Vita.
+- **Run 34a** (patch 0020 : propriétaire de la fenêtre identifié par `sceKernelGetThreadId`, plus de `__thread`) : le test emutls de l'hôte confirme, `tls : FAIL, __thread partage (… adresses 0x8191a4a4 / 0x8191a4a4)`. La batterie passe `delegates.closures`, le second thread logue sa première ouverture. Nouveau crash dans `gc.finalizer` : `_free_r` sur un pointeur intérieur, appelé par `major_free_swept_blocks` → `mono_vfree`. sgen libère le milieu d'un lot memalign.
+- **Run 35a** (patch 0021 : `HOST_VITA` rejoint Windows et PS4 dans `major_free_swept_blocks`, les blocs vides restent en réserve) : les gc.* passent, **38 tests sur 39** en JIT (seul FAIL attendu : exceptions.cctor). Arrêt au dernier test, `threadpool.gc`, sur `Cannot read suspend state when target … is in the ASYNC_SUSPEND_REQUESTED state` pendant le stop-the-world coopératif (`unified_suspend_stop_world`). `mono_threads_wait_pending_operations` est revenu avant qu'un thread du pool ait atteint son safepoint. Ce test passe en interpréteur.
+
+À retenir : sur la Vita, ne pas se fier à `__thread` (emutls partagé) ; Mono lui-même ne l'utilise pas (`MONO_KEYWORD_THREAD` non défini). Skia utilise `thread_local` : à vérifier si on l'emploie en multithread.
+
 ## 22/12/2026 — Run console 32 : le domaine VM reste ouvert sur le mauvais thread (point d'étape)
 
 Commit a77e2a6 (patch 0018 : réouverture avant chaque correction, traces copiées sur la pile), arène de 8 Mo, `MONO_VITA_JIT_REOPEN=1`. `tools/coredump-regs.py` (649d8cc, 689130b) décode maintenant DFSR, DFAR, le DACR de chaque thread et les traces TRCE.
