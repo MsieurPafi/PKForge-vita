@@ -1,0 +1,81 @@
+From 2d9853ee66eca5d62e304da8a05bc8bf601629c1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:47:00 +0000
+Subject: [PATCH] =?UTF-8?q?utils=20:=20sonde=20des=20pages=20de=20l'ar?=
+ =?UTF-8?q?=C3=A8ne=20VM=20et=20log=20des=20allocations=20(Vita)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Runs 27a à 29a : data abort au même octet de l'arène. MONO_VITA_JIT_PROBE=1
+écrit et relit chaque page au premier usage ; les allocations sont loguées.
+---
+ src/mono/mono/utils/mono-mmap-vita.c | 45 ++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index f3dcd0f..708a782 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -144,6 +144,41 @@ mono_vita_jit_contains (const void *addr)
+ 	return arena_base && p >= arena_base && p < arena_base + arena_size;
+ }
+ 
++void mono_vita_jit_write_begin (void);
++void mono_vita_jit_write_end (void);
++
++/*
++ * MONO_VITA_JIT_PROBE=1 (run 30) : au premier usage, domaine ouvert, écrit
++ * puis relit un mot dans chaque page de l'arène, et logue chaque Mo atteint.
++ * Une page non inscriptible fait un data abort : le dernier Mo logué et le
++ * dump donnent la limite.
++ */
++static void
++arena_probe (void)
++{
++	static gboolean done;
++	size_t p, bad = 0;
++
++	if (done || !g_getenv ("MONO_VITA_JIT_PROBE"))
++		return;
++	done = TRUE;
++	g_message ("vita-jit : sonde de %u pages", (unsigned)arena_pages);
++	mono_vita_jit_write_begin ();
++	for (p = 0; p < arena_pages; ++p) {
++		volatile guint32 *w = (volatile guint32 *)(arena_base + p * VITA_PAGE_SIZE + VITA_PAGE_SIZE - 4);
++		guint32 old = *w;
++		*w = 0xA5A50000u | (guint32)p;
++		if (*w != (0xA5A50000u | (guint32)p))
++			bad++;
++		*w = old;
++		if ((p + 1) % 256 == 0)
++			g_message ("vita-jit : sonde %u Ko ok (%u relectures fausses)", (unsigned)((p + 1) * 4), (unsigned)bad);
++	}
++	mono_vita_jit_write_end ();
++	mono_vita_jit_flush (arena_base, arena_size);
++	g_message ("vita-jit : sonde terminee, %u pages, %u relectures fausses", (unsigned)arena_pages, (unsigned)bad);
++}
++
+ static void *
+ arena_alloc (size_t length)
+ {
+@@ -173,6 +208,16 @@ arena_alloc (size_t length)
+ 		return NULL;
+ 	}
+ 
++	{
++		/* Run 30 : les runs 27a à 29a font un data abort au même octet de
++		 * l'arène (0x160c28). Les allocations sont loguées (40 au plus). */
++		static int logged;
++		if (logged < 40) {
++			logged++;
++			g_message ("vita-jit : alloc %p + %u Ko (decalage 0x%x)", res, (unsigned)(n * VITA_PAGE_SIZE / 1024), (unsigned)((guint8 *)res - arena_base));
++		}
++	}
++	arena_probe ();
+ 	/* mmap rend de la mémoire nulle ; dlmalloc et le codeman y comptent. */
+ 	mono_vita_jit_write_begin ();
+ 	memset (res, 0, n * VITA_PAGE_SIZE);
+-- 
+2.43.0
+
