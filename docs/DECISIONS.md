@@ -303,3 +303,14 @@
   - Les caches de `SpriteService` sont bornés en octets, 12 Mo d'images et 8 Mo d'animations (`patches/pkforge/0004`). Avant, 1 024 images et 160 animations, quelle que soit leur taille : un seul rendu HOME prend 1 Mo.
   - Une image partage les pixels de son bitmap au lieu de les copier (`patches/pkforge/0005`) : 8 Mo de moins pour la planche d'icônes seule.
   - Skia garde au plus 40 Mo de textures (256 par défaut, plus que la CDRAM).
+
+## D36 — Manette, tactile, clavier et animations
+
+- **Contexte :** les défauts vus par Côme au run 48 (appuis perdus, animations lentes, saisie sans retour).
+- **Manette et tactile :** un thread de l'hôte (`host/entrees.c`) les relève toutes les 8 ms et note chaque changement dans une file, vidée à chaque image. L'autre option, lire le tampon de `sceCtrlReadBufferPositive`, ne garde que 64 relevés, soit une seconde. Un seul doigt : PKForge n'a pas de geste à deux doigts.
+- **Clavier :** `sceImeOpen` (libime), que le système affiche par-dessus l'app, comme SDL avec PVR_PSP2. `sceImeDialog` voudrait une surface GXM, que le pilote GLES2 ne donne pas. La page se réduit à la place laissée par le clavier, comme `AdjustResize` sur Android.
+- **`SoftInputExtensions`** a un remplaçant dans l'espace `PKForge.App`, comme les classes de D33. Aucun patch de PKForge.
+- **Fondus :** sans texture de rendu, une vue qui apparaît en fondu est dessinée opaque tout de suite, et une grande fenêtre à sa taille d'arrivée. C'est un écart visible avec Android, limité à 130 à 200 ms par animation. Une opacité fixe reste exacte.
+- **Peintures gardées :** une partie de l'arbre qui n'a pas changé depuis deux images est rejouée depuis une `SKPicture` (`Hote/Economie.cs`).
+- **Erreurs :** une exception dans un écran est loguée en entier et l'app continue. Le scénario, lui, échoue s'il y en a une.
+- **État :** vérifié en G0 et sous qemu-arm, pas encore sur la console.

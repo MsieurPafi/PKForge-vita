@@ -215,7 +215,7 @@ La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sou
 
 **Vitesse (run 47, 444 MHz) :** 0,10 s du bouton à l'image pour le curseur, 0,12 s pour changer de boîte, animations à 28 i/s. Le défaut visible est la première fois : 1 à 3 s à la première ouverture d'un écran, en partie des shaders à compiler, et 17,5 s de `Main` à la première image. Pour un curseur, MAUI compte pour environ 40 ms (mise en page et positions), le dessin et l'affichage pour 55.
 
-**Mémoire :** 132 Mo de tas à la fin du scénario, dont 48 de .dll. C'est la limite la plus proche : une écriture a échoué au run 47 avec 144 Mo de tas (corrigé à 168, à vérifier).
+**Mémoire :** 132 Mo de tas à la fin du scénario, dont 48 de .dll. C'est la limite la plus proche : une écriture a échoué au run 47 avec 144 Mo de tas (corrigé à 168, confirmé au run 48).
 
 **Ce que ça a coûté :** environ deux heures de travail de ma part, cinq runs console compris (44 à 47, dont 46 en deux lancements), et environ 2 000 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle. Les estimations de R2 et R3 datent du même calcul et sont sans doute trop hautes aussi.
 
@@ -223,9 +223,9 @@ La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sou
 
 | Chantier | Ampleur dans PKForge | Difficulté |
 |---|---|---|
-| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | moyenne : trouver la vue sous le doigt, faire défiler |
-| Saisie de texte | 15 `Entry`, 1 `Editor` | moyenne : clavier de la Vita (`sceImeDialog`), à marier avec le rendu GPU |
-| Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 1 `ProgressBar`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
+| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | écrit (D36), à valider au run 49 |
+| Saisie de texte | 15 `Entry`, 1 `Editor` | écrite avec `sceImeOpen` (D36), à valider au run 49 |
+| Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
 | Ouvrir et enregistrer des fichiers | 5 `FilePicker`, 12 partages | faible : un explorateur de `ux0:` |
 | Images | petits sprites : faits (`assets.pak`, D35) ; pack de 600 Mo pour la Bank et le Poképark | faible : le préinstaller |
 | Sons, cris | `GameSound`, `CryService` | faible |

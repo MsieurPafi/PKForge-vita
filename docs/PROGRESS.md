@@ -1,5 +1,39 @@
 # Journal
 
+## 22/12/2026 — Run console 48 : mémoire stable, trois défauts vus à la main
+
+Un seul lancement. Scénario complet : `R1: OK`, dix captures allumées, aucune ressource absente, aucun P/Invoke refusé, aucun dump, `emerald.sav` inchangée (sha256).
+
+- **Mémoire (D35), confirmée sur la console :** 134 Mo après le premier tour des 14 boîtes, 132 après le second. Pas d'`OutOfMemoryException`. Au moins 14 Mo libres en mémoire principale, 50 Mo en CDRAM.
+- **Fiche du dresseur :** modifiée (`Trainer switched.`), l'échec du run 47 est corrigé.
+- **À la main**, deux écritures : l'évolution de Poussifeu et la fiche du dresseur.
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur | 101 ms | 321 ms |
+| Changement de boîte | 142 ms | |
+| Menu du Pokémon | 681 ms | |
+| Prendre, poser | 296 ms, 253 ms | |
+| Save data | 916 ms | |
+| Tour 1 des boîtes | 220 ms | **5 977 ms, non expliqué** |
+| Tour 2 des boîtes | 130 ms | 272 ms |
+
+Ce que Côme a vu à la main, et la cause trouvée dans le code :
+
+1. **Des boutons sans effet.** La manette était lue une fois par image : un appui plus court qu'une image lente se perdait.
+2. **Des lenteurs sur les animations** (popup de validation, sprite). Un fondu demande un calque, donc un aplat de toute la fenêtre au CPU à chaque image, 200 à 450 ms.
+3. **Un écran de saisie sans retour.** `TextPopup` demande `IsSoftInputShowing`, que MAUI ne connaît pas sans plateforme : `NotSupportedException`, et l'app s'est fermée (code 1).
+
+### Run 49 préparé : manette, clavier, tactile, animations (D36)
+
+G0 (Mesa) et qemu-arm en AOT : `R1: OK`, 0 peinture au CPU. Les dix captures du scénario sont identiques à celles d'avant, au pixel près. Nom changé avec un clavier simulé, appui et glissement du doigt vérifiés sur captures. **Rien de tout ça n'est encore prouvé sur la console**, surtout `sceImeOpen` à côté de PVR_PSP2.
+
+Un seul lancement, scénario puis écran à la main. Le clavier s'ouvre et se referme tout seul pendant le scénario.
+
+Attendu : `clavier : evenement 0` avec sa zone, `saisie du nom : clavier ouvert, page haute de …` (moins de 544), `saisie du nom : fermee`, treize captures, `entrees : thread demarre`, `R1: OK`, `peintures au CPU (calques) : 0`. Les appuis de plus de 500 ms sont détaillés.
+
+**Échec :** `ERREUR : sceImeOpen`, `ERREUR (…)` suivie d'une exception (l'app continue maintenant), un dump, moins de 10 Mo libres.
+
 ## 22/12/2026 — Run console 47 : prise, pose et sauvegarde marchent, une modification échoue faute de mémoire
 
 Un seul lancement, code 0, aucun nouveau dump, `emerald.sav` inchangée (sha256). Scénario complet : `R1: OK`, huit captures allumées, `save de travail ecrite (Moved.)`, 0 P/Invoke refusé. Puis environ 77 s à la main. Avis de Côme : « pour une première mouture sans trop de polish c'est très bien ». Validés sur la console : SHA-256 et l'aplatissement du fantôme (`patches/pkforge/0003`). Le patch `runtime/0026` n'a pas eu à servir (aucun P/Invoke absent), il n'est donc pas prouvé.
