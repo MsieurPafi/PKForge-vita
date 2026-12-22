@@ -33,6 +33,15 @@ if(PKPROBE_SKIA_GPU)
   pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia-gl" "${CMAKE_NM}" freetype bz2 png expat
     "${PVR}/lib/liblibGLESv2_stub_weak.a" "${PVR}/lib/liblibIMGEGL_stub_weak.a" "${PVR}/lib/liblibgpu_es4_ext_stub_weak.a")
   target_include_directories(pkprobe PRIVATE "${PVR}/include")
+  # Table statique des fonctions GL du stub, pour le wrapper d'eglGetProcAddress.
+  set(gl_table "${CMAKE_CURRENT_BINARY_DIR}/gl_table.c")
+  add_custom_command(OUTPUT "${gl_table}"
+    COMMAND "${PKPROBE_ROOT}/tools/gen-gl-table.sh" "${PVR}/lib/liblibGLESv2_stub_weak.a" "${gl_table}" "${CMAKE_NM}"
+    DEPENDS "${PVR}/lib/liblibGLESv2_stub_weak.a" "${PKPROBE_ROOT}/tools/gen-gl-table.sh"
+    COMMENT "table GL statique (PVR_PSP2)")
+  target_sources(pkprobe PRIVATE "${gl_table}")
+  target_include_directories(pkprobe PRIVATE "${PKPROBE_ROOT}/host")
+  target_link_options(pkprobe PRIVATE -Wl,--wrap=eglGetProcAddress)
 else()
   pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
 endif()

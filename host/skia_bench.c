@@ -261,6 +261,9 @@ skia_gpu_bench (double (*now) (void), const char *tag)
 			probe_log ("skia GPU : ERREUR, gr_glinterface_create_native_interface a echoue");
 			return -1;
 		}
+		// validate() échoue s'il manque une fonction d'une extension annoncée
+		// (run 14) ; s'il passe et que MakeGL échoue, c'est ailleurs (caps, GLSL).
+		probe_log ("skia GPU : interface GL %s", gr_glinterface_validate (gl) ? "valide" : "INVALIDE (fonction d'extension manquante)");
 		double t = now ();
 		g_ctx = gr_direct_context_make_gl (gl);
 		gr_glinterface_unref (gl);

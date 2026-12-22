@@ -11,3 +11,11 @@ void gpu_swap (void);
 
 // Attend la fin du travail du GPU (glFinish).
 void gpu_finish (void);
+
+// Vita : table statique des fonctions GL du stub de PVR_PSP2 (générée par
+// tools/gen-gl-table.sh), consultée par le wrapper d'eglGetProcAddress.
+typedef struct {
+	const char *name;
+	void *fn;
+} GpuGlEntry;
+extern const GpuGlEntry probe_gl_table[];

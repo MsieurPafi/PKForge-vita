@@ -31,6 +31,30 @@ static int g_state; // 0 rien, 1 prêt, -1 échec
 #ifdef __vita__
 static Psp2NativeWindow g_win;
 
+// eglGetProcAddress, enveloppé à l'édition de liens (--wrap) : Skia lui
+// demande les fonctions des extensions. L'EGL 1.4 d'IMG n'en rend qu'une
+// partie, et Ganesh refuse alors tout le contexte (run 14). On prend d'abord
+// la table statique du stub, puis le vrai eglGetProcAddress. Chaque nom
+// introuvable des deux côtés est logué une fois ; ceux que seule la table
+// fournit aussi, pour le diagnostic.
+void *__real_eglGetProcAddress (const char *name);
+
+void *
+__wrap_eglGetProcAddress (const char *name)
+{
+	void *real = __real_eglGetProcAddress (name);
+	for (const GpuGlEntry *e = probe_gl_table; e->name; e++) {
+		if (strcmp (e->name, name) == 0) {
+			if (!real)
+				probe_log ("gpu : %s absent d'eglGetProcAddress, pris dans la table statique", name);
+			return e->fn;
+		}
+	}
+	if (!real)
+		probe_log ("gpu : %s introuvable (eglGetProcAddress et table)", name);
+	return real;
+}
+
 static int
 load_module (const char *path)
 {
