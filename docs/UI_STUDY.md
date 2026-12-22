@@ -118,6 +118,14 @@ Ce que les runs ont établi :
 
 Ce que ça change : le plafond natif de U1 (plus de 300 ms par image) tombe au GPU, à condition que les textures ne changent plus après leur premier envoi. Skia sur Ganesh devient utilisable pour une UI qui garde ses textures fixes (planche d'icônes, atlas de texte rempli une fois), pas pour les peintres de PKForge tels quels.
 
+### U3 sur console : la même vue en AOT et au GPU (run 39)
+
+La vue des boîtes de PKForge en C# passe de 0,4 à 21 i/s, en statique et en défilement, une fois les chevrons corrigés, les icônes dans une seule texture et le code en AOT (`PROGRESS.md`). C'est tout l'écran repeint à chaque image. Les repères sont 30 i/s en statique (raté) et 20 en défilement (atteint).
+
+- Les conclusions d'U1 et d'U2 sur les peintres de `PKForge.Chrome` (« 20 à 100 fois trop lents ») ne tiennent donc plus : ils sont utilisables, surtout si l'on ne repeint que ce qui change.
+- **Condition :** supprimer les blocages de 3,6 s quand Skia ajoute du texte neuf à son atlas.
+- **Pas mesuré :** le coût de MAUI (mise en page, liaisons), dont dépend R1. Les recommandations plus bas datent d'avant ce run et sont à revoir avec Côme.
+
 ## 2. Inventaire de `PKForge.App` (6.4)
 
 ### Volume

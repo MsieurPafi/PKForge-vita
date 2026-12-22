@@ -1,5 +1,41 @@
 # Journal
 
+## 22/12/2026 — Run console 39 : l'AOT et le GPU ensemble, la vue des boîtes de 0,4 à 21 i/s
+
+Commit 1be3d23, eboot 12820d7a… VPK réinstallé par `promote` (`ATTRIBUTE2` 0 -> 12). Trois tests, tous au bout, aucun dump, saves inchangées.
+
+**Mémoire (D29 confirmée).** Avec tout PKForge en AOT dans l'eboot, 164 Mo libres au démarrage et 82 Mo une fois Mono et le GPU chargés. La libc de Sony prend 65 Mo (le tas de 64 Mo que fixe l'hôte), le pilote lui-même environ 8 Mo de mémoire principale et 21 Mo de CDRAM. `sceAppMgrGetBudgetInfo` échoue (0x8080201c) : le budget de 365 Mo se déduit (59 d'eboot + 128 de tas + 164 libres = 351), il n'est pas lu.
+
+**39.1, SkiaProbe, AOT, GPU, 444 MHz** (12 boîtes, 360 icônes, tout l'écran repeint à chaque image) :
+
+| Passe, dans l'ordre | i/s | Peinture C# | Affichage |
+|---|---|---|---|
+| Statique | 13,9 | 49,4 ms | 22,6 ms |
+| Défilement | 1,4 | 53,3 ms | 685,7 ms |
+| Statique, icônes en textures | 14,8 | 47,3 ms | 20,2 ms |
+| Défilement, icônes en textures | 10,3 | 44,7 ms | 52,0 ms |
+| Statique, image enregistrée | 32,3 | 12,7 ms | 18,2 ms |
+| Statique, planche unique | 21,2 | 37,3 ms | 9,8 ms |
+| Défilement, planche unique | 21,6 | 36,8 ms | 9,5 ms |
+
+```
+[  16207.1] statique : 60 images en 4332 ms, 13.9 i/s (peinture 49.4 ms, affichage 22.6 ms par image)
+[  19158.4] gl : TexSubImage2D lent, 2389.1 ms : tex 18830269 (2048x2048, 296 vivantes) fmt 0x1906 type 0x1401 rect 196,11 312x12
+[  20390.1] gl : DrawArrays lent, 1205.15 ms : mode 5, 4 sommets, textures liees 5390077 0, FBO 0, 296 vivantes, 0 passes hors ecran
+[  84320.2] defilement (planche) : 240 images en 11121 ms, 21.6 i/s (peinture 36.8 ms, affichage 9.5 ms par image)
+[  86042.2] memoire : libre principale 82.0 Mo, CDRAM 73.0 Mo, PHYCONT 26.0 Mo (fin de Main)
+```
+
+- **Chevrons corrigés :** la vue statique n'a plus aucune attente du pilote (0,4 -> 13,9 i/s). La planche fait passer `glDrawArrays` de 276 à 12 par image et divise l'affichage par deux.
+- **Restent des blocages de 3,6 s**, 8 au premier défilement et 1 au second : Skia ajoute un morceau neuf à son atlas A8 déjà utilisé, sans doute des glyphes jamais dessinés à cette position. **La planche n'y est pour rien** : ses passes viennent en dernier, l'atlas est alors déjà rempli. Dans une vraie app, chaque texte nouveau pourrait figer l'écran.
+- **Le reste du temps est au CPU :** 37 ms de peinture par image, contre 13 ms pour rejouer la même image enregistrée. L'écart, environ 25 ms, est surtout du code managé.
+- La planche diffère de la vue normale sur 356 pixels (0,07 %), contre 0 en G0. Non expliqué.
+- La première peinture prend 5,5 s, dont 2,7 s à compiler 24 shaders.
+
+**39.2, PkProbe, AOT, pilote GPU chargé, 333 MHz :** G3 et G5 OK, légalité à froid 3 870 ms, à chaud 6,0 ms, `SaveEngine.Open` 3 603 ms, 77 Mo. **39.3, Battery, AOT :** 40 PASS, 1 FAIL (`exceptions.cctor`, D25).
+
+**Piste suivante pour les blocages :** une mise à jour coûte 0,4 ms dans une texture neuve. L'hôte peut garder une copie de l'atlas et, au lieu de modifier la texture en service, en créer une neuve sous un autre nom GL. Ce n'est pas ce que fait `PKPROBE_GL_SHADOW`, qui renvoie tout dans la même texture. À combiner avec un atlas plus petit.
+
 ## 22/12/2026 — Run 39 préparé : la vue des boîtes en AOT et au GPU, avec 365 Mo
 
 Décision : D29. Rien n'a tourné sur la console pour cette entrée.
