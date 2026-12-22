@@ -39,6 +39,13 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void GpuStats(int frames);
 
+    /// <summary>
+    /// Jusqu'à Record(0, 0), le canvas de surface est canvas, celui d'un SKPictureRecorder
+    /// (host/enregistre.c). La fin rend le nombre de calques (SaveLayer) demandés.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int Record(System.IntPtr surface, System.IntPtr canvas);
+
     /// <summary>Boutons enfoncés de la Vita (SceCtrlButtons) ; 0 en G0.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern uint PadButtons();

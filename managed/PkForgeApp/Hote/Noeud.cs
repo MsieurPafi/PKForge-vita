@@ -328,9 +328,19 @@ public sealed partial class Noeud : IViewHandler
     public void Dessiner(SKCanvas canvas, SKRect zone)
     {
         if (!_montree || !_etendue.IntersectsWith(zone)) return;
+        double opacite = Vue.Opacity;
+        if (opacite < 1 && !Ecran.AvecTextures)
+        {
+            DessinerVoile(canvas, opacite);
+            return;
+        }
+        DessinerDedans(canvas, zone, opacite);
+    }
+
+    private void DessinerDedans(SKCanvas canvas, SKRect zone, double opacite = 1)
+    {
         Ecran.Dessins++;
         int etat = canvas.SaveCount;
-        double opacite = Vue.Opacity;
         if (opacite < 1)
         {
             using var voile = new SKPaint { Color = SKColors.White.WithAlpha((byte)(opacite * 255)) };
@@ -349,6 +359,8 @@ public sealed partial class Noeud : IViewHandler
     {
         if (!_montree || !_etendue.IntersectsWith(zone)) return;
         if (Ecran.ToutRedessiner) _toileAJour = false;
+        _voile?.Dispose();
+        _voile = null;
         PreparerToile();
         foreach (var enfant in Enfants) enfant.RefaireToiles(zone);
     }

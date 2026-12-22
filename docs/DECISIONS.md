@@ -282,7 +282,8 @@
   - Les sources de PKForge.App entrent sans modification : 223 fichiers sur 229 hors `Platforms/`. Les 6 autres sont liés à Android (vsync, sons, mise à jour, widgets) et ont un remplaçant bruyant (règle 6).
   - Des classes du même nom dans l'espace `PKForge.App` (`MainThread`, `FileSystem`, `Preferences`…) passent devant celles de MAUI Essentials, qui lèvent une exception sans plateforme. Aucun patch de PKForge.
   - Un seul handler, `Hote/Noeud.cs`, tient lieu de vue native pour tous les contrôles. MAUI garde ses algorithmes de mise en page.
-  - La scène garde son contenu : seules les zones abîmées sont redessinées, et chaque `SKCanvasView` garde sa dernière image jusqu'à son `InvalidateSurface`.
+  - Chaque `SKCanvasView` garde sa dernière peinture jusqu'à son `InvalidateSurface`. Au repos, rien n'est redessiné.
+  - **Sans texture de rendu (run 45) :** les peintures sont enregistrées en `SKPicture` et rejouées droit sur l'écran, redessiné en entier à chaque image. Le premier choix, une scène en texture dont seules les zones abîmées étaient redessinées, donnait un écran noir sur la Vita ; il reste derrière `PKPROBE_UI_FBO=1`.
 - **MAUI épinglé** à 10.0.20, SkiaSharp à 3.116.1, comme PKForge.
 - **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). À confirmer par Côme ; la règle elle-même n'est pas modifiée.
 - **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.

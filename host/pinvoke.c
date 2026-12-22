@@ -97,6 +97,11 @@ probe_pinvoke_override (const char *library, const char *entrypoint)
 #ifdef PKPROBE_HAVE_SKIA
 	// SkiaSharp : [DllImport("libSkiaSharp")], plus de 900 points d'entrée.
 	if (lib_is (library, "SkiaSharp")) {
+		void *record = record_override (entrypoint);
+		if (record) {
+			already_seen (library, entrypoint, 1);
+			return record;
+		}
 		for (const PinvokeEntry *e = probe_skiasharp_table; e->name; e++) {
 			if (!strcmp (e->name, entrypoint)) {
 				already_seen (library, entrypoint, 1);

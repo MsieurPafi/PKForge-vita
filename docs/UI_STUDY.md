@@ -211,7 +211,7 @@ La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (2
 
 ## 4. Après le portage d'un écran complet (D33)
 
-La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **la vitesse sur la console manque encore (run 44)**, et la recommandation en dépend.
+La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **la vitesse sur la console manque encore**, et la recommandation en dépend. Les runs 44 et 45 ont donné un écran noir (aucun dessin envoyé), leurs temps ne comptent pas ; le run 46 est préparé.
 
 **Ce que ça a coûté :** moins d'une heure de travail de ma part jusqu'au paquet prêt pour la console, runtime et Skia à recompiler compris, et environ 1 900 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle.
 
@@ -228,4 +228,4 @@ La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine 
 | Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
 | Mémoire | 160 Mo de tas, environ 30 Mo libres attendus | **le vrai risque**, avec la vitesse |
 
-**Ce qui décidera entre R1 et R3 :** le temps entre un bouton et l'image, le temps du premier affichage, et la mémoire libre, tous mesurés au run 44. L'effort n'est plus l'argument contre l'UI d'origine.
+**Ce qui décidera entre R1 et R3 :** le temps entre un bouton et l'image, le temps du premier affichage, et la mémoire libre, tous à mesurer avec une image vraiment affichée (run 46). L'effort n'est plus l'argument contre l'UI d'origine.

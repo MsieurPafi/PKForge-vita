@@ -1,7 +1,9 @@
 // L'écran : une image par tour de boucle, et seulement ce qui a changé.
 //
-// La scène est une surface qui garde son contenu. À chaque image : mise en page si besoin,
-// positions, puis dessin des seules zones abîmées, puis copie de la scène à l'écran.
+// À chaque image : mise en page si besoin, positions, toiles à refaire dans les zones
+// abîmées, puis tout l'écran est redessiné (le tampon suivant ne garde pas l'image d'avant).
+// Avec PKPROBE_UI_FBO=1, la scène est une texture qui garde son contenu et seules les zones
+// abîmées sont redessinées : refusé par le pilote de la Vita au run 45.
 using System.Diagnostics;
 using SkiaSharp;
 
@@ -15,7 +17,7 @@ public static class Ecran
     public static readonly List<Noeud> ASalir = [];
 
     // Compteurs d'une image, remis à zéro par Image().
-    public static int Mesures, Placements, Dessins, Toiles;
+    public static int Mesures, Placements, Dessins, Toiles, AuCpu;
     public static double ToilesMs;
 
     private static readonly List<SKRect> Zones = [];
@@ -33,6 +35,9 @@ public static class Ecran
         public double TotalMs => PlacementMs + PositionsMs + ToilesMs + DessinMs + AffichageMs;
     }
 
+    /// <summary>Toiles et scène dans des textures de rendu (PKPROBE_UI_FBO=1).</summary>
+    public static readonly bool AvecTextures = !PkProbe.Out.OnMono || Environment.GetEnvironmentVariable("PKPROBE_UI_FBO") == "1";
+
     public static bool SurGpu => _gr is not null;
 
     public static bool Ouvrir()
@@ -48,9 +53,9 @@ public static class Ecran
             _ecran = SKSurface.Create(_gr, cible, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);
         }
         else _ecran = SKSurface.Create(info);
-        _scene = NouvelleToile(info);
+        _scene = AvecTextures ? NouvelleToile(info) : _ecran;
         if (_ecran is null || _scene is null) { PkProbe.Out.Log("ERREUR : surfaces de l'ecran refusees"); return false; }
-        PkProbe.Out.Log($"ecran : {info.Width}x{info.Height}, {(SurGpu ? "GPU" : "CPU")}, densite {DeviceDisplay.Densite:F3}{(ToutRedessiner ? ", tout redessine a chaque image" : "")}");
+        PkProbe.Out.Log($"ecran : {info.Width}x{info.Height}, {(SurGpu ? "GPU" : "CPU")}, densite {DeviceDisplay.Densite:F3}, {(AvecTextures ? "avec" : "sans")} textures de rendu{(ToutRedessiner ? ", tout redessine a chaque image" : "")}");
         return true;
     }
 
@@ -124,6 +129,7 @@ public static class Ecran
         long t2 = Stopwatch.GetTimestamp();
         foreach (var zone in zones) Racine.RefaireToiles(zone);
         double toiles = Vite.Ms(t2);
+        if (!AvecTextures) zones = [new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
 
         long t3 = Stopwatch.GetTimestamp();
         var canvas = _scene.Canvas;
@@ -137,7 +143,7 @@ public static class Ecran
             Racine.Dessiner(canvas, zone);
             canvas.Restore();
         }
-        _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        if (AvecTextures) _ecran.Canvas.DrawSurface(_scene, 0, 0);
         double dessin = Vite.Ms(t3);
 
         long t4 = Stopwatch.GetTimestamp();
@@ -155,16 +161,26 @@ public static class Ecran
         return new Bilan(true, placement, positions, toiles, dessin, Vite.Ms(t4), Mesures, Placements, Dessins, Toiles, surface / (DeviceDisplay.Largeur * DeviceDisplay.Hauteur));
     }
 
+    /// <summary>Une capture était noire : le scénario a échoué, même s'il va au bout.</summary>
+    public static bool EcranNoir { get; private set; }
+
     /// <summary>Copie l'écran dans un PNG (comparaisons et captures).</summary>
     public static void Capturer(string chemin)
     {
         var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var image = new SKBitmap(info);
-        // Run 44 : le pilote de la Vita refuse de relire une texture. On relit donc le tampon de
-        // l'écran, où la scène est recopiée, sans l'afficher.
-        _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        // On relit le tampon de l'écran, redessiné sans l'afficher.
+        if (AvecTextures) _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        else Racine.Dessiner(_ecran.Canvas, new SKRect(0, 0, info.Width, info.Height));
         _gr?.Flush();
         if (!_ecran.ReadPixels(info, image.GetPixels(), image.RowBytes, 0, 0)) { PkProbe.Out.Log("ERREUR : relecture de l'ecran impossible"); return; }
+        // Runs 44 et 45 : tout tournait, et l'écran était noir. Une image vide est un échec.
+        var pixels = image.GetPixelSpan();
+        int allumes = 0;
+        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 24) allumes++;
+        double part = 400.0 * allumes / pixels.Length;
+        PkProbe.Out.Log($"{chemin} : {part:F0} % de pixels allumes{(part < 20 ? " : ECHEC, ecran noir" : "")}");
+        if (part < 20) EcranNoir = true;
         using var png = image.Encode(SKEncodedImageFormat.Png, 100);
         File.WriteAllBytes(chemin, png.ToArray());
     }

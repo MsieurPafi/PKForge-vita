@@ -366,6 +366,18 @@ icall_gpu_stats (int32_t frames)
 	probe_mem_log ("mesure");
 }
 
+// Toiles sans texture (host/enregistre.c) : canvas NULL termine et rend le nombre de calques.
+static int32_t
+icall_record (void *surface, void *canvas)
+{
+#ifdef PKPROBE_HAVE_SKIA
+	if (!canvas)
+		return record_end ();
+	record_begin (surface, canvas);
+#endif
+	return 0;
+}
+
 // Affiche l'image GPU et rend le temps du swap en ms.
 static double
 icall_gpu_swap (void)
@@ -645,6 +657,13 @@ probe_run (int argc, char **argv)
 			return 1;
 		gpu_drawbench ();
 	}
+	// PKPROBE_GL_FBOTEST=1 : combien de textures de rendu le pilote accepte, puis on s'arrête (run 46).
+	if (getenv ("PKPROBE_GL_FBOTEST")) {
+		if (gpu_init () != 0)
+			return 1;
+		gpu_fbotest ();
+		return 0;
+	}
 	// PKPROBE_GPU_EARLY=1 : charge le pilote avant Mono, pour une app qui ne
 	// dessine pas (PkProbe) : le code de PKForge et le pilote ensemble (D29).
 	if (getenv ("PKPROBE_GPU_EARLY") && gpu_init () != 0)
@@ -794,6 +813,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
+	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);
 	mono_add_internal_call ("PkProbe.Native::PadButtons", (const void *) icall_pad_buttons);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);

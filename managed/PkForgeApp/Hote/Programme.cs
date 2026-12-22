@@ -124,7 +124,8 @@ public static class Programme
         Rapport["repos_images_dessinees"] = dessinees;
         PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
         PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
-        PkProbe.Out.Log("R1: OK");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : "R1: OK");
+        PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
         if (args.Contains("--libre")) Libre();
         return 0;

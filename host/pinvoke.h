@@ -11,6 +11,11 @@ extern const PinvokeEntry probe_system_native_table[];
 #ifdef PKPROBE_HAVE_SKIA
 // libSkiaSharp lié dans l'hôte (U1, host/skia.cmake).
 extern const PinvokeEntry probe_skiasharp_table[];
+// Toiles sans texture (host/enregistre.c), avec Skia seulement.
+void record_begin (void *surface, void *canvas);
+int record_end (void);
+void *record_override (const char *name);
+
 #endif
 
 // Branché sur Mono via la propriété PINVOKE_OVERRIDE de monovm_initialize.

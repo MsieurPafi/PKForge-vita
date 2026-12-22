@@ -1,6 +1,38 @@
 # Journal
 
-## 22/12/2026 — Run console 44 : l'écran de PKForge tourne sur la Vita, puis le pilote plante
+## 22/12/2026 — Run console 45 : le scénario va au bout, mais l'écran est noir
+
+Eboot b7b97ed1…, un seul lancement (45.1), code 0, aucun nouveau dump, save inchangée (sha256). Le plantage du run 44 n'est pas revenu, ce qui ne prouve pas encore que sa cause est corrigée.
+
+**Côme a vu un écran noir du début à la fin.** Les cinq captures sont vides (tous les octets à 0), et les compteurs disent pourquoi :
+
+```
+[  39690.5] gl [managé] par image : TexImage2D 1.0 (27.23 ms) BindTexture 2.0 (0.02 ms) BindFramebuffer 1.0 (0.01 ms) ; textures 0.0 Ko
+```
+
+- **Pas un `glDrawArrays`, pas un shader compilé de tout le run.** À chaque image, Skia crée une texture, essaie d'en faire une cible de rendu, échoue, et jette toute l'image sans le dire. Cette app est la première à demander des textures de rendu sur la console (« 0 passes hors ecran » aux runs précédents).
+- **Reproduit en G0** en refusant toute cible de rendu (`PKPROBE_GL_NO_FBO=1`) : mêmes symptômes, écran noir et code 0.
+- **Les temps des runs 44 et 45 ne comptent aucun dessin.** Seules restent valables les parts faites au CPU : mise en page (32 à 37 ms par déplacement du curseur) et démarrage.
+- Pourquoi le pilote refuse n'est pas prouvé. Hypothèse, lue dans la source de PVR_PSP2 : `KEGL_SGXCreateRenderSurface` échoue si `PVRSRVAllocSyncInfo` échoue, et chaque texture chargée prend une synchro d'un stock d'une trentaine (K1 de love-vita). Le test 46.2 la vérifie.
+
+**Correction :** plus aucune texture de rendu. La peinture de chaque toile est enregistrée (`SKPicture`, `host/enregistre.c`) et rejouée droit sur l'écran, redessiné en entier à chaque image. Ce qui demande un calque (`SaveLayer`, opacité) est peint au CPU puis envoyé comme une image. `PKPROBE_UI_FBO=1` garde l'ancien chemin.
+
+**Contrôles ajoutés :** chaque capture compte ses pixels allumés et le scénario finit sur `R1: ECHEC, ecran noir` si l'une est vide ; une cible de rendu refusée est loguée ; les passes hors écran sont comptées.
+
+**En G0 :** Mesa avec les cibles refusées, JIT, CPU, et AOT sous qemu-arm, tous à code 0, captures allumées, 0 passe hors écran. Les captures des deux chemins diffèrent de moins de 0,2 % des pixels.
+
+### Run 46 préparé
+
+6 fichiers à remplacer par rapport au run 45 (eboot, quatre .dll, app.txt).
+
+1. **46.1 :** le scénario, puis l'écran à la main. Attendu : la boîte visible, « sans textures de rendu », cinq lignes « … % de pixels allumes », des `DrawArrays` et « passes hors ecran 0.0 » dans les compteurs, `R1: OK`.
+2. **46.2 :** `PKPROBE_GL_FBOTEST=1`, quelques secondes, sans Mono, écran noir normal. Attendu : « gl test cible : OK, fini », et l'état de la cible après 0, 8, 16… 64 textures.
+
+**Échec :** écran noir, « cible de rendu refusee » en 46.1, `R1: ECHEC`, ou un dump.
+
+## 22/12/2026 — Run console 44 : le code de l'écran tourne sur la Vita, puis le pilote plante
+
+> **Corrigé après le run 45 :** rien ne s'est affiché à ce run non plus, très probablement. `ReadPixels` y échouait déjà et les compteurs du run 45 montrent qu'aucun dessin ne part. Les temps ci-dessous ne comptent pas le dessin et ne valent rien pour comparer des UI, « 21 i/s » compris.
 
 Eboot 5f37806b…, AOT, GPU, 444 MHz, `PkForgeApp`. Le premier envoi s'était figé (FTP de la Vita, arrêt forcé de la console). Un seul lancement. Save inchangée (sha256).
 

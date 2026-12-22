@@ -30,7 +30,7 @@ function(pkprobe_link_skia target skia_build nm)
   set_source_files_properties("${bench}" PROPERTIES
     COMPILE_OPTIONS "-fno-short-enums"
     INCLUDE_DIRECTORIES "${PKPROBE_ROOT}/external/skia;${PKPROBE_ROOT}/host")
-  target_sources(${target} PRIVATE "${table}" "${bench}")
+  target_sources(${target} PRIVATE "${table}" "${bench}" "${PKPROBE_ROOT}/host/enregistre.c")
   # U2 : build GPU de Skia (GPU=1 tools/build-skia.sh, dossier skia-gl) : Ganesh
   # en GLES2, contexte EGL de host/gpu.c. Les libs GL sont données par l'appelant.
   if(skia_build MATCHES "-gl$")
@@ -44,7 +44,7 @@ function(pkprobe_link_skia target skia_build nm)
                glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish
                glActiveTexture glPixelStorei glDeleteTextures glGetString glBindFramebuffer
                glGenTextures glTexParameteri glTexParameteriv glTexParameterf glGenerateMipmap
-               glCopyTexSubImage2D glFramebufferTexture2D)
+               glCopyTexSubImage2D glFramebufferTexture2D glCheckFramebufferStatus)
       target_link_options(${target} PRIVATE "-Wl,--wrap=${fn}")
     endforeach()
   endif()

@@ -30,17 +30,91 @@ public sealed partial class Noeud
         return Genre.Cadre;
     }
 
-    // ── Toiles : un SKCanvasView garde sa dernière image, refaite sur InvalidateSurface ─────
+    // ── Toiles : un SKCanvasView garde sa dernière peinture, refaite sur InvalidateSurface ──
+    //
+    // Run 45 : le pilote de la Vita refuse les textures de rendu, et Skia jette alors toute
+    // l'image. La peinture est donc enregistrée (SKPicture), puis rejouée droit sur l'écran.
+    // Un calque (SaveLayer) voudrait aussi une texture de rendu : la toile qui en demande un
+    // est peinte au CPU, puis envoyée comme une image.
 
     private SKSurface? _toile;
     private SKImage? _toileImage;
+    private SKPicture? _toilePeinture;
     private bool _toileAJour;
+
+    private void EnregistrerToile(SKImageInfo info)
+    {
+        _toileAJour = true;
+        LacherToile();
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var vue = (ISKCanvasView)Vue;
+        vue.OnCanvasSizeChanged(info.Size);
+        var bords = new SKRect(0, 0, info.Width, info.Height);
+        using var enregistreur = new SKPictureRecorder();
+        using var surface = SKSurface.CreateNull(info.Width, info.Height);
+        var canvas = enregistreur.BeginRecording(bords);
+        int calques;
+        PkProbe.Native.Record(surface.Handle, canvas.Handle);
+        try { vue.OnPaintSurface(new SKPaintSurfaceEventArgs(surface, info)); }
+        finally { calques = PkProbe.Native.Record(0, 0); }
+        _toilePeinture = enregistreur.EndRecording();
+        if (calques > 0)
+        {
+            _toileImage = AuCpu(_toilePeinture, info.Width, info.Height, 0, 0);
+            _toilePeinture.Dispose();
+            _toilePeinture = null;
+        }
+        Ecran.ToileRefaite(Vue, Vite.Ms(t));
+    }
+
+    /// <summary>Une peinture rendue au CPU, pour ce qui demanderait un calque au GPU.</summary>
+    private static SKImage AuCpu(SKPicture peinture, int largeur, int hauteur, float x, float y)
+    {
+        Ecran.AuCpu++;
+        using var surface = SKSurface.Create(new SKImageInfo(largeur, hauteur, SKColorType.Rgba8888, SKAlphaType.Premul));
+        surface.Canvas.Clear(SKColors.Transparent);
+        surface.Canvas.DrawPicture(peinture, -x, -y);
+        return surface.Snapshot();
+    }
+
+    private void LacherToile()
+    {
+        _toileImage?.Dispose();
+        _toilePeinture?.Dispose();
+        _toile?.Dispose();
+        (_toileImage, _toilePeinture, _toile) = (null, null, null);
+    }
+
+    // Un nœud à demi transparent, avec ses enfants, aplati au CPU et gardé tant que rien n'y change.
+    private SKImage? _voile;
+    private SKRectI _voileBords;
+
+    private void DessinerVoile(SKCanvas canvas, double opacite)
+    {
+        if (_voile is null)
+        {
+            _voileBords = SKRectI.Intersect(SKRectI.Ceiling(_etendue, true), new SKRectI(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+            if (_voileBords.Width <= 0 || _voileBords.Height <= 0) return;
+            using var enregistreur = new SKPictureRecorder();
+            var dedans = enregistreur.BeginRecording(_voileBords);
+            dedans.Concat(canvas.TotalMatrix); // _etendue compte les transformations des parents
+            DessinerDedans(dedans, _voileBords);
+            using var peinture = enregistreur.EndRecording();
+            _voile = AuCpu(peinture, _voileBords.Width, _voileBords.Height, _voileBords.Left, _voileBords.Top);
+        }
+        using var pinceau = new SKPaint { Color = SKColors.White.WithAlpha((byte)(opacite * 255)) };
+        int etat = canvas.Save();
+        canvas.ResetMatrix();
+        canvas.DrawImage(_voile, _voileBords.Left, _voileBords.Top, pinceau);
+        canvas.RestoreToCount(etat);
+    }
 
     private void PreparerToile()
     {
         if (_genre != Genre.Toile || _toileAJour) return;
         var info = new SKImageInfo(Pixels.Width, Pixels.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         if (info.Width <= 0 || info.Height <= 0) return;
+        if (!Ecran.AvecTextures) { EnregistrerToile(info); return; }
         _toileAJour = true;
         if (_toile is null || _toileInfo != info)
         {
@@ -65,9 +139,9 @@ public sealed partial class Noeud
 
     private void Relacher()
     {
-        _toileImage?.Dispose();
-        _toile?.Dispose();
-        (_toileImage, _toile, _toileAJour) = (null, null, false);
+        LacherToile();
+        _voile?.Dispose();
+        (_voile, _toileAJour) = (null, false);
         foreach (var enfant in Enfants) enfant.Relacher();
     }
 
@@ -220,7 +294,14 @@ public sealed partial class Noeud
         switch (_genre)
         {
             case Genre.Toile:
-                if (_toileImage is not null) canvas.DrawImage(_toileImage, Pixels.Left, Pixels.Top);
+                if (_toilePeinture is not null)
+                {
+                    int etat = canvas.Save();
+                    canvas.ClipRect(r);
+                    canvas.DrawPicture(_toilePeinture, r.Left, r.Top);
+                    canvas.RestoreToCount(etat);
+                }
+                else if (_toileImage is not null) canvas.DrawImage(_toileImage, Pixels.Left, Pixels.Top);
                 break;
             case Genre.Boite:
                 var boite = (BoxView)Vue;

@@ -26,3 +26,5 @@ void gpu_stats_log (const char *label, int frames);
 void gpu_texbench (void);
 // Coût du premier dessin après un envoi, par taille et format (D32).
 void gpu_drawbench (void);
+// Textures de rendu (FBO) : état rendu par le pilote selon le nombre de textures (run 46).
+void gpu_fbotest (void);
