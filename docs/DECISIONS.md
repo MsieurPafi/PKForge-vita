@@ -177,3 +177,14 @@
   - Texture max 4 096 : la planche d'icônes (480×4110) est coupée en deux.
   - Copies de textures (`PKPROBE_GL_SHADOW=1`, comme K8) : une mise à jour partielle devient un envoi complet, ce qui évite l'attente de 2,39 s du pilote. Option du probe, pas une solution : il reste 1,2 s d'attente au dessin suivant.
   - L'hôte empêche la veille pendant un run (`sceKernelPowerTick`) : un écran verrouillé a figé le run 20.
+
+## D25 — JIT complet : SIMD en G0, null checks explicites, SIGFPE en G0
+
+- **Contexte :** le JIT complet (`PKPROBE_JIT=1`) plantait en G0 dès le premier appel managé (PHASE0, découverte 6). Côme veut le mesurer sur la console (G4, peinture U2).
+- **Cause (lue dans gdb) :** débordement de pile dans `System.Runtime.Intrinsics.X86.Sse2:get_IsSupported`, qui s'appelle lui-même. La CoreLib android-x64 implémente 28 propriétés `IsSupported` ou `IsHardwareAccelerated` ainsi, et compte sur le JIT pour les remplacer. Le build de dev avait `DISABLE_SIMD`, et le repli de `intrinsics.c` ne traite que `get_IsHardwareAccelerated`. La CoreLib android-arm de la Vita n'a que deux cas récursifs, tous deux `get_IsHardwareAccelerated`, gérés par ce repli : le problème ne touche que G0.
+- **Choix :**
+  - G0 garde le SIMD (`simd` retiré d'`ENABLE_MINIMAL` dans `tools/build-runtime-dev.sh`). Le build Vita ne change pas : ARM32 n'a pas d'intrinsèques SIMD dans Mono.
+  - En JIT, l'hôte passe `--explicit-null-checks` (`mono_jit_parse_options`) : la Vita n'a pas de signaux, le code JIT ne peut pas compter sur un SIGSEGV pour lever `NullReferenceException`.
+  - En JIT sur G0, le garde de signaux laisse SIGFPE à Mono : `idiv` x64 lève SIGFPE sur une division par zéro. Sur ARM32, le JIT teste le diviseur lui-même (`MONO_ARCH_NEED_DIV_CHECK`) : rien n'est masqué pour la Vita.
+- **Écart connu :** `exceptions.cctor` échoue en JIT : le JIT exécute le constructeur statique d'un type `beforefieldinit` dès la compilation de la méthode, hors du `try`. ECMA le permet, CoreCLR ne le fait pas. Le nouveau test `exceptions.cctor-explicit` (constructeur statique explicite) passe.
+- **Résultat G0 :** batterie 39/40 en JIT ; PkProbe synthétique : première analyse 374 ms (672 en interpréteur), 0,2 ms à chaud ; SkiaProbe 206 i/s.

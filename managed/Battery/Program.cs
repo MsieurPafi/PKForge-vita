@@ -46,6 +46,7 @@ public static partial class Program
             ("exceptions.finally", Tests.ExceptionFinally),
             ("exceptions.filter", Tests.ExceptionFilter),
             ("exceptions.cctor", Tests.ExceptionInStaticCtor),
+            ("exceptions.cctor-explicit", Tests.ExceptionInExplicitStaticCtor),
             ("exceptions.nullref", Tests.NullReference),
             ("exceptions.divzero", Tests.DivideByZero),
             ("exceptions.overflow", Tests.CheckedOverflow),

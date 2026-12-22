@@ -274,6 +274,12 @@ install_signal_guard (void)
 #endif
 	};
 	for (size_t i = 0; i < sizeof (sigs) / sizeof (sigs[0]); i++) {
+		// JIT en G0 (x64) : idiv lève SIGFPE sur une division par zéro, que
+		// Mono traduit en DivideByZeroException. Sur ARM32 (Vita), le JIT fait
+		// ce test lui-même (MONO_ARCH_NEED_DIV_CHECK, pas de division
+		// matérielle) : laisser SIGFPE à Mono ne masque donc rien (D25).
+		if (sigs[i] == SIGFPE && getenv ("PKPROBE_JIT"))
+			continue;
 		struct sigaction sa;
 		memset (&sa, 0, sizeof (sa));
 		sa.sa_handler = signal_guard;
@@ -473,6 +479,9 @@ probe_run (int argc, char **argv)
 	// PKPROBE_JIT=1 : JIT complet, deuxième point de mesure de G4.
 	if (getenv ("PKPROBE_JIT")) {
 		probe_log ("mode d'execution : JIT");
+		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
+		// SIGSEGV pour lever NullReferenceException (D25).
+		mono_jit_parse_options (1, (char *[]) { "--explicit-null-checks" });
 	} else {
 		probe_log ("mode d'execution : interpreteur");
 		mono_jit_set_aot_mode (MONO_AOT_MODE_INTERP_ONLY);
@@ -520,6 +529,16 @@ probe_run (int argc, char **argv)
 	char **margv = argv + 2;
 	rv = mono_jit_exec (domain, assembly, margc, margv);
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
+#ifdef __vita__
+	{
+		// Arène de code (D17) : en JIT complet, tout le code généré y va.
+		extern void mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak);
+		size_t size, used, peak;
+		mono_vita_jit_stats (&size, &used, &peak);
+		probe_log ("arene de code : %u Ko occupes, pic %u Ko, sur %u Ko", (unsigned) (used / 1024), (unsigned) (peak / 1024),
+			(unsigned) (size / 1024));
+	}
+#endif
 #ifndef __vita__
 	pinvoke_report ();
 #endif
