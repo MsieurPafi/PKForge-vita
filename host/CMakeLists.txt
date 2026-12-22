@@ -24,6 +24,8 @@ target_include_directories(pkprobe PRIVATE
 # AOT : objets et table d'enregistrement de tools/build-aot.sh.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
+include("${PKPROBE_ROOT}/host/dllpack.cmake")
+pkprobe_link_dllpack(pkprobe)
 
 set(MONO_MINI "${MONO_BUILD}/mono/mini")
 # Les composants sont trouvés par symbole à l'init : il faut tout lier.

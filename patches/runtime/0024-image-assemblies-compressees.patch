@@ -1,0 +1,86 @@
+From 9551dbcb2a141ea22cc1f3bf874bbd45f9861c25 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 17:15:18 +0000
+Subject: [PATCH] =?UTF-8?q?image=20:=20assemblies=20compress=C3=A9es,=20d?=
+ =?UTF-8?q?=C3=A9cod=C3=A9es=20par=20l'h=C3=B4te?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/mono/mono/metadata/image.c     |  9 +++++++++
+ src/mono/mono/utils/mono-filemap.c | 21 +++++++++++++++++++++
+ src/mono/mono/utils/mono-mmap.h    |  5 +++++
+ 3 files changed, 35 insertions(+)
+
+diff --git a/src/mono/mono/metadata/image.c b/src/mono/mono/metadata/image.c
+index 7c14b5a..713f1f3 100644
+--- a/src/mono/mono/metadata/image.c
++++ b/src/mono/mono/metadata/image.c
+@@ -1395,6 +1395,15 @@ mono_image_storage_open (const char *fname)
+ 	mono_refcount_init (storage, mono_image_storage_dtor);
+ 	storage->raw_buffer_used = TRUE;
+ 	storage->raw_data_len = GUINT64_TO_UINT32 (mono_file_map_size (filed));
++#ifndef HOST_WIN32
++	size_t unpacked_len = 0;
++	storage->raw_data = (char *)mono_file_map_unpack (fname, filed, &unpacked_len);
++	if (storage->raw_data) {
++		storage->raw_data_len = GUINT64_TO_UINT32 (unpacked_len);
++		/* Mémoire malloc : libérée comme une lecture par fileio. */
++		storage->fileio_used = TRUE;
++	} else
++#endif
+ 	storage->raw_data = (char*)mono_file_map (storage->raw_data_len, MONO_MMAP_READ|MONO_MMAP_PRIVATE, mono_file_map_fd (filed), 0, &storage->raw_data_handle);
+ #if defined(HAVE_MMAP) && !defined (HOST_WIN32)
+ 	if (!storage->raw_data) {
+diff --git a/src/mono/mono/utils/mono-filemap.c b/src/mono/mono/utils/mono-filemap.c
+index 0c4ac46..ab3e25e 100644
+--- a/src/mono/mono/utils/mono-filemap.c
++++ b/src/mono/mono/utils/mono-filemap.c
+@@ -85,6 +85,27 @@ mono_file_map_set_allocator (mono_file_map_alloc_fn alloc, mono_file_map_release
+ 	release_fn = release == NULL ? (mono_file_map_release_fn) free : release;
+ }
+ 
++static mono_file_map_unpack_fn unpack_fn;
++
++void
++mono_file_map_set_unpacker (mono_file_map_unpack_fn unpack)
++{
++	unpack_fn = unpack;
++}
++
++void *
++mono_file_map_unpack (const char *name, MonoFileMap *fmap, size_t *length)
++{
++	int fd = mono_file_map_fd (fmap);
++	void *data;
++	if (!unpack_fn)
++		return NULL;
++	data = unpack_fn (name, fd, (size_t)mono_file_map_size (fmap), length);
++	if (!data)
++		lseek (fd, 0, SEEK_SET);
++	return data;
++}
++
+ void *
+ mono_file_map_fileio (size_t length, int flags, int fd, guint64 offset, void **ret_handle)
+ {
+diff --git a/src/mono/mono/utils/mono-mmap.h b/src/mono/mono/utils/mono-mmap.h
+index 5a49853..0677bad 100644
+--- a/src/mono/mono/utils/mono-mmap.h
++++ b/src/mono/mono/utils/mono-mmap.h
+@@ -89,6 +89,11 @@ typedef void *(*mono_file_map_alloc_fn)   (size_t length);
+ typedef void  (*mono_file_map_release_fn) (void *addr);
+ 
+ MONO_API void mono_file_map_set_allocator (mono_file_map_alloc_fn alloc, mono_file_map_release_fn release);
++/* pkforge-vita : assemblies compressées. Le décodeur rend un tampon malloc et sa
++ * taille, ou NULL si le fichier n'est pas compressé. À poser avant l'init. */
++typedef void *(*mono_file_map_unpack_fn) (const char *name, int fd, size_t file_length, size_t *length);
++MONO_API void mono_file_map_set_unpacker (mono_file_map_unpack_fn unpack);
++void *mono_file_map_unpack (const char *name, MonoFileMap *fmap, size_t *length);
+ 
+ #endif /* __MONO_UTILS_MMAP_H__ */
+ 
+-- 
+2.43.0
+

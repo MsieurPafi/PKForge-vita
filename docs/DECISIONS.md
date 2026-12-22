@@ -249,3 +249,27 @@
 - **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
 - **État :** validé au run console 43. Un ajout de texte coûte 0,07 s, et le défilement n'a plus d'image de plus de 200 ms. C'est le réglage par défaut.
 - **Marge restante, non codée :** le banc montre que l'attente disparaît presque si l'atlas passe en RGBA (envoi 20 ms, dessin 0,1 ms) ou si un côté n'est pas une puissance de 2 (7 + 3 ms). La première option se fait dans l'hôte, la seconde demande un patch de Skia.
+
+## D28 — .dll compressées en LZ4 sur la console
+
+- **Contexte :** 4,5 s avant la première ligne de `Main` (runs 36 et 37), en JIT comme en AOT. 3,4 s passent entre l'ouverture de PkProbe et son début. Mono ouvre alors toutes les .dll référencées et les lit en entier : 27 Mo, dont 19 pour PKHeX.Core. Le temps colle avec une carte mémoire à environ 10 Mo/s, ce que la lecture de CoreLib (4,9 Mo en 0,4 s) suggère aussi.
+- **Options :**
+  - retirer du code ou des ressources de PKHeX : modifie le fork, gain limité ;
+  - mettre les .dll dans l'eboot : même quantité à lire au lancement ;
+  - ne lire que les pages utiles : impossible, la Vita n'a pas de `mmap` ;
+  - compresser les .dll.
+- **Choix :** LZ4 par blocs de 256 Ko (`tools/pack-dll.sh`, format dans `host/dllpack.h`). 48 Mo deviennent 20 Mo, PKHeX.Core passe de 19,2 à 6,0 Mo. zlib compresse un peu mieux (5,0 Mo) mais se décompresse bien plus lentement.
+  - Patch 0024 : Mono demande à l'hôte s'il sait décoder un fichier avant de le lire. Le contenu rendu est identique, donc le MVID aussi, et l'AOT ne voit pas la différence.
+  - Une .dll non compressée marche toujours. Un fichier abîmé donne une ligne `ERREUR` dans le log.
+  - LZ4 1.10.0 vient du dépôt officiel, vérifié par empreinte (`tools/fetch-lz4.sh`).
+- **Contraintes :** un eboot sans ce patch ne lit pas les .dll compressées : l'eboot et `lib/` s'envoient ensemble. La mémoire ne baisse pas, Mono garde toujours le contenu complet.
+- « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.
+- **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant. Au run 40, `Main` commence à 2,8 s. La liste des .dll de `lib/` est lue dans `lib.txt`, car lister le dossier prenait 1,2 s. Au run 42, `Main` commence à 2,5 s.
+
+## D30 — Registres d8 à d15 restaurés faux après une exception (patch 0025)
+
+- **Contexte :** au run 38, l'hôte loguait un `temps total` absurde après une batterie. Reproduit sous qemu en JIT et en AOT, pas en interpréteur : après toute exception managée attrapée, les registres d8 à d15 sont faux au retour dans le code C, alors que l'ABI ARM impose de les préserver.
+- **Cause :** dans `get_throw_trampoline` (`exceptions-arm.c`), l'adresse de la zone où sont sauvés d0 à d15 est `sp + 8`, mais la zone de paramètres réservée au-dessous est alignée et plus grande. Mono relit donc les registres décalés.
+- **Options :** sauver d8 à d15 dans l'hôte autour de chaque appel managé (à refaire dans chaque callback) ; corriger l'adresse.
+- **Choix :** corriger l'adresse, `sp + param_size`. L'hôte place un motif dans d8 à d15 avant `Main` et logue une `ERREUR` s'il a changé.
+- D29 est réservée par le chantier mémoire et GPU.

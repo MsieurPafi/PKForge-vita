@@ -12,7 +12,8 @@
 #         tools/g0-arm.sh build
 #         tools/g0-arm.sh run interp|jit|aot <App> [args managés...]
 #         tools/g0-arm.sh profile <App> [args managés...]
-#            -> managed/<App>/<App>.aotprofile, repris par tools/build-aot.sh
+#            -> managed/<App>/<App>.aotprofile, repris par tools/build-aot.sh,
+#               et <App>.preload, repris par tools/build-host.sh
 # Paquets Ubuntu : qemu-user g++-arm-linux-gnueabihf ninja-build clang
 set -euo pipefail
 
@@ -58,6 +59,7 @@ skia() {
 
 build() {
   "$ROOT/tools/prepare-runtime-src.sh"
+  "$ROOT/tools/fetch-lz4.sh"
   mkdir -p "$OUT/app/lib"
   # -O2 et pas -O3 : avec le GCC 13 ARM d'Ubuntu, -O3 casse read_enum_value
   # (icall.c), voir D26. Mêmes options que CONFIG=Release sur la Vita.
@@ -128,6 +130,11 @@ profile() {
   [ -s "$tmp" ] || { echo "ERREUR : profil vide" >&2; tail -5 "$OUT/profile-$app.log" >&2; exit 1; }
   mv "$tmp" "$out"; chmod 644 "$out"
   log "${out#$ROOT/} : $(wc -c < "$out" | tr -d ' ') octets"
+  # <App>.preload : .dll ouvertes, dans l'ordre (host/dllpreload.h).
+  local list="$ROOT/managed/$app/$app.preload" seen; seen="$(mktemp)"
+  (PKPROBE_PRELOAD_OUT="$seen" run aot "$app" "$@") > "$OUT/preload-$app.log" 2>&1 || true
+  awk '!vu[$0]++' "$seen" > "$list"
+  log "${list#$ROOT/} : $(wc -l < "$list" | tr -d ' ') .dll"
 }
 
 case "${1:-}" in
