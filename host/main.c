@@ -467,6 +467,12 @@ probe_run (int argc, char **argv)
 #endif
 	cpu_apply ();
 #ifdef PKPROBE_HAVE_SKIA_GPU
+	// PKPROBE_GL_DRAWBENCH=1 : coût du premier dessin d'une texture, avant Mono (D32).
+	if (getenv ("PKPROBE_GL_DRAWBENCH")) {
+		if (gpu_init () != 0)
+			return 1;
+		gpu_drawbench ();
+	}
 	// PKPROBE_GPU_EARLY=1 : charge le pilote avant Mono, pour une app qui ne
 	// dessine pas (PkProbe) : le code de PKForge et le pilote ensemble (D29).
 	if (getenv ("PKPROBE_GPU_EARLY") && gpu_init () != 0)

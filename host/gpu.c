@@ -972,3 +972,111 @@ gpu_texbench (void)
 	__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
 	free (data);
 }
+
+// ---------------------------------------------------------------------------
+// Banc du premier dessin (D32). Au run 41, le premier dessin après l'envoi
+// d'une texture neuve coûte 275 ms en 1024x1024 et 1,2 s en 2048x2048 : il
+// semble suivre le nombre de texels. On mesure ce coût selon la taille, le
+// format et la forme (puissance de 2 ou non), puis une mise à jour partielle
+// d'une texture déjà dessinée et le dessin qui la suit.
+
+static GLuint
+drawbench_program (void)
+{
+	static const char *vs = "attribute vec2 p; varying vec2 t; void main () { t = p * 0.5 + 0.5; gl_Position = vec4 (p, 0.0, 1.0); }";
+	static const char *fs = "precision mediump float; varying vec2 t; uniform sampler2D s; void main () { gl_FragColor = texture2D (s, t); }";
+	GLuint prog = glCreateProgram ();
+	const char *src[2] = { vs, fs };
+	for (int i = 0; i < 2; i++) {
+		GLuint sh = glCreateShader (i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+		glShaderSource (sh, 1, &src[i], NULL);
+		glCompileShader (sh);
+		glAttachShader (prog, sh);
+		glDeleteShader (sh);
+	}
+	glBindAttribLocation (prog, 0, "p");
+	glLinkProgram (prog);
+	GLint ok = 0;
+	glGetProgramiv (prog, GL_LINK_STATUS, &ok);
+	if (!ok) {
+		probe_log ("gl banc dessin : ERREUR, programme refuse");
+		glDeleteProgram (prog);
+		return 0;
+	}
+	return prog;
+}
+
+// Un dessin plein écran ; rend le temps de l'appel, et celui du glFinish.
+static double
+drawbench_draw (double *finish)
+{
+	double t0 = stat_now ();
+	__real_glDrawArrays (GL_TRIANGLE_STRIP, 0, 4);
+	double t1 = stat_now ();
+	__real_glFinish ();
+	*finish = stat_now () - t1;
+	return t1 - t0;
+}
+
+void
+gpu_drawbench (void)
+{
+	static const struct { GLenum fmt; const char *name; int bpp, w, h; } cases[] = {
+		{ GL_ALPHA, "ALPHA", 1, 256, 256 },   { GL_ALPHA, "ALPHA", 1, 512, 512 },
+		{ GL_ALPHA, "ALPHA", 1, 1024, 1024 }, { GL_ALPHA, "ALPHA", 1, 2048, 2048 },
+		{ GL_ALPHA, "ALPHA", 1, 512, 500 },   { GL_ALPHA, "ALPHA", 1, 1000, 1000 },
+		{ GL_ALPHA, "ALPHA", 1, 1024, 1000 }, { GL_LUMINANCE, "LUMINANCE", 1, 1024, 1024 },
+		{ GL_RGBA, "RGBA", 4, 512, 512 },     { GL_RGBA, "RGBA", 4, 1024, 1024 },
+		{ GL_RGBA, "RGBA", 4, 1000, 1000 } };
+	static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+	unsigned char *data = malloc ((size_t) 2048 * 2048);
+	GLuint prog = data ? drawbench_program () : 0;
+	if (!prog) {
+		probe_log ("gl banc dessin : ERREUR, abandon");
+		free (data);
+		return;
+	}
+	for (size_t i = 0; i < (size_t) 2048 * 2048; i++)
+		data[i] = (unsigned char) (i * 7);
+	glUseProgram (prog);
+	glUniform1i (glGetUniformLocation (prog, "s"), 0);
+	glBindBuffer (GL_ARRAY_BUFFER, 0);
+	glVertexAttribPointer (0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+	glEnableVertexAttribArray (0);
+	__real_glActiveTexture (GL_TEXTURE0);
+	__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
+	for (unsigned c = 0; c < sizeof (cases) / sizeof (cases[0]); c++) {
+		GLuint tex;
+		GLenum fmt = cases[c].fmt;
+		double fin1, fin2, fin3, fin4;
+		while (glGetError ())
+			;
+		__real_glGenTextures (1, &tex);
+		__real_glBindTexture (GL_TEXTURE_2D, tex);
+		__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		// Obligatoire en ES 2 pour une taille qui n'est pas une puissance de 2.
+		__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		double t = stat_now ();
+		__real_glTexImage2D (GL_TEXTURE_2D, 0, (GLint) fmt, cases[c].w, cases[c].h, 0, fmt, GL_UNSIGNED_BYTE, data);
+		double up = stat_now () - t;
+		double d1 = drawbench_draw (&fin1);
+		double d2 = drawbench_draw (&fin2);
+		t = stat_now ();
+		__real_glTexSubImage2D (GL_TEXTURE_2D, 0, 32, 32, 64, 64, fmt, GL_UNSIGNED_BYTE, data);
+		double sub = stat_now () - t;
+		double d3 = drawbench_draw (&fin3);
+		double d4 = drawbench_draw (&fin4);
+		GLenum err = glGetError ();
+		__real_glDeleteTextures (1, &tex);
+		probe_log ("gl banc dessin %-9s %4dx%-4d : envoi %.1f, dessin 1 %.1f + %.1f, dessin 2 %.1f + %.1f, partiel 64 %.1f, dessin 3 %.1f + %.1f, dessin 4 %.1f + %.1f ms%s",
+			cases[c].name, cases[c].w, cases[c].h, up, d1, fin1, d2, fin2, sub, d3, fin3, d4, fin4, err ? ", ERREUR GL" : "");
+	}
+	__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+	__real_glBindTexture (GL_TEXTURE_2D, 0);
+	glDisableVertexAttribArray (0);
+	glUseProgram (0);
+	glDeleteProgram (prog);
+	free (data);
+}
