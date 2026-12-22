@@ -1,5 +1,34 @@
 # Journal
 
+## 22/12/2026 — AOT : le code compilé d'avance tourne en émulateur ARM, eboot Vita lié (pas encore de run console)
+
+Décision et détails : D26. Rien n'a tourné sur la console dans cette session.
+
+- **G0-ARM** (qemu-arm, runtime `-O2`) :
+  - Batterie : interpréteur 40/40, JIT 39/40, AOT 39/40. Le seul FAIL est `exceptions.cctor`, l'écart connu (D25).
+  - PkProbe avec une copie de la save et `box1.pk3` : G3 et G5 OK en JIT et en AOT.
+  - Temps sous qemu, à prendre comme des ordres de grandeur :
+
+| | JIT | AOT |
+|---|---|---|
+| Légalité à froid | 3 432 ms | 1 316 ms |
+| `SaveEngine.Open` | 3 598 ms | 1 271 ms |
+| Total PkProbe | 11 974 ms | 4 361 ms |
+| Méthodes compilées sur place | 4 288 | 372 |
+
+- **G0 (x64)** avec les patchs 0022 et 0023 : 40/40 en interpréteur, 39/40 en JIT, comme avant.
+- **Eboot Vita** (`AOT=1 CONFIG=Release`) : 21 modules, 45,3 Mo de code, `vita-elf-create` accepte les relocations, eboot de 18 Mo.
+- **À savoir :** les runs console 1 à 35 utilisaient un runtime en Debug (`-O0`). Le prochain run mesure d'abord le JIT en Release, sans quoi le gain de l'AOT serait surestimé.
+- Corrigé au passage : `vita/empty` ne se liait plus (place des données SCE, comme `vita/host`), et l'hôte Vita ne compilait pas sans Skia (`tls_probe`).
+
+**Prochain run (36), à 333 MHz comme le 35b, même eboot, arène de 8 Mo :**
+
+1. `Hello` en AOT avec `PKPROBE_AOT_LOG=1` : on attend « Found statically linked AOT module » et « image … found », puis `Hello` qui rend 0. Échec : « is unusable », ou une ligne `methodes : 0 prises dans l'AOT`.
+2. `Battery` en AOT : 39/40 attendu, avec un arrêt possible dans `threadpool.gc` (bug connu du run 35a).
+3. `PkProbe` en JIT puis en AOT : G3 et G5 OK. À comparer : légalité à froid, `SaveEngine.Open`, mémoire du processus, ligne `methodes`.
+
+Un crash avant la première ligne de log voudrait dire que l'eboot ne se charge pas (taille ou relocations).
+
 ## 22/12/2026 — Runs console 35b et 35c : mesures en JIT
 
 Build 3944a7d (patches 0020, 0021). Les deux runs vont au bout, code 0, sans dump. Save : copie du run 10 (sha256 5e9ee9da…), sorties en `*.out.sav`.

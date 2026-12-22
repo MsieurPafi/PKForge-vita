@@ -193,3 +193,21 @@
 - **Ajout (run 28a, 4e approche validée par Côme) :** patch 0015 : `sceKernelSyncVMDomain` se fait sous le verrou des écritures, domaine ouvert, et les 12 premiers Sync sont logués (thread, adresse, taille, retour).
 
 - **Runs 26 à 35 (console) :** le crash du JIT venait de `__thread` partagé entre threads (emutls de la libgcc VitaSDK, confirmé par un test de l'hôte au run 34a). Le propriétaire de la fenêtre d'écriture est maintenant identifié par `sceKernelGetThreadId` (patch 0020). Le JIT a ensuite révélé un bug latent de sgen, qui libérait le milieu d'un lot memalign ; la Vita rejoint Windows et PS4 et garde ses blocs vides (patch 0021). Résultat : PkProbe en JIT 8 à 30 fois plus rapide (run 35b). Reste `threadpool.gc` (stop-the-world coopératif). Choix : patches gardés, l'interpréteur reste le mode par défaut, le JIT s'active par `PKPROBE_JIT=1`.
+
+## D26 — AOT : code compilé d'avance lié dans l'eboot, JIT pour le reste
+
+- **Contexte :** en JIT, le premier contrôle de légalité et l'ouverture de la save prennent encore 17,7 s chacun (run 35b), presque tout en compilation. Côme a demandé de passer à l'AOT (22/12/2026). Cette demande lève, pour ce chantier, la limite « pas d'AOT complet » de la règle 8 de CLAUDE.md et du périmètre de PLAN.md (option C).
+- **Options (mode de `mono-aot-cross`) :**
+  - `full` ou `hybrid` : tout est compilé d'avance, wrappers compris. PKHeX.Core seule fait 29 Mo, et l'objet de CoreLib n'est pas sorti (cause non cherchée). Trop gros pour 256 Mo de mémoire.
+  - `interp` : seulement les trampolines, aucun gain.
+  - `normal` : ce qui est compilable l'est, le JIT (qui marche sur la console) prend le reste.
+- **Choix : mode `normal`, avec un profil.**
+  - **Compilateur :** `tools/build-aot-cross.sh`, au même commit que le runtime, cible `armv7-vita-eabi` (patch 0022 : la Vita suit les choix d'Android, sans débogueur ni pièges matériels). Les offsets des structures viennent du vrai compilateur de la cible (`tools/gen-aot-offsets.sh`).
+  - **Modules :** 14 assemblies de la BCL et toutes celles des apps, liées en statique et enregistrées par `mono_aot_register_module` : 45,3 Mo de code, eboot de 18 Mo une fois compressé.
+  - **Profil :** l'AOT ne devine pas toutes les instances génériques sur des types valeur. `tools/g0-arm.sh profile` note celles que le JIT compile, dans `managed/<App>/<App>.aotprofile` (versionné). PkProbe : 3673 méthodes prises dans l'AOT, 372 compilées par le JIT, surtout des wrappers. À refaire quand le code des apps change beaucoup ; un profil en retard ne casse rien.
+  - **Activation :** `AOT=1 tools/build-host.sh`, puis `PKPROBE_AOT=1` dans `app.txt`. Le même eboot tourne aussi en JIT ou en interpréteur.
+- **Contraintes :**
+  - Le runtime compare le MVID des .dll à celui des modules : l'eboot et `build/vita/app/` viennent du même build et s'envoient ensemble.
+  - Mémoire : tas newlib à 128 Mo au lieu de 192. Avec le pilote PVR (73 Mo) ça ne tient pas, `build-host.sh` refuse `AOT=1 GPU=1`. Piste : `AOT_PROFILE_ONLY=1`, qui ne garde que les méthodes du profil (pas encore essayé).
+- **Runtime en Release, `-O2` :** toutes les mesures console jusqu'au run 35 viennent d'un runtime en Debug (`-O0`), le défaut des scripts. La comparaison AOT / JIT se fait donc avec un JIT remesuré en Release. Pas de `-O3` (défaut de CMake) : avec GCC 13 ARM (G0-ARM), il casse `read_enum_value` (assertion `icall.c:3712`), dans tous les modes ; en `-O2` les mêmes tests passent.
+- **G0-ARM (`tools/g0-arm.sh`) :** le runtime en config Vita, compilé pour Linux ARM et lancé par `qemu-arm`, avec le même compilateur AOT et les mêmes .dll que la console. G0 (x64) ne dit rien du code ARM. Il ne valide ni les relocations de `vita-elf-create`, ni la mémoire, ni les temps (règle 1).
