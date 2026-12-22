@@ -1,5 +1,34 @@
 # Journal
 
+## 22/12/2026 — Run console 36 : l'AOT tourne sur la Vita, PkProbe en 15 s
+
+Commit c27cd25, un seul eboot (`AOT=1 CONFIG=Release`, sha256 53a03aa0…), 333 MHz, arène de 8 Mo. Un passage par mode.
+
+| PkProbe | JIT `-O0` (35b) | JIT `-O2` (36.3) | AOT `-O2` (36.4) |
+|---|---|---|---|
+| Légalité à froid | 17 702 ms | 8 510 ms | 3 761 ms |
+| `SaveEngine.Open` | 17 681 ms | 7 993 ms | 3 567 ms |
+| Légalité à chaud, moyenne | 28,8 ms | 14,3 ms | 6,0 ms |
+| Début de PkProbe | 7 207 ms | 4 256 ms | 4 501 ms |
+| Total | 64 951 ms | 30 190 ms | 15 055 ms |
+| Mémoire du processus | 75 Mo | 75 Mo | 77 Mo |
+
+Le code AOT de l'eboot n'est pas forcément compté dans la mémoire du processus.
+
+- **36.1, Hello en AOT** : les images AOT sont trouvées, aucune refusée ; 270 méthodes AOT, 57 JIT.
+- **36.2, Battery en AOT** : 38 PASS et 1 FAIL (`exceptions.cctor`, D25), puis arrêt dans `threadpool.gc`, le dernier test. G2 n'est donc pas validé en AOT. Même assertion et même pile qu'au run 35a (`sgen_stop_world` → `unified_suspend_stop_world` → `mono_thread_info_get_suspend_state`).
+- **36.3 et 36.4, PkProbe en JIT puis en AOT** : G3 et G5 OK, 31 Pokémon légaux sur 31.
+- Le démarrage (4,5 s avant `Main`) ne profite pas de l'AOT.
+
+```
+[  14054.5] legalite : 31 analyses, premiere (a froid) 3760.7 ms, moyenne a chaud 6.0 ms
+[  15058.8] methodes : 3670 prises dans l'AOT, 372 compilees par le JIT
+[  15062.5] arene de code : 384 Ko occupes, pic 384 Ko, sur 8192 Ko
+[   7638.3] mono[-:error] Cannot read suspend state when target 0x86506888 is in the ASYNC_SUSPEND_REQUESTED state   (Battery)
+```
+
+**Suite :** `threadpool.gc` est le dernier bug connu du runtime, commun au JIT et à l'AOT. Ensuite, le démarrage.
+
 ## 22/12/2026 — AOT : le code compilé d'avance tourne en émulateur ARM, eboot Vita lié (pas encore de run console)
 
 Décision et détails : D26. Rien n'a tourné sur la console dans cette session.
