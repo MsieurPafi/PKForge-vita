@@ -572,6 +572,20 @@ vita_read_app (char *line, size_t size, char **argv, int max)
 	return argc;
 }
 
+// Run 20 : la Vita s'est verrouillée pendant un long run, écran noir et app
+// figée. Ce thread empêche la mise en veille et l'extinction de l'écran.
+static void *
+vita_keep_awake (void *arg)
+{
+	(void) arg;
+	for (;;) {
+		sceKernelPowerTick (SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		sceKernelPowerTick (SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
+		sceKernelDelayThread (5 * 1000 * 1000);
+	}
+	return NULL;
+}
+
 int
 main (void)
 {
@@ -600,6 +614,9 @@ main (void)
 		sceClibPrintf ("[pkprobe] pthread_create a echoue\n");
 		sceKernelExitProcess (1);
 	}
+	pthread_t awake;
+	if (pthread_create (&awake, NULL, vita_keep_awake, NULL) != 0)
+		sceClibPrintf ("[pkprobe] thread de veille non cree\n");
 	pthread_join (thread, NULL);
 	probe_log ("fin : code %d. Appuie sur une touche pour quitter (sortie seule dans 30 s).", run.rv);
 	pinvoke_report ();
