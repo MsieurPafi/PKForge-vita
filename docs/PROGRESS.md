@@ -1,5 +1,23 @@
 # Journal
 
+## 22/12/2026 — Run console 42 : `Main` à 2,5 s grâce à `lib.txt`
+
+Commit 6e6543a, eboot sha256 f9ad3fd6…, `-O2`, 333 MHz, un passage par test, aucun dump, aucune ligne `ERREUR`.
+
+- **42.1, PkProbe en AOT** : `Main` commence à 2 464 ms (2 766 ms au run 40, 4 618 ms au run 37), 13,3 s au total, G3 et G5 OK, légalité à froid 4,0 s, à chaud 6,2 ms, 77 Mo.
+- **42.2, Battery en AOT** : 40 PASS, 1 FAIL (`exceptions.cctor`, D25).
+- `lib.txt` fait gagner 0,3 s et non 1,2 s : la liste est prête à 277 ms au lieu de 1 220 ms, mais l'init de Mono et l'ouverture de l'app se font alors pendant que les .dll arrivent encore, et prennent plus de temps.
+- 33 .dll sur 34 viennent du préchargement : Mono a demandé la dernière avant que le thread de lecture l'ait commencée, et l'a lue lui-même (42 ms). C'est le comportement prévu.
+
+```
+[    276.5] TPA : 172 assemblies dans lib/ (lib.txt) + PkProbe.dll
+[    913.6] G1a: mono_jit_init_version ok en 585.7 ms
+[   2463.9] PkProbe : debut (mono), memoire 50 Mo
+[  13325.1] .dll compressees : 34 lues, dont 33 prechargees (0 en trop), 13103 Ko -> 34658 Ko, en 42 ms
+```
+
+**Suite :** le plus long est maintenant la première analyse de légalité (4,0 s) et `SaveEngine.Open` (3,6 s).
+
 ## 22/12/2026 — Run console 40 : `Main` à 2,8 s, registres d8 à d15 corrigés
 
 Commit 278529a, eboot sha256 c291bbf4…, `-O2`, 333 MHz, param.sfo à 365 Mo (run 39), un passage par test, aucun dump, aucune ligne `ERREUR`.

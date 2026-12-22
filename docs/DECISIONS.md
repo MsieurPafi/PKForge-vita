@@ -234,7 +234,7 @@
   - LZ4 1.10.0 vient du dépôt officiel, vérifié par empreinte (`tools/fetch-lz4.sh`).
 - **Contraintes :** un eboot sans ce patch ne lit pas les .dll compressées : l'eboot et `lib/` s'envoient ensemble. La mémoire ne baisse pas, Mono garde toujours le contenu complet.
 - « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.
-- **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant. Au run 40, `Main` commence à 2,8 s. La liste des .dll de `lib/` est lue dans `lib.txt`, car lister le dossier prenait 1,2 s.
+- **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant. Au run 40, `Main` commence à 2,8 s. La liste des .dll de `lib/` est lue dans `lib.txt`, car lister le dossier prenait 1,2 s. Au run 42, `Main` commence à 2,5 s.
 
 ## D30 — Registres d8 à d15 restaurés faux après une exception (patch 0025)
 
