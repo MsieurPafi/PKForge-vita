@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 17:16:51 +0000
+Subject: [PATCH] Chevrons : un seul chemin par direction, construit une fois
+
+---
+ src/PKForge.Chrome/StoragePaint.cs | 41 ++++++++++++++++++++----------
+ 1 file changed, 27 insertions(+), 14 deletions(-)
+
+diff --git a/src/PKForge.Chrome/StoragePaint.cs b/src/PKForge.Chrome/StoragePaint.cs
+index 77bfc25..b15a12d 100644
+--- a/src/PKForge.Chrome/StoragePaint.cs
++++ b/src/PKForge.Chrome/StoragePaint.cs
+@@ -255,27 +255,40 @@ public static class StoragePaint
+     public static SKRect BannerRect(SKRect header, float unit) =>
+         new(header.Left + 142f * unit, header.Top, header.Right - 140f * unit, header.Bottom);
+ 
+-    /// <summary>A double chevron pointing left (-1) or right (1).</summary>
+-    public static void Chevron(SKCanvas c, float cx, float cy, int direction, float unit, bool enabled = true)
++    // One path per direction, in design units around (0, 0), built once: a GPU canvas keys the
++    // mask of a path on the path object, so a new one each frame is rasterised and uploaded again.
++    private static readonly SKPath ChevronLeft = ChevronPath(-1);
++    private static readonly SKPath ChevronRight = ChevronPath(1);
++
++    private static SKPath ChevronPath(int direction)
+     {
+-        var thickness = 11f * unit;
+-        var arm = 18f * unit;
+-        using var path = new SKPath();
+-        foreach (var offset in new[] { -16f, 14f })
++        const float thickness = 11f;
++        const float arm = 18f;
++        var path = new SKPath();
++        foreach (var ox in new[] { -16f, 14f })
+         {
+-            var ox = cx + offset * unit;
+             var back = ox - direction * arm / 2;
+             var tip = ox + direction * arm / 2;
+-            path.MoveTo(back, cy - arm);
+-            path.LineTo(back + direction * thickness, cy - arm);
+-            path.LineTo(tip + direction * thickness, cy);
+-            path.LineTo(back + direction * thickness, cy + arm);
+-            path.LineTo(back, cy + arm);
+-            path.LineTo(tip, cy);
++            path.MoveTo(back, -arm);
++            path.LineTo(back + direction * thickness, -arm);
++            path.LineTo(tip + direction * thickness, 0);
++            path.LineTo(back + direction * thickness, arm);
++            path.LineTo(back, arm);
++            path.LineTo(tip, 0);
+             path.Close();
+         }
++        return path;
++    }
++
++    /// <summary>A double chevron pointing left (-1) or right (1).</summary>
++    public static void Chevron(SKCanvas c, float cx, float cy, int direction, float unit, bool enabled = true)
++    {
+         using var ink = Fill(enabled ? Pksm.Ink : Pksm.Ink.WithAlpha(0x40));
+-        c.DrawPath(path, ink);
++        c.Save();
++        c.Translate(cx, cy);
++        c.Scale(unit);
++        c.DrawPath(direction < 0 ? ChevronLeft : ChevronRight, ink);
++        c.Restore();
+     }
+ 
+     // ---------- Multi-select: the sweep and the carried group ----------

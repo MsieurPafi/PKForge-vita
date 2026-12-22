@@ -51,13 +51,17 @@ target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
 # Toujours au moins 16 Ko entre le code et les données, pour les données SCE
 # de vita-elf-create (voir sce-reserve.ld).
 target_link_options(pkprobe PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce-reserve.ld")
-target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub)
+target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub)
 # AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)
+# Budget mémoire étendu (D29) : 365 Mo de mémoire principale au lieu de 256.
+# Lu dans le param.sfo de l'app installée, pas dans l'eboot : après ce
+# changement, il faut réinstaller le VPK une fois.
+set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
 vita_create_vpk(pkprobe.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME})

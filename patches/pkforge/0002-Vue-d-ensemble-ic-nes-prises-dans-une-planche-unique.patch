@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 17:16:51 +0000
+Subject: [PATCH] =?UTF-8?q?Vue=20d'ensemble=20:=20ic=C3=B4nes=20prises=20d?=
+ =?UTF-8?q?ans=20une=20planche=20unique=20(facultatif)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.Chrome/BankOverviewPaint.cs | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/src/PKForge.Chrome/BankOverviewPaint.cs b/src/PKForge.Chrome/BankOverviewPaint.cs
+index 3494f9b..e3fabaf 100644
+--- a/src/PKForge.Chrome/BankOverviewPaint.cs
++++ b/src/PKForge.Chrome/BankOverviewPaint.cs
+@@ -9,6 +9,9 @@ namespace PKForge.Chrome;
+ /// icon's own 40×30 pixels; null for a box icon.</param>
+ /// <param name="Capacity">How many Pokémon the box holds: 30, or 20 in Gen 1 and 2.</param>
+ /// <param name="Marked">The box is one of those the next action applies to.</param>
++/// <param name="Sheet">One image holding the box icons, drawn instead of <paramref name="Icons"/>: a GPU
++/// canvas then draws them all from a single texture instead of one per icon.</param>
++/// <param name="SheetCells">Where each slot's icon sits in <paramref name="Sheet"/>; null for an empty slot.</param>
+ public sealed record BankOverviewCard(
+     int Box,
+     string Name,
+@@ -21,7 +24,9 @@ public sealed record BankOverviewCard(
+     SKColor Tone,
+     IReadOnlyList<SKRect?>? Places = null,
+     int Capacity = 30,
+-    bool Marked = false);
++    bool Marked = false,
++    SKImage? Sheet = null,
++    IReadOnlyList<SKRect?>? SheetCells = null);
+ 
+ /// <summary>A run of boxes under one heading: a group, or the boxes in none (Title null).
+ /// <paramref name="Heading"/> false draws the run without a heading (a bank with no groups).</summary>
+@@ -316,7 +321,15 @@ public static class BankOverviewPaint
+         }
+         var cellW = (body.Width - 12f) / SlotColumns;
+         var cellH = (body.Height - 10f) / SlotRows;
+-        for (var slot = 0; slot < card.Icons.Count && slot < SlotColumns * SlotRows; slot++)
++        if (card.Sheet is { } sheet && card.SheetCells is { } cells)
++            for (var slot = 0; slot < cells.Count && slot < SlotColumns * SlotRows; slot++)
++            {
++                if (cells[slot] is not { } cell) continue;
++                var cx = body.Left + 6f + (slot % SlotColumns + 0.5f) * cellW;
++                var cy = body.Top + 5f + (slot / SlotColumns + 0.5f) * cellH;
++                c.DrawImage(sheet, cell, new SKRect(cx - cell.Width, cy - cell.Height, cx + cell.Width, cy + cell.Height), Nearest);
++            }
++        else for (var slot = 0; slot < card.Icons.Count && slot < SlotColumns * SlotRows; slot++)
+         {
+             if (card.Icons[slot] is not { } icon) continue;
+             var cx = body.Left + 6f + (slot % SlotColumns + 0.5f) * cellW;
