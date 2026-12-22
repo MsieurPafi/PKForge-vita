@@ -30,6 +30,7 @@ step() {
 
 build() {
   "$ROOT/tools/prepare-runtime-src.sh"
+  "$ROOT/tools/fetch-lz4.sh"
   mkdir -p "$OUT/app/lib"
   # -O2 et pas -O3 : avec le GCC 13 ARM d'Ubuntu, -O3 casse read_enum_value
   # (icall.c), voir D26. Mêmes options que CONFIG=Release sur la Vita.

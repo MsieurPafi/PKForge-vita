@@ -18,6 +18,8 @@
 #   GPU=1 : U2, hôte lié au build GPU de Skia (build/vita/skia-gl, GPU=1
 #   tools/build-skia.sh) et à PVR_PSP2 (tools/fetch-pvr.sh) ; les modules
 #   du pilote vont dans app/module/ (-> ux0:data/pkprobe/module).
+#   PACK_DLL=0 : envoie les .dll telles quelles, au lieu de les compresser en
+#   LZ4 (D28, tools/pack-dll.sh).
 #   AOT=1 : lie dans l'eboot le code ARM de la BCL et des apps (tools/build-aot.sh),
 #   utilisé avec PKPROBE_AOT=1 dans app.txt. L'eboot et tout build/vita/app/
 #   (lib/ comprise) viennent du même build et s'envoient ensemble.
@@ -76,6 +78,13 @@ if [ "${AOT:-0}" = 1 ]; then
   AOT_DIR="$OUT/aot"
   "$ROOT/tools/build-aot-cross.sh"
   "$ROOT/tools/build-aot.sh" "$OUT/app" "$AOT_DIR"
+fi
+
+if [ "${PACK_DLL:-1}" = 1 ]; then
+  # Après l'AOT, qui lit les .dll d'origine.
+  "$ROOT/tools/pack-dll.sh" "$OUT/app" "$OUT/app/lib"
+else
+  "$ROOT/tools/fetch-lz4.sh"
 fi
 
 log "eboot de l'hôte (vita/host), configuration $CONFIG"

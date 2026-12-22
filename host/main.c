@@ -36,6 +36,8 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+#include "dllpack.h"
+#include <fcntl.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
@@ -123,6 +125,80 @@ mono_log_cb (const char *domain, const char *level, const char *message, mono_bo
 	probe_log ("mono[%s:%s] %s", domain ? domain : "-", level ? level : "-", message);
 	if (fatal)
 		abort ();
+}
+
+// ---------------------------------------------------------------------------
+// .dll compressées (D28).
+
+static struct { int files; size_t packed, raw; double ms; } g_unpacked;
+
+static void *
+unpack_dll (int fd, size_t file_length, size_t *length)
+{
+	double t = now_ms ();
+	dllpack_error = NULL;
+	void *data = dllpack_read (fd, file_length, length);
+	if (dllpack_error)
+		probe_log ("ERREUR : .dll compressee illisible (%s, %u octets)", dllpack_error, (unsigned) file_length);
+	if (data) {
+		g_unpacked.files++;
+		g_unpacked.packed += file_length;
+		g_unpacked.raw += *length;
+		g_unpacked.ms += now_ms () - t;
+	}
+	return data;
+}
+
+static void
+log_unpacked (void)
+{
+	probe_log (".dll compressees : %d lues, %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
+		(unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+}
+
+// PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
+// puis lecture et décompression. Deux passes, pour voir un éventuel cache.
+static void
+io_bench (const char *path)
+{
+	static const struct { const char *name; size_t align, chunk; } modes[] = {
+		{ "d'un bloc, malloc", 0, 0 }, { "d'un bloc, aligne 64", 64, 0 },
+		{ "par 64 Ko, aligne 64", 64, 64 * 1024 }, { "par 1 Mo, aligne 64", 64, 1024 * 1024 } };
+	int fd = open (path, O_RDONLY);
+	if (fd < 0) {
+		probe_log ("io : %s illisible", path);
+		return;
+	}
+	size_t size = (size_t) lseek (fd, 0, SEEK_END), length = 0;
+	for (int pass = 1; pass <= 2; pass++) {
+		for (size_t m = 0; m < sizeof (modes) / sizeof (modes[0]); m++) {
+			char *mem = malloc (size + 64);
+			if (!mem)
+				break;
+			// Sans alignement : décalé exprès de 8 octets.
+			char *buf = (char *) (((uintptr_t) mem + 63) & ~(uintptr_t) 63) + (modes[m].align ? 0 : -8);
+			if (buf < mem)
+				buf += 64;
+			size_t chunk = modes[m].chunk ? modes[m].chunk : size, done = 0;
+			lseek (fd, 0, SEEK_SET);
+			double t = now_ms ();
+			while (done < size) {
+				ssize_t r = read (fd, buf + done, size - done < chunk ? size - done : chunk);
+				if (r <= 0)
+					break;
+				done += (size_t) r;
+			}
+			double ms = now_ms () - t;
+			probe_log ("io %d : %s : %u Ko en %.0f ms, %.1f Mo/s", pass, modes[m].name, (unsigned) (done / 1024), ms, done / ms / 1000);
+			free (mem);
+		}
+		lseek (fd, 0, SEEK_SET);
+		double t = now_ms ();
+		void *data = dllpack_read (fd, size, &length);
+		probe_log ("io %d : lecture et LZ4 : %u Ko en %.0f ms", pass, (unsigned) ((data ? length : 0) / 1024), now_ms () - t);
+		free (data);
+	}
+	close (fd);
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +551,11 @@ probe_run (int argc, char **argv)
 		// Mode d'exécution (G4 : interpréteur, ou JIT complet avec PKPROBE_JIT=1).
 		getenv ("PKPROBE_AOT") ? "aot" : getenv ("PKPROBE_JIT") ? "jit" : "interp",
 	};
+	// D28 : .dll compressées par tools/pack-dll.sh, si l'app en a.
+	extern void mono_file_map_set_unpacker (void *(*unpack) (int fd, size_t file_length, size_t *length));
+	mono_file_map_set_unpacker (unpack_dll);
+	if (getenv ("PKPROBE_IO_BENCH"))
+		io_bench (getenv ("PKPROBE_IO_BENCH"));
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
 	probe_log ("monovm_initialize -> %d", rv);
 	if (rv != 0)
@@ -554,6 +635,7 @@ probe_run (int argc, char **argv)
 		return 1;
 	}
 	probe_log ("G1a: mono_jit_init_version ok en %.1f ms", now_ms () - t_init);
+	log_unpacked ();
 
 #ifndef __vita__
 	if (!getenv ("PKPROBE_ALLOW_SIGNALS"))
@@ -578,6 +660,7 @@ probe_run (int argc, char **argv)
 	int margc = argc - 2;
 	char **margv = argv + 2;
 	rv = mono_jit_exec (domain, assembly, margc, margv);
+	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	{
 		// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot,

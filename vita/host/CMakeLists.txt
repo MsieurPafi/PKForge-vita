@@ -55,6 +55,8 @@ target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysm
 # AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
+include("${PKPROBE_ROOT}/host/dllpack.cmake")
+pkprobe_link_dllpack(pkprobe)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)
