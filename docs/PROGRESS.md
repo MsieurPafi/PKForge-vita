@@ -1,5 +1,21 @@
 # Journal
 
+## 22/12/2026 — Run 39 préparé : la vue des boîtes en AOT et au GPU, avec 365 Mo
+
+Décision : D29. Rien n'a tourné sur la console pour cette entrée.
+
+- Un seul eboot avec toute la BCL utile, PKHeX, PKForge, SkiaProbe, PkProbe et Battery en AOT, plus Skia Ganesh et PVR_PSP2 : 59 Mo de code et de données.
+- G0-ARM (raster, `qemu-arm`) : SkiaProbe en AOT va au bout, 1 924 méthodes prises dans l'AOT, 407 en JIT, image à 3 niveaux près de celle de G0.
+- G0 (x64, GLES2 par Mesa, JIT) : U2 OK, aucun envoi de texture par image en statique une fois la vue chargée. La planche unique fait passer `glDrawArrays` de 273 à 9 par image, avec 0 pixel différent de la vue normale. Mesa n'est pas le pilote de la Vita : ça ne dit rien des temps.
+
+**À déployer :** le VPK réinstallé une fois (`param.sfo` change), puis tout `build/vita/app/`, `lib/` comprise (le run 38 a laissé des .dll compressées).
+
+1. **39.1, SkiaProbe** en AOT, au GPU, à 444 MHz (environ 2 min). On attend `budget … principale 365 Mo`, puis aucun « TexSubImage2D lent » pendant « statique (textures) » et « statique (planche) ». Repères : 30 i/s en statique, 20 en défilement.
+2. **39.2, PkProbe** en AOT avec le pilote GPU chargé avant Mono, à 333 MHz. On attend G3 et G5 OK et les temps du run 37 (15 s).
+3. **39.3, Battery** en AOT : 40 PASS et 1 FAIL (`exceptions.cctor`).
+
+**Échec :** un budget à 256 Mo (VPK pas réinstallé : s'arrêter là), une erreur EGL, un dump, ou des envois de texture encore lents (les morceaux sont alors dans `ux0:data/pkprobe/atlas/`).
+
 ## 22/12/2026 — Run console 37 : `threadpool.gc` corrigé, batterie complète en JIT et en AOT
 
 Même build que l'entrée suivante (D27), `-O2`, 333 MHz, eboot sha256 2f361ec4…, un passage par test, aucun dump.
