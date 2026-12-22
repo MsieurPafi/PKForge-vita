@@ -220,9 +220,23 @@
 - **Options :** changer d'image VitaSDK (la version épinglée et celle du Mac, pour une ligne) ; passer Mono aux sémaphores Sce (ne corrige pas `pthread_cond_wait`, qui utilise `sem_post` pour son verrou interne) ; ou envelopper `sem_post` (`--wrap`), comme les autres corrections de newlib.
 - **Choix :** `--wrap=sem_post` dans `vita/shim/sem.c`, avec la correction amont. Il s'applique aussi à l'intérieur de libpthread. Sans effet si VitaSDK est mis à jour plus tard. L'hôte teste les deux versions à chaque démarrage : `semaphores (1 = ok, 0 = signal en trop) : shim 1, VitaSDK 0`.
 
-## D29 — Budget mémoire étendu, AOT et pilote GPU ensemble, patchs de PKForge
+## D28 — .dll compressées en LZ4 sur la console
 
-(D28 est prise par le fil du démarrage.)
+- **Contexte :** 4,5 s avant la première ligne de `Main` (runs 36 et 37), en JIT comme en AOT. 3,4 s passent entre l'ouverture de PkProbe et son début. Mono ouvre alors toutes les .dll référencées et les lit en entier : 27 Mo, dont 19 pour PKHeX.Core. Le temps colle avec une carte mémoire à environ 10 Mo/s, ce que la lecture de CoreLib (4,9 Mo en 0,4 s) suggère aussi.
+- **Options :**
+  - retirer du code ou des ressources de PKHeX : modifie le fork, gain limité ;
+  - mettre les .dll dans l'eboot : même quantité à lire au lancement ;
+  - ne lire que les pages utiles : impossible, la Vita n'a pas de `mmap` ;
+  - compresser les .dll.
+- **Choix :** LZ4 par blocs de 256 Ko (`tools/pack-dll.sh`, format dans `host/dllpack.h`). 48 Mo deviennent 20 Mo, PKHeX.Core passe de 19,2 à 6,0 Mo. zlib compresse un peu mieux (5,0 Mo) mais se décompresse bien plus lentement.
+  - Patch 0024 : Mono demande à l'hôte s'il sait décoder un fichier avant de le lire. Le contenu rendu est identique, donc le MVID aussi, et l'AOT ne voit pas la différence.
+  - Une .dll non compressée marche toujours. Un fichier abîmé donne une ligne `ERREUR` dans le log.
+  - LZ4 1.10.0 vient du dépôt officiel, vérifié par empreinte (`tools/fetch-lz4.sh`).
+- **Contraintes :** un eboot sans ce patch ne lit pas les .dll compressées : l'eboot et `lib/` s'envoient ensemble. La mémoire ne baisse pas, Mono garde toujours le contenu complet.
+- « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.
+- **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant. Au run 40, `Main` commence à 2,8 s. La liste des .dll de `lib/` est lue dans `lib.txt`, car lister le dossier prenait 1,2 s. Au run 42, `Main` commence à 2,5 s.
+
+## D29 — Budget mémoire étendu, AOT et pilote GPU ensemble, patchs de PKForge
 
 - **Contexte :** l'AOT (45 Mo de code) et le pilote PVR_PSP2 (73 Mo) ne tenaient pas ensemble (D26). Côme a remarqué qu'on n'utilisait pas toute la RAM. C'est exact : sans rien demander, une app reçoit 256 Mo de mémoire principale. `ATTRIBUTE2=12` dans `param.sfo` porte ce budget à 365 Mo ([livre Rust Vita](https://vita-rust.github.io/book/dev/mem.html)), et `param.sfo` ne le demandait pas.
 - **Options :** `AOT_PROFILE_ONLY=1` (eboot plus petit, mais du JIT pour tout ce que le profil n'a pas vu) ; réduire les tas ; ou demander le budget étendu.
@@ -232,9 +246,14 @@
 - **PKForge :** ses corrections deviennent des patchs numérotés dans `patches/pkforge/`, appliqués par `tools/fetch.sh` sur le commit épinglé. 0001 : les chevrons « << >> » sont construits une fois (image identique au pixel près sur CPU, à quatre échelles). 0002 : `BankOverviewPaint` peut prendre ses icônes dans une planche unique, au choix de l'appelant.
 - **Résultat console (run 39) :** confirmé. 82 Mo libres avec tout PKForge en AOT, Mono et le pilote. La libc de Sony prend 65 Mo, le pilote environ 8 Mo de mémoire principale et 21 Mo de CDRAM : `sceLibcHeapSize` est la prochaine réserve à réduire si la mémoire manque.
 
-## D31 — Atlas de texte : une texture neuve au lieu d'une modification
+## D30 — Registres d8 à d15 restaurés faux après une exception (patch 0025)
 
-(D30 est prise par le fil du démarrage.)
+- **Contexte :** au run 38, l'hôte loguait un `temps total` absurde après une batterie. Reproduit sous qemu en JIT et en AOT, pas en interpréteur : après toute exception managée attrapée, les registres d8 à d15 sont faux au retour dans le code C, alors que l'ABI ARM impose de les préserver.
+- **Cause :** dans `get_throw_trampoline` (`exceptions-arm.c`), l'adresse de la zone où sont sauvés d0 à d15 est `sp + 8`, mais la zone de paramètres réservée au-dessous est alignée et plus grande. Mono relit donc les registres décalés.
+- **Options :** sauver d8 à d15 dans l'hôte autour de chaque appel managé (à refaire dans chaque callback) ; corriger l'adresse.
+- **Choix :** corriger l'adresse, `sp + param_size`. L'hôte place un motif dans d8 à d15 avant `Main` et logue une `ERREUR` s'il a changé.
+
+## D31 — Atlas de texte : une texture neuve au lieu d'une modification
 
 - **Contexte :** au run 39, l'écran se fige 3,6 s chaque fois que Skia ajoute un morceau à son atlas A8 déjà utilisé : 2,4 s dans `glTexSubImage2D`, 1,2 s dans le dessin suivant. Une vraie app affiche sans cesse du texte nouveau.
 - **Options :** remplir l'atlas au chargement (impossible pour des noms saisis ou d'autres tailles) ; `PKPROBE_GL_SHADOW=1`, qui renvoie tout dans la même texture (l'attente de 1,2 s reste, runs 20 à 22) ; ou remplacer la texture par une neuve.

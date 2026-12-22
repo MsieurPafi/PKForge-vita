@@ -42,6 +42,24 @@ Décision : D32. Le numéro 42 est au fil du démarrage. Pas de VPK à réinstal
 
 **Échec :** des « DrawArrays lent » toujours vers 275 ms (le coût ne suit pas la surface), du texte abîmé dans `texte.png`, ou un dump.
 
+## 22/12/2026 — Run console 42 : `Main` à 2,5 s grâce à `lib.txt`
+
+Commit 6e6543a, eboot sha256 f9ad3fd6…, `-O2`, 333 MHz, un passage par test, aucun dump, aucune ligne `ERREUR`.
+
+- **42.1, PkProbe en AOT** : `Main` commence à 2 464 ms (2 766 ms au run 40, 4 618 ms au run 37), 13,3 s au total, G3 et G5 OK, légalité à froid 4,0 s, à chaud 6,2 ms, 77 Mo.
+- **42.2, Battery en AOT** : 40 PASS, 1 FAIL (`exceptions.cctor`, D25).
+- `lib.txt` fait gagner 0,3 s et non 1,2 s : la liste est prête à 277 ms au lieu de 1 220 ms, mais l'init de Mono et l'ouverture de l'app se font alors pendant que les .dll arrivent encore, et prennent plus de temps.
+- 33 .dll sur 34 viennent du préchargement : Mono a demandé la dernière avant que le thread de lecture l'ait commencée, et l'a lue lui-même (42 ms). C'est le comportement prévu.
+
+```
+[    276.5] TPA : 172 assemblies dans lib/ (lib.txt) + PkProbe.dll
+[    913.6] G1a: mono_jit_init_version ok en 585.7 ms
+[   2463.9] PkProbe : debut (mono), memoire 50 Mo
+[  13325.1] .dll compressees : 34 lues, dont 33 prechargees (0 en trop), 13103 Ko -> 34658 Ko, en 42 ms
+```
+
+**Suite :** le plus long est maintenant la première analyse de légalité (4,0 s) et `SaveEngine.Open` (3,6 s).
+
 ## 22/12/2026 — Run console 41 : les blocages passent de 3,6 s à 0,3 s
 
 Eboot 63df7ca2… (D31). Trois tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz.
@@ -77,6 +95,38 @@ Décision : D31. Le numéro 40 est au fil du démarrage. Pas de VPK à réinstal
 3. **41.3, témoin :** sans `PKPROBE_GL_FRESH`, atlas de 1024x1024. S'il ne se fige pas non plus, c'est la taille de l'atlas qui compte.
 
 **Échec :** des « DrawArrays lent » d'environ 1,2 s après « texture neuve », un « DeleteTextures lent », du texte abîmé dans `texte.png`, ou un dump.
+
+## 22/12/2026 — Run console 40 : `Main` à 2,8 s, registres d8 à d15 corrigés
+
+Commit 278529a, eboot sha256 c291bbf4…, `-O2`, 333 MHz, param.sfo à 365 Mo (run 39), un passage par test, aucun dump, aucune ligne `ERREUR`.
+
+| PkProbe en AOT | Run 37 | Run 38 (compression) | Run 40 (préchargement) |
+|---|---|---|---|
+| Début de `Main` | 4 618 ms | 3 743 ms | 2 766 ms |
+| Total | 15,3 s | 14,4 s | 13,7 s |
+
+- **40.1, PkProbe en AOT** : G3 et G5 OK, légalité à froid 4,0 s, à chaud 6,2 ms, 77 Mo. Mono n'attend plus ses .dll : 1 ms en tout, contre 2,7 s au run 38.
+- **40.2, carte et LZ4** : la boucle rapide de LZ4 ne gagne rien (372 ms contre 376 ms pour PKHeX.Core, 51 Mo/s). Elle est retirée.
+- **40.3 et 40.4, Battery en AOT puis en JIT** : 40 PASS, 1 FAIL (`exceptions.cctor`, D25) dans les deux modes. `temps total` est de nouveau cohérent et les registres d8 à d15 sont intacts après la batterie : D30 est validée.
+- **Reste** : 1,2 s passe à lister les 172 fichiers de `lib/`, pendant que le préchargement lit la même carte. `tools/build-host.sh` écrit maintenant la liste dans `lib.txt` ; sans ce fichier, l'hôte liste le dossier comme avant. Vérifié sous qemu (Battery 40/41, PkProbe G3 et G5 OK), pas encore sur la console.
+
+```
+[     53.5] getcwd = /ux0:/data/pkprobe
+[   1220.0] TPA : 172 assemblies dans lib/ + PkProbe.dll
+[   2766.4] PkProbe : debut (mono), memoire 50 Mo
+[  13684.2] .dll compressees : 34 lues, dont 34 prechargees (0 en trop), 13103 Ko -> 34658 Ko, en 1 ms
+```
+
+**Prochain run, PkProbe en AOT :** on attend `TPA : 172 assemblies dans lib/ (lib.txt)` dans les premières 100 ms et `Main` avant 2,5 s. Échec : une ligne `ERREUR`, ou un début toujours vers 2,8 s, qui voudrait dire que la lecture des .dll prend le relais.
+
+## 22/12/2026 — Démarrage : préchargement en parallèle, registres d8 à d15 corrigés (à mesurer au run 40)
+
+- D28 complétée : un thread lit les .dll, deux les décompressent, pendant que Mono s'initialise. La liste vient de `managed/<App>/<App>.preload`, écrite par `tools/g0-arm.sh profile`. `PKPROBE_NO_PRELOAD=1` coupe le préchargement.
+- LZ4 est essayé avec sa boucle rapide (retirée après le run 40, aucun gain), désactivée par défaut sur ARM 32 bits. Sous qemu : 21 à 26 ms au lieu de 27 à 32 ms pour PKHeX.Core. `PKPROBE_IO_BENCH` compare les deux sur la console.
+- Registres d8 à d15 : D30, patch 0025. L'hôte vérifie ces registres après `Main` à chaque lancement.
+- G0-ARM avec les .dll compressées : Battery 40/41 en AOT et en JIT (`exceptions.cctor`, D25), PkProbe G3 et G5 OK en AOT, aucune ligne `ERREUR`. Les 34 .dll de PkProbe arrivent toutes par le préchargement. Une .dll tronquée donne toujours une ligne `ERREUR`. G0 x64 en interpréteur : 41/41.
+
+**Run 40 (AOT, sauf 40.4) :** PkProbe, Hello avec `PKPROBE_IO_BENCH`, Battery, Battery en JIT. On attend `Main` nettement avant 3,7 s, `34 lues, dont 34 prechargees`, un `temps total` cohérent partout et 40 PASS. Échec : une ligne `ERREUR` (registres ou .dll), un blocage au démarrage, ou un début toujours vers 3,7 s.
 
 ## 22/12/2026 — Run console 39 : l'AOT et le GPU ensemble, la vue des boîtes de 0,4 à 21 i/s
 
@@ -129,6 +179,28 @@ Décision : D29. Rien n'a tourné sur la console pour cette entrée.
 3. **39.3, Battery** en AOT : 40 PASS et 1 FAIL (`exceptions.cctor`).
 
 **Échec :** un budget à 256 Mo (VPK pas réinstallé : s'arrêter là), une erreur EGL, un dump, ou des envois de texture encore lents (les morceaux sont alors dans `ux0:data/pkprobe/atlas/`).
+
+## 22/12/2026 — Run console 38 : .dll compressées, `Main` à 3,7 s au lieu de 4,6 s
+
+Eboot sha256 f80b9960…, `-O2`, 333 MHz, un passage par test, aucun dump.
+
+- **PkProbe en AOT** : `Main` commence à 3 743 ms (4 618 ms au run 37), 14,4 s au total, G3 et G5 OK, légalité à froid 3,8 s, à chaud 6,1 ms, 77 Mo.
+- **Lecture de la carte** (5,9 Mo) : 11,6 Mo/s dans un tampon de `malloc`, 15,1 Mo/s dans un tampon aligné sur 64 octets. Lire et décompresser PKHeX.Core prend 0,9 s, soit environ 45 Mo/s pour LZ4 seul : la décompression compte autant que la lecture.
+- **Battery en AOT** : 40 PASS, 1 FAIL (`exceptions.cctor`).
+- **Anomalie** : `temps total` faux dans deux tests (547 683 ms et `nan`). Cause : D30.
+
+```
+.dll compressees : 34 lues, 12897 Ko -> 34658 Ko, en 2719 ms
+```
+
+## 22/12/2026 — Démarrage : .dll compressées (à mesurer sur la console)
+
+- D'après les logs du run 37, 3,4 s des 4,6 s de démarrage passent entre l'ouverture de `PkProbe.dll` et la première ligne de `Main`. Sous qemu, `strace` montre que 27 Mo de .dll sont lus dans cet intervalle.
+- Correctif : D28, patch 0024. Le dossier `build/vita/app` passe de 48 à 20 Mo.
+- G0-ARM avec les .dll compressées : Battery 40/41 en AOT, PkProbe G3 et G5 OK en AOT et en JIT ; LZ4 rend PKHeX.Core en 40 ms (qemu). G0 x64 : 41/41 et 40/41, comme avant. Un fichier tronqué est signalé par une ligne `ERREUR`.
+- Nouveau : `PKPROBE_IO_BENCH=<.dll>` mesure le débit de la carte mémoire selon la taille et l'alignement des lectures. L'hôte logue le nombre de .dll décompressées et le temps passé.
+
+**Run 38 :** PkProbe en AOT (on espère un début vers 2 à 2,5 s au lieu de 4,6 s), Hello avec la mesure de la carte, Battery en AOT (40 PASS attendus). Échec : une ligne `ERREUR : .dll compressee`, ou un début toujours vers 4,5 s, qui voudrait dire que la lecture n'est pas le vrai coût.
 
 ## 22/12/2026 — Run console 37 : `threadpool.gc` corrigé, batterie complète en JIT et en AOT
 

@@ -5,6 +5,7 @@
 #     lib/*.dll                BCL du pack android-arm + CoreLib (D8 : chemins relatifs)
 #     Hello.dll…               apps managées (managed/<App>), côte à côte
 #     box1.pk3…                données des apps (managed/<App>/*.pk3)
+#     lib.txt                  noms des .dll de lib/, lus au démarrage
 #     app.txt                  « <App>.dll [APP_ARGS] » : la première app est lancée
 #
 # Usage : tools/build-host.sh [App...]   (Hello par défaut)
@@ -18,6 +19,8 @@
 #   GPU=1 : U2, hôte lié au build GPU de Skia (build/vita/skia-gl, GPU=1
 #   tools/build-skia.sh) et à PVR_PSP2 (tools/fetch-pvr.sh) ; les modules
 #   du pilote vont dans app/module/ (-> ux0:data/pkprobe/module).
+#   PACK_DLL=0 : envoie les .dll telles quelles, au lieu de les compresser en
+#   LZ4 (D28, tools/pack-dll.sh).
 #   AOT=1 : lie dans l'eboot le code ARM de la BCL et des apps (tools/build-aot.sh),
 #   utilisé avec PKPROBE_AOT=1 dans app.txt. L'eboot et tout build/vita/app/
 #   (lib/ comprise) viennent du même build et s'envoient ensemble.
@@ -49,6 +52,7 @@ rm -rf "$OUT/app"
 mkdir -p "$OUT/app/lib"
 cp "$PACK"/lib/net10.0/*.dll "$OUT/app/lib/"
 cp "$PACK/native/System.Private.CoreLib.dll" "$OUT/app/lib/"
+(cd "$OUT/app/lib" && ls -- *.dll) > "$OUT/app/lib.txt"   # évite à l'hôte de lister lib/ (D28)
 for app in "${APPS[@]}"; do
   log "app managée : managed/$app"
   dotnet build "$ROOT/managed/$app" -c Release -nologo -v q > "$OUT/$app-build.log" 2>&1 \
@@ -58,6 +62,8 @@ for app in "${APPS[@]}"; do
     if [ -f "$d" ]; then log "  données : $(basename "$d")"; cp "$d" "$OUT/app/"; fi
   done
   copy_appdata "$app" "$OUT/app"
+  # .dll à précharger pendant le démarrage de Mono (D28, tools/g0-arm.sh profile).
+  if [ "${PACK_DLL:-1}" = 1 ] && [ -f "$ROOT/managed/$app/$app.preload" ]; then cp "$ROOT/managed/$app/$app.preload" "$OUT/app/"; fi
 done
 if [ "${GPU:-0}" = 1 ]; then
   log "modules PVR_PSP2 : app/module/"
@@ -73,6 +79,13 @@ if [ "${AOT:-0}" = 1 ]; then
   AOT_DIR="$OUT/aot"
   "$ROOT/tools/build-aot-cross.sh"
   "$ROOT/tools/build-aot.sh" "$OUT/app" "$AOT_DIR"
+fi
+
+if [ "${PACK_DLL:-1}" = 1 ]; then
+  # Après l'AOT, qui lit les .dll d'origine.
+  "$ROOT/tools/pack-dll.sh" "$OUT/app" "$OUT/app/lib"
+else
+  "$ROOT/tools/fetch-lz4.sh"
 fi
 
 log "eboot de l'hôte (vita/host), configuration $CONFIG"

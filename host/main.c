@@ -36,6 +36,9 @@
 #include <unistd.h>
 
 #include "pinvoke.h"
+#include "dllpack.h"
+#include "dllpreload.h"
+#include <fcntl.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
@@ -158,6 +161,122 @@ mono_log_cb (const char *domain, const char *level, const char *message, mono_bo
 	probe_log ("mono[%s:%s] %s", domain ? domain : "-", level ? level : "-", message);
 	if (fatal)
 		abort ();
+}
+
+// ---------------------------------------------------------------------------
+// Lance Main. Sur ARM, d8 à d15 doivent survivre à un appel (AAPCS) : le code C
+// compilé en -O2 y garde des valeurs, et le run 38 a montré un « temps total »
+// faux après des exceptions managées. On vérifie donc, à chaque lancement.
+static int
+exec_checked (MonoDomain *domain, MonoAssembly *assembly, int argc, char **argv)
+{
+#ifdef __arm__
+	uint64_t want[8], got[8];
+	int bad = 0;
+	for (int i = 0; i < 8; i++)
+		want[i] = 0x4000000000000000ull + 0x0101010101ull * (i + 1);
+	__asm__ volatile ("vldmia %0, {d8-d15}" : : "r" (want) : "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "memory");
+	int rv = mono_jit_exec (domain, assembly, argc, argv);
+	__asm__ volatile ("vstmia %0, {d8-d15}" : : "r" (got) : "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "memory");
+	for (int i = 0; i < 8; i++)
+		if (want[i] != got[i])
+			bad |= 1 << i;
+	if (bad)
+		probe_log ("ERREUR : registres d8-d15 non preserves par le code manage (masque 0x%02x)", bad);
+	return rv;
+#else
+	return mono_jit_exec (domain, assembly, argc, argv);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// .dll compressées (D28).
+
+static struct { int files, preloaded; size_t packed, raw; double ms; } g_unpacked;
+
+// Signature de mono_file_map_set_unpacker (patch 0024).
+static void *
+unpack_dll (const char *name, int fd, size_t file_length, size_t *length)
+{
+	double t = now_ms ();
+	dllpack_error = NULL;
+	// PKPROBE_PRELOAD_OUT=<fichier> (tools/g0-arm.sh profile) : note les .dll
+	// ouvertes, dans l'ordre, pour <App>.preload.
+	const char *record = getenv ("PKPROBE_PRELOAD_OUT");
+	FILE *f = record ? fopen (record, "a") : NULL;
+	if (f) {
+		const char *base = strrchr (name, '/');
+		int lib = base && base - name >= 3 && strncmp (base - 3, "lib", 3) == 0;
+		fprintf (f, "%s%s\n", lib ? "lib/" : "", base ? base + 1 : name);
+		fclose (f);
+	}
+	void *data = dllpreload_take (name, length);
+	if (data)
+		g_unpacked.preloaded++;
+	else
+		data = dllpack_read (fd, file_length, length);
+	if (dllpack_error)
+		probe_log ("ERREUR : .dll compressee illisible (%s, %u octets)", dllpack_error, (unsigned) file_length);
+	if (data) {
+		g_unpacked.files++;
+		g_unpacked.packed += file_length;
+		g_unpacked.raw += *length;
+		g_unpacked.ms += now_ms () - t;
+	}
+	return data;
+}
+
+static void
+log_unpacked (void)
+{
+	// ms : temps passé par Mono à lire ou à attendre une .dll.
+	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
+		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+}
+
+// PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
+// puis lecture et décompression. Deux passes, pour voir un éventuel cache.
+static void
+io_bench (const char *path)
+{
+	static const struct { const char *name; size_t align, chunk; } modes[] = {
+		{ "d'un bloc, malloc", 0, 0 }, { "d'un bloc, aligne 64", 64, 0 },
+		{ "par 64 Ko, aligne 64", 64, 64 * 1024 }, { "par 1 Mo, aligne 64", 64, 1024 * 1024 } };
+	int fd = open (path, O_RDONLY);
+	if (fd < 0) {
+		probe_log ("io : %s illisible", path);
+		return;
+	}
+	size_t size = (size_t) lseek (fd, 0, SEEK_END), length = 0;
+	for (int pass = 1; pass <= 2; pass++) {
+		for (size_t m = 0; m < sizeof (modes) / sizeof (modes[0]); m++) {
+			char *mem = malloc (size + 64);
+			if (!mem)
+				break;
+			// Sans alignement : décalé exprès de 8 octets.
+			char *buf = (char *) (((uintptr_t) mem + 63) & ~(uintptr_t) 63) + (modes[m].align ? 0 : -8);
+			if (buf < mem)
+				buf += 64;
+			size_t chunk = modes[m].chunk ? modes[m].chunk : size, done = 0;
+			lseek (fd, 0, SEEK_SET);
+			double t = now_ms ();
+			while (done < size) {
+				ssize_t r = read (fd, buf + done, size - done < chunk ? size - done : chunk);
+				if (r <= 0)
+					break;
+				done += (size_t) r;
+			}
+			double ms = now_ms () - t;
+			probe_log ("io %d : %s : %u Ko en %.0f ms, %.1f Mo/s", pass, modes[m].name, (unsigned) (done / 1024), ms, done / ms / 1000);
+			free (mem);
+		}
+		lseek (fd, 0, SEEK_SET);
+		double t = now_ms ();
+		void *data = dllpack_read (fd, size, &length);
+		probe_log ("io %d : lecture et LZ4 : %u Ko en %.0f ms", pass, (unsigned) ((data ? length : 0) / 1024), now_ms () - t);
+		free (data);
+	}
+	close (fd);
 }
 
 // ---------------------------------------------------------------------------
@@ -339,34 +458,58 @@ install_signal_guard (void)
 // TRUSTED_PLATFORM_ASSEMBLIES : chemins relatifs (D8), car ':' est le
 // séparateur de la liste et les chemins Vita contiennent « ux0: ».
 
+static size_t
+tpa_add (char **tpa, size_t *cap, size_t len, const char *libdir, const char *name)
+{
+	size_t need = strlen (libdir) + strlen (name) + 3;
+	if (len + need >= *cap)
+		*tpa = realloc (*tpa, *cap *= 2);
+	return len + (size_t) sprintf (*tpa + len, "%s%s/%s", len ? ":" : "", libdir, name);
+}
+
 static char *
 build_tpa (const char *libdir, const char *app_dll)
 {
 	size_t cap = 1 << 16, len = 0;
 	char *tpa = malloc (cap);
 	tpa[0] = 0;
-	DIR *d = opendir (libdir);
-	if (!d) {
-		probe_log ("ERREUR : impossible d'ouvrir %s (%s)", libdir, strerror (errno));
-		exit (1);
-	}
-	struct dirent *e;
 	int count = 0;
-	while ((e = readdir (d))) {
-		size_t n = strlen (e->d_name);
-		if (n < 5 || strcmp (e->d_name + n - 4, ".dll"))
-			continue;
-		size_t need = strlen (libdir) + n + 3;
-		if (len + need >= cap)
-			tpa = realloc (tpa, cap *= 2);
-		len += sprintf (tpa + len, "%s%s/%s", len ? ":" : "", libdir, e->d_name);
-		count++;
+	// lib.txt : noms des .dll de lib/, écrit par tools/build-host.sh. Lister
+	// le dossier prend 1,2 s sur la console (run 40).
+	const char *from = "lib.txt";
+	FILE *list = fopen (from, "r");
+	if (list) {
+		char name[256];
+		while (fgets (name, sizeof (name), list)) {
+			name[strcspn (name, "\r\n")] = 0;
+			if (!name[0])
+				continue;
+			len = tpa_add (&tpa, &cap, len, libdir, name);
+			count++;
+		}
+		fclose (list);
 	}
-	closedir (d);
+	if (count == 0) {
+		from = "listage du dossier";
+		DIR *d = opendir (libdir);
+		if (!d) {
+			probe_log ("ERREUR : impossible d'ouvrir %s (%s)", libdir, strerror (errno));
+			exit (1);
+		}
+		struct dirent *e;
+		while ((e = readdir (d))) {
+			size_t n = strlen (e->d_name);
+			if (n < 5 || strcmp (e->d_name + n - 4, ".dll"))
+				continue;
+			len = tpa_add (&tpa, &cap, len, libdir, e->d_name);
+			count++;
+		}
+		closedir (d);
+	}
 	if (len + strlen (app_dll) + 2 >= cap)
 		tpa = realloc (tpa, cap + strlen (app_dll) + 2);
 	sprintf (tpa + len, ":%s", app_dll);
-	probe_log ("TPA : %d assemblies dans %s/ + %s", count, libdir, app_dll);
+	probe_log ("TPA : %d assemblies dans %s/ (%s) + %s", count, libdir, from, app_dll);
 	return tpa;
 }
 
@@ -427,6 +570,14 @@ probe_run (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
+	// <App>.preload : .dll à charger d'avance. PKPROBE_NO_PRELOAD=1 pour comparer.
+	if (!getenv ("PKPROBE_NO_PRELOAD")) {
+		char list[256];
+		snprintf (list, sizeof (list), "%.*s.preload", (int) strcspn (app_dll, "."), app_dll);
+		int n = dllpreload_start (list);
+		if (n > 0)
+			probe_log ("prechargement : %d .dll (%s)", n, list);
+	}
 	probe_mem_log ("demarrage");
 #ifdef __vita__
 	{
@@ -523,6 +674,11 @@ probe_run (int argc, char **argv)
 		// Mode d'exécution (G4 : interpréteur, ou JIT complet avec PKPROBE_JIT=1).
 		getenv ("PKPROBE_AOT") ? "aot" : getenv ("PKPROBE_JIT") ? "jit" : "interp",
 	};
+	// D28 : .dll compressées par tools/pack-dll.sh, si l'app en a.
+	extern void mono_file_map_set_unpacker (void *(*unpack) (const char *name, int fd, size_t file_length, size_t *length));
+	mono_file_map_set_unpacker (unpack_dll);
+	if (getenv ("PKPROBE_IO_BENCH"))
+		io_bench (getenv ("PKPROBE_IO_BENCH"));
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
 	probe_log ("monovm_initialize -> %d", rv);
 	if (rv != 0)
@@ -602,6 +758,7 @@ probe_run (int argc, char **argv)
 		return 1;
 	}
 	probe_log ("G1a: mono_jit_init_version ok en %.1f ms", now_ms () - t_init);
+	log_unpacked ();
 	probe_mem_log ("apres l'init de Mono");
 
 #ifndef __vita__
@@ -626,7 +783,8 @@ probe_run (int argc, char **argv)
 	// argv managé : argv[0] = l'assembly, puis les arguments restants.
 	int margc = argc - 2;
 	char **margv = argv + 2;
-	rv = mono_jit_exec (domain, assembly, margc, margv);
+	rv = exec_checked (domain, assembly, margc, margv);
+	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	probe_mem_log ("fin de Main");
 	{
