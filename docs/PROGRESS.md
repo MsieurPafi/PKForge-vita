@@ -1,5 +1,26 @@
 # Journal
 
+## 22/12/2026 — Runs console 29 et 30 : le JIT plante toujours au même décalage
+
+**Run 29a (b15834d, patch 0015, Sync sous le verrou).** Même data abort, même octet : `arm_patch_general`, 0x8e460c28, valeur 0xeb00000a. Un seul thread a ouvert le domaine, tous les Sync rendent 0.
+
+**Run 30 (fa7229b, patch 0016, arène de 8 Mo, sonde des pages).**
+
+```
+[    282.5] vita-jit : sonde terminee, 2048 pages, 0 relectures fausses
+[  33135.2] vita-jit : alloc 0x8e360000 + 64 Ko (decalage 0x160000)
+[  33146.6] PASS delegates.closures (88.2 ms)
+```
+
+- Toute l'arène est inscriptible au démarrage.
+- Le crash tombe à 0x8e360c28, soit au décalage 0x160c28 : le même qu'avec l'arène de 16 Mo, alors que la base a changé. L'adresse est dans la dernière allocation de 64 Ko, faite et mise à zéro 11 ms plus tôt par le même thread.
+- Pile : `mono_magic_trampoline` → `common_call_trampoline` → `mono_arch_patch_callsite` → `arm_patch` → `arm_patch_general`, chemin encadré par `MINI_BEGIN_CODEGEN`.
+- La faute suit le code (la même méthode, corrigée au même endroit), pas la mémoire ni les threads.
+
+### Point d'étape (règle 10)
+
+Cinq runs sur ce plantage (26a à 30) : compteur par thread, écritures sérialisées, Sync sous le verrou, sonde des pages. Aucune ne l'a levé. Hypothèses restantes, non prouvées : l'état du domaine à ce moment n'est pas celui qu'on croit (fermé par le noyau, ou profondeur déséquilibrée par une exception levée pendant une compilation) ; ou la réécriture d'un code déjà exécuté dans un bloc tout juste synchronisé échoue. Prochain test possible : un tampon des 50 dernières ouvertures et fermetures, avec la profondeur, et le type exact de la faute (DFSR) dans le dump.
+
 ## 22/12/2026 — Runs console 24 à 28 : les chevrons de l'atlas, et le JIT complet sur la Vita
 
 **Atlas (runs 24 et 25, commits c51289e et 9f1bc60).** Le vidage en PGM des envois lents montre que le morceau ajouté à chaque image est le double chevron « << >> » de l'en-tête. `StoragePaint.Chevron` (PKForge.Chrome) crée un `SKPath` neuf à chaque image : Ganesh rate son cache de masques, rastérise et envoie le masque dans l'atlas, et le pilote fait payer 2,4 s chaque envoi. La scène enregistrée une fois dans une `SKPicture`, puis rejouée, passe de 0,2 à 10,8 i/s :
