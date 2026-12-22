@@ -1,0 +1,34 @@
+From ac0e7b461b4597c2f0888ca0719a56346395a75a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:35:24 +0000
+Subject: [PATCH] =?UTF-8?q?sgen=20:=20pas=20de=20lib=C3=A9ration=20des=20b?=
+ =?UTF-8?q?locs=20majeurs=20vides=20sur=20la=20Vita?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 34a : major_free_swept_blocks rend des séries de blocs prises au milieu
+d'un lot memalign ; mono_vfree fait free () sur un pointeur intérieur et
+corrompt le tas newlib. Même parade que Windows et PS4 : garder les blocs
+vides en réserve.
+---
+ src/mono/mono/sgen/sgen-marksweep.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/sgen/sgen-marksweep.c b/src/mono/mono/sgen/sgen-marksweep.c
+index c74ff69..cd38049 100644
+--- a/src/mono/mono/sgen/sgen-marksweep.c
++++ b/src/mono/mono/sgen/sgen-marksweep.c
+@@ -2140,7 +2140,8 @@ major_free_swept_blocks (size_t section_reserve)
+ {
+ 	SGEN_ASSERT (0, sweep_state == SWEEP_STATE_SWEPT, "Sweeping must have finished before freeing blocks");
+ 
+-#if defined(HOST_WIN32) || defined(HOST_ORBIS)
++	/* Vita : mono_vfree = free (), qui ne sait pas rendre le milieu d'un lot memalign (run 34a). */
++#if defined(HOST_WIN32) || defined(HOST_ORBIS) || defined(HOST_VITA)
+ 		/*
+ 		 * sgen_free_os_memory () asserts in mono_vfree () because windows doesn't like freeing the middle of
+ 		 * a VirtualAlloc ()-ed block.
+-- 
+2.43.0
+
