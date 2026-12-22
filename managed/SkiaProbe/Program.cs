@@ -147,6 +147,15 @@ public static class Program
             Out.Log($"prechauffage (vue sans icones ni fond) : {sw.Elapsed.TotalMilliseconds:F1} ms");
         }
 
+        // Run 21 : la vue sans icônes ni fond d'abord, tant que peu de textures
+        // existent (K1). Si elle est rapide, la lenteur vient du nombre de
+        // textures, et une planche d'icônes unique la règle.
+        if (gr != null && Environment.GetEnvironmentVariable("PKPROBE_BARE_FIRST") != null)
+        {
+            var bareCards = cards.Select(c => c with { Icons = new List<SKImage?>(), Wallpaper = null }).ToList();
+            Frames("statique (sans icones ni fond)", 30, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(bareCards, 0, 0), face); }, present);
+        }
+
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
         sw.Restart();
         canvas.Clear(SKColors.Black);

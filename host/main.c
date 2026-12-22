@@ -394,7 +394,9 @@ probe_run (int argc, char **argv)
 		for (int pass = 0; pass < 2; pass++) {
 			if (pass == 1 && !cpu_apply ())
 				break;
-			skia_native_bench (now_ms, cpu_tag ());
+			// PKPROBE_GPU_ONLY=1 : sans le banc CPU, déjà mesuré (runs 13 à 18).
+			if (!(gpu && getenv ("PKPROBE_GPU_ONLY")))
+				skia_native_bench (now_ms, cpu_tag ());
 #ifdef PKPROBE_HAVE_SKIA_GPU
 			if (gpu)
 				skia_gpu_bench (now_ms, cpu_tag ());

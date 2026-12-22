@@ -1,5 +1,28 @@
 # Journal
 
+## 22/12/2026 — Run console 20 : le préchauffage ne suffit pas, et la console se fige
+
+Commit cf06323. 20a (préchauffage) se fige au bout de 161,6 s pendant la passe « statique » de la vue C#, sans dump. Fermé par `quit PKFP00001`. 20b (préchauffage et copies), lancé juste après, se fige au bout de 13,2 s dans le banc CPU, ce qui n'était jamais arrivé : le processus de 20a est sans doute resté coincé dans le pilote. Hypothèse non prouvée. Console à remettre en état par Côme.
+
+```
+[  59602.4] gl : DrawArrays lent, 1338.95 ms : mode 4, 156 sommets, textures liees 910013 0, 13 vivantes
+[  66887.2] gl : TexSubImage2D lent, 3218.0 ms : tex 910013 (2048x2048, 376 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[ 143610.8] gl : TexSubImage2D lent, 2416.3 ms : tex 28280404 (2048x2048, 658 vivantes) fmt 0x1906 type 0x1401 rect 64,0 68x21
+[ 144816.3] gl : DrawArrays lent, 964.84 ms : mode 5, 4 sommets, textures liees 30100430 0, 658 vivantes
+[ 144890.9] premiere peinture : 5295.0 ms
+```
+
+- L'atlas de glyphes du banc C (tex 910013), créé parmi les 13 premières textures par le préchauffage, est rapide pendant le préchauffage, puis lent (3,2 s) une fois les 360 icônes séparées créées (376 vivantes). La lenteur suit donc le nombre de textures vivantes, pas la date de création de l'atlas.
+- Les `glDrawArrays` lents (environ 1,2 s, bandes de 4 sommets) suivent chaque mise à jour lente et dessinent une texture tout juste créée.
+- La première peinture C# passe de 8,3 à 5,3 s (shaders compilés au préchauffage).
+
+## 22/12/2026 — Run 21 préparé : peu de textures vivantes
+
+- `PKPROBE_NO_SEP_ICONS=1` : le banc C ne crée pas les 360 icônes séparées (moins de 20 textures vivantes).
+- `PKPROBE_BARE_FIRST=1` : la vue C# tourne d'abord sans icônes ni fond, avant toute texture d'image.
+- `PKPROBE_GPU_ONLY=1` : sans le banc CPU, déjà mesuré.
+- Si ces passes sont rapides, une planche d'icônes unique (2 textures) remplacera les 270 textures d'icônes de PKForge.Chrome.
+
 ## 22/12/2026 — Runs console 19a et 19b : 2,39 s fixes par appel lent, piste K1
 
 Commit 781a984, eboot 01598933… Les deux runs finissent (code 0), aucun dump nouveau, frame.png identique.

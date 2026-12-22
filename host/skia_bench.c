@@ -468,7 +468,8 @@ run_all (sk_surface_t *surface, double (*now) (void), const char *tag)
 	run ("image", surface, bench_image, now, tag);
 	run ("image-nn", surface, bench_image_nearest, now, tag);
 	run ("icones", surface, bench_icons, now, tag);
-	run ("icones-sep", surface, bench_icons_separate, now, tag);
+	if (g_icon[0])
+		run ("icones-sep", surface, bench_icons_separate, now, tag);
 	run ("texte", surface, bench_text, now, tag);
 	run ("scene", surface, bench_scene, now, tag);
 	run ("rrect", surface, bench_rrect, now, tag);
@@ -596,7 +597,9 @@ skia_gpu_bench (double (*now) (void), const char *tag)
 		}
 		probe_log ("skia GPU : fond et planche (2 moities) en textures en %.1f ms", now () - t);
 		t = now ();
-		int made = make_icons (g_tex.icon, g_ctx);
+		// Run 21 : PKPROBE_NO_SEP_ICONS=1 garde moins de 20 textures vivantes
+		// (K1 : environ 31 synchros), sans les 360 icônes séparées.
+		int made = getenv ("PKPROBE_NO_SEP_ICONS") ? 0 : make_icons (g_tex.icon, g_ctx);
 		probe_log ("skia GPU : %d icones en textures separees en %.1f ms", made, now () - t);
 		g_tex.ready = 1;
 	}
