@@ -282,6 +282,20 @@ io_bench (const char *path)
 // ---------------------------------------------------------------------------
 // Internal calls exposés au code managé (classe PkProbe.Native).
 
+// Boutons de la Vita (SceCtrlButtons), sans attendre ; 0 en G0, où le scénario les simule.
+static uint32_t
+icall_pad_buttons (void)
+{
+#ifdef __vita__
+	SceCtrlData pad;
+	memset (&pad, 0, sizeof (pad));
+	sceCtrlPeekBufferPositive (0, &pad, 1);
+	return pad.buttons;
+#else
+	return 0;
+#endif
+}
+
 static void
 icall_log (MonoString *msg)
 {
@@ -773,6 +787,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
+	mono_add_internal_call ("PkProbe.Native::PadButtons", (const void *) icall_pad_buttons);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {

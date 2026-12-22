@@ -1,0 +1,166 @@
+// L'écran : une image par tour de boucle, et seulement ce qui a changé.
+//
+// La scène est une surface qui garde son contenu. À chaque image : mise en page si besoin,
+// positions, puis dessin des seules zones abîmées, puis copie de la scène à l'écran.
+using System.Diagnostics;
+using SkiaSharp;
+
+namespace PKForge.App.Hote;
+
+public static class Ecran
+{
+    public static Noeud Racine { get; private set; } = null!;
+    public static bool PlacementAFaire { get; set; } = true;
+    public static bool PositionsAFaire { get; set; } = true;
+    public static readonly List<Noeud> ASalir = [];
+
+    // Compteurs d'une image, remis à zéro par Image().
+    public static int Mesures, Placements, Dessins, Toiles;
+    public static double ToilesMs;
+
+    private static readonly List<SKRect> Zones = [];
+    private static SKSurface _ecran = null!, _scene = null!;
+    private static GRContext? _gr;
+    private static bool _reveil;
+    /// <summary>PKPROBE_UI_FULL=1 : tout redessiner à chaque image, pour comparer.</summary>
+    private static readonly bool ToutRedessiner = Environment.GetEnvironmentVariable("PKPROBE_UI_FULL") == "1";
+    /// <summary>Le détail des toiles refaites, quand le scénario le demande.</summary>
+    public static Action<string, double>? SurToile { get; set; }
+
+    public readonly record struct Bilan(bool Dessinee, double PlacementMs, double PositionsMs, double ToilesMs, double DessinMs, double AffichageMs,
+        int Mesures, int Placements, int Dessins, int Toiles, float Surface)
+    {
+        public double TotalMs => PlacementMs + PositionsMs + ToilesMs + DessinMs + AffichageMs;
+    }
+
+    public static bool SurGpu => _gr is not null;
+
+    public static bool Ouvrir()
+    {
+        var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur, SKColorType.Rgba8888, SKAlphaType.Premul);
+        if (PkProbe.Out.OnMono && PkProbe.Native.GpuInit() == 0)
+        {
+            using var gl = GRGlInterface.Create();
+            // D32 : un atlas de glyphes de 512x512.
+            _gr = gl is null ? null : GRContext.CreateGl(gl, new GRContextOptions { GlyphCacheTextureMaximumBytes = 256 * 1024 });
+            if (_gr is null) { PkProbe.Out.Log("ERREUR : GRContext.CreateGl a echoue"); return false; }
+            var cible = new GRBackendRenderTarget(info.Width, info.Height, 0, 8, new GRGlFramebufferInfo(0, 0x8058));
+            _ecran = SKSurface.Create(_gr, cible, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);
+        }
+        else _ecran = SKSurface.Create(info);
+        _scene = NouvelleToile(info);
+        if (_ecran is null || _scene is null) { PkProbe.Out.Log("ERREUR : surfaces de l'ecran refusees"); return false; }
+        PkProbe.Out.Log($"ecran : {info.Width}x{info.Height}, {(SurGpu ? "GPU" : "CPU")}, densite {DeviceDisplay.Densite:F3}{(ToutRedessiner ? ", tout redessine a chaque image" : "")}");
+        return true;
+    }
+
+    public static SKSurface NouvelleToile(SKImageInfo info) =>
+        _gr is null ? SKSurface.Create(info) : SKSurface.Create(_gr, true, info);
+
+    public static void Montrer(IView racine, IMauiContext contexte)
+    {
+        Racine = Noeud.De(racine, contexte);
+        PlacementAFaire = PositionsAFaire = true;
+    }
+
+    public static void Reveiller() => _reveil = true;
+
+    public static void ToileRefaite(IView vue, double ms)
+    {
+        Toiles++;
+        ToilesMs += ms;
+        SurToile?.Invoke($"{(vue as Element)?.Parent?.GetType().Name}/{vue.Frame.Width:F0}x{vue.Frame.Height:F0}", ms);
+    }
+
+    /// <summary>Note une zone à redessiner. Deux zones qui se touchent n'en font qu'une.</summary>
+    public static void Abimer(SKRect zone)
+    {
+        zone.Intersect(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+        if (zone.IsEmpty || zone.Width <= 0 || zone.Height <= 0) return;
+        zone = new SKRect(MathF.Floor(zone.Left), MathF.Floor(zone.Top), MathF.Ceiling(zone.Right), MathF.Ceiling(zone.Bottom));
+        for (int i = Zones.Count - 1; i >= 0; i--)
+        {
+            if (!Zones[i].IntersectsWithInclusive(zone)) continue;
+            zone.Union(Zones[i]);
+            Zones.RemoveAt(i);
+            i = Zones.Count; // la zone agrandie peut en toucher d'autres
+        }
+        Zones.Add(zone);
+    }
+
+    public static Bilan Image()
+    {
+        (Mesures, Placements, Dessins, Toiles, ToilesMs) = (0, 0, 0, 0, 0);
+        long t0 = Stopwatch.GetTimestamp();
+        double d = DeviceDisplay.Densite;
+        // Une mise en page peut en demander une autre (SizeChanged) : quelques tours au plus.
+        for (int tour = 0; PlacementAFaire && tour < 4; tour++)
+        {
+            PlacementAFaire = false;
+            PositionsAFaire = true;
+            double l = DeviceDisplay.Largeur / d, h = DeviceDisplay.Hauteur / d;
+            Racine.Vue.Measure(l, h);
+            Racine.Vue.Arrange(new Rect(0, 0, l, h));
+        }
+        double placement = Vite.Ms(t0);
+
+        long t1 = Stopwatch.GetTimestamp();
+        if (PositionsAFaire)
+        {
+            PositionsAFaire = false;
+            Racine.Positionner(0, 0, SKMatrix.Identity, false);
+        }
+        foreach (var noeud in ASalir) noeud.NoterContenu();
+        ASalir.Clear();
+        if (ToutRedessiner) Abimer(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+        double positions = Vite.Ms(t1);
+        _reveil = false;
+        if (Zones.Count == 0) return new Bilan(false, placement, positions, 0, 0, 0, Mesures, Placements, 0, 0, 0);
+
+        // Une peinture peut demander un nouveau dessin (sprite pas encore là) : ce sera l'image suivante.
+        var zones = Zones.ToArray();
+        Zones.Clear();
+        long t2 = Stopwatch.GetTimestamp();
+        foreach (var zone in zones) Racine.RefaireToiles(zone);
+        double toiles = Vite.Ms(t2);
+
+        long t3 = Stopwatch.GetTimestamp();
+        var canvas = _scene.Canvas;
+        float surface = 0;
+        foreach (var zone in zones)
+        {
+            surface += zone.Width * zone.Height;
+            canvas.Save();
+            canvas.ClipRect(zone);
+            canvas.Clear(SKColors.Black);
+            Racine.Dessiner(canvas, zone);
+            canvas.Restore();
+        }
+        _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        double dessin = Vite.Ms(t3);
+
+        long t4 = Stopwatch.GetTimestamp();
+        if (_gr is not null)
+        {
+            _gr.Flush();
+            _gr.Submit(false);
+            PkProbe.Native.GpuSwap();
+        }
+        else if (PkProbe.Out.OnMono)
+        {
+            using var pixels = _ecran.PeekPixels();
+            PkProbe.Native.Present(pixels.GetPixels(), pixels.Width, pixels.Height, pixels.RowBytes);
+        }
+        return new Bilan(true, placement, positions, toiles, dessin, Vite.Ms(t4), Mesures, Placements, Dessins, Toiles, surface / (DeviceDisplay.Largeur * DeviceDisplay.Hauteur));
+    }
+
+    /// <summary>Copie l'écran dans un PNG (comparaisons et captures).</summary>
+    public static void Capturer(string chemin)
+    {
+        var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var image = new SKBitmap(info);
+        if (!_scene.ReadPixels(info, image.GetPixels(), image.RowBytes, 0, 0)) { PkProbe.Out.Log("ERREUR : relecture de l'ecran impossible"); return; }
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(chemin, png.ToArray());
+    }
+}

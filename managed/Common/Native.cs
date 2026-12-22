@@ -38,4 +38,8 @@ public static class Native
     /// <summary>U2 : logue les compteurs des appels GL de Skia (« gl [managé] par image »), pour frames images, puis les remet à zéro.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void GpuStats(int frames);
+
+    /// <summary>Boutons enfoncés de la Vita (SceCtrlButtons) ; 0 en G0.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern uint PadButtons();
 }
