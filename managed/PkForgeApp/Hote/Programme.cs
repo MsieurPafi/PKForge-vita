@@ -167,24 +167,56 @@ public static class Programme
         }
         Ecran.Capturer("ui-10-tour.png");
 
+        // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
+        Jouer("case vide", 1, PadButton.A);
+        Calmer("case vide", 30_000);
+        Jouer("creer un Pokemon", 1, PadButton.A);
+        Calmer("choix de l'espece", 30_000);
+        Jouer("espece", 1, PadButton.A);
+        Calmer("reglages", 30_000);
+        Ecran.Capturer("ui-14-creer.png");
+        Jouer("creation", 1, PadButton.A);
+        Calmer("creation", 120_000);
+        bool cree = modele.Selected is { IsEmpty: false };
+        PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
+        Jouer("menu du Pokemon cree", 1, PadButton.Start);
+        Calmer("menu", 30_000);
+        Jouer("Evolve", 3, PadButton.Right, PadButton.Down, PadButton.A);
+        Calmer("carte d'evolution", 30_000);
+        Ecran.Capturer("ui-15-evolution.png");
+        int avant = modele.Selected?.Species ?? 0;
+        Jouer("evolution", 1, PadButton.A);
+        Calmer("evolution", 120_000);
+        bool evolue = modele.Selected is { } fini && fini.Species != avant;
+        PkProbe.Out.Log($"evolution : {(evolue ? "faite" : "ECHEC")} ({modele.Status})");
+        Ecran.Capturer("ui-16-evolue.png");
+        Jouer("ouvrir le sac", 5, PadButton.Y, PadButton.Right, PadButton.Right, PadButton.Right, PadButton.A);
+        Calmer("sac", 30_000);
+        Jouer("ajouter un objet", 1, PadButton.Y);
+        Calmer("objets", 30_000);
+        Ecran.Capturer("ui-17-objets.png");
+        Jouer("fermer le sac", 3, PadButton.B);
+        Calmer("sac ferme", 30_000);
+        Memoire("la creation, l'evolution et le sac");
+
         // L'écran au repos ne doit rien redessiner.
         int dessinees = 0;
         for (int i = 0; i < 60; i++) if (Tour().Dessinee) dessinees++;
         Rapport["repos_images_dessinees"] = dessinees;
         PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
         PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
-        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
         // --boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.
-        int suite = Array.IndexOf(args, "--boutons");
+        int suite = Array.IndexOf(args, "--boutons"), rang = 0;
         if (suite >= 0)
             foreach (var nom in args[suite + 1].Split(','))
             {
                 PkProbe.Out.Log($"bouton {nom}");
                 Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
                 Calmer(nom, 30_000);
-                Ecran.Capturer($"bouton-{nom}.png");
+                Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
                 Memoire(nom);
             }
         if (args.Contains("--libre")) Libre();
@@ -205,6 +237,8 @@ public static class Programme
         for (int boite = 0; boite < sav.BoxCount; boite++)
             for (int place = 0; place < 30; place++)
             {
+                // Une place libre là où le curseur finit après les tours : on y crée un Pokémon.
+                if (boite == sav.BoxCount - 1 && place == 6) { sav.SetBoxSlotAtIndex(sav.BlankPKM, boite, place, PKHeX.Core.EntityImportSettings.None); continue; }
                 var pk = modeles[(place + boite * 7) % 30];
                 if (boite > 1)
                 {
@@ -262,11 +296,18 @@ public static class Programme
     {
         long t = Stopwatch.GetTimestamp(), dernier = t;
         int images = 0;
+        double pire = 0;
+        Ecran.Bilan pireImage = default;
         while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
         {
-            if (Tour().Dessinee) { images++; dernier = Stopwatch.GetTimestamp(); }
+            long tour = Stopwatch.GetTimestamp();
+            var b = Tour();
+            if (Vite.Ms(tour) is var ms && ms > pire) (pire, pireImage) = (ms, b);
+            if (b.Dessinee) { images++; dernier = Stopwatch.GetTimestamp(); }
             else Thread.Sleep(4);
         }
+        // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
+        if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
         PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
     }
 

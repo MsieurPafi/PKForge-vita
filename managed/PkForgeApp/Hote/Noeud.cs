@@ -369,6 +369,7 @@ public sealed partial class Noeud : IViewHandler
         if (Vue.Opacity < 1 && monde != _monde) Perimer();
         (_monde, _opacite) = (monde, Vue.Opacity);
 
+        bool nouvelle = !_montree;
         var propre = monde.MapRect(Deborder(Pixels));
         if (sale || !_montree || propre != _propre)
         {
@@ -385,6 +386,7 @@ public sealed partial class Noeud : IViewHandler
             if (!e.IsEmpty) _etendue.Union(e);
         }
         if (Rogne) _etendue = SKRect.Intersect(_etendue, propre);
+        if (nouvelle && Vue.Opacity < 1 && Fondu) Transition.Demander(this);
         return _etendue;
     }
 
@@ -422,7 +424,7 @@ public sealed partial class Noeud : IViewHandler
     /// <summary>Peint ce qui touche la zone ; les toiles (SKCanvasView) ont été refaites avant.</summary>
     public void Dessiner(SKCanvas canvas, SKRect zone)
     {
-        if (!_montree || !_etendue.IntersectsWith(zone)) return;
+        if (!_montree || !_etendue.IntersectsWith(zone) || ReferenceEquals(this, Transition.Cachee)) return;
         double opacite = Vue.Opacity;
         if (opacite < 1 && Fondu) { opacite = 1; Ecran.Animes.Add(this); }
         if (opacite < 1 && !Ecran.AvecTextures)

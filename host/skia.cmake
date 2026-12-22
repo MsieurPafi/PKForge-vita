@@ -36,11 +36,12 @@ function(pkprobe_link_skia target skia_build nm)
   if(skia_build MATCHES "-gl$")
     message(STATUS "Skia : build GPU (Ganesh GLES2)")
     set(gpu "${PKPROBE_ROOT}/host/gpu.c")
-    target_sources(${target} PRIVATE "${gpu}")
+    target_sources(${target} PRIVATE "${gpu}" "${PKPROBE_ROOT}/host/shaders.c")
     target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA_GPU=1)
     set_property(SOURCE "${bench}" APPEND PROPERTY COMPILE_DEFINITIONS PKPROBE_HAVE_SKIA_GPU=1)
     # Compteurs GL (host/gpu.c, run 18) : appels de Skia enveloppés.
-    foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram glBufferData glBufferSubData
+    foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram
+               glShaderSource glGetShaderiv glAttachShader glDeleteShader glBindAttribLocation glBufferData glBufferSubData
                glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish
                glActiveTexture glPixelStorei glDeleteTextures glGetString glBindFramebuffer
                glGenTextures glTexParameteri glTexParameteriv glTexParameterf glGenerateMipmap

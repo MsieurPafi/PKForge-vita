@@ -46,6 +46,10 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern int Record(System.IntPtr surface, System.IntPtr canvas);
 
+    /// <summary>L'écran en cours de dessin, copié dans une texture GL neuve. 0 en cas d'échec.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern uint GpuCopyScreen(int width, int height);
+
     /// <summary>
     /// Le prochain changement de la manette ou du tactile (host/entrees.c), dans quatre int :
     /// genre (1 boutons, 2 doigt posé, 3 déplacé, 4 levé), boutons ou doigt, x, y. 0 si la file est vide.

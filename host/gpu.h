@@ -8,6 +8,7 @@ int gpu_init (void);
 
 // Affiche l'image (eglSwapBuffers), sans attendre la vsync.
 void gpu_swap (void);
+unsigned gpu_copy_screen (int w, int h);
 
 // Attend la fin du travail du GPU (glFinish).
 void gpu_finish (void);

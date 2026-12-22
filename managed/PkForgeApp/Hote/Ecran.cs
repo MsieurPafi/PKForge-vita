@@ -139,6 +139,7 @@ public static class Ecran
         if (!AvecTextures) zones = [new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
 
         long t3 = Stopwatch.GetTimestamp();
+        if (_gr is not null) Transition.Jouer(_gr, _scene.Canvas);
         var canvas = _scene.Canvas;
         canvas.RestoreToCount(1); // une erreur a pu couper l'image d'avant
         float surface = 0;

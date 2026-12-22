@@ -4,7 +4,8 @@
 // - un nœud dont rien ne change depuis deux images garde sa peinture (SKPicture), avec
 //   ses enfants, et la rejoue : le code managé ne redescend plus dans l'arbre ;
 // - un fondu demanderait un calque, donc un aplat au CPU à chaque image (200 à 450 ms au
-//   run 48) : le temps de l'animation, la vue est opaque et à sa taille.
+//   run 48). Une petite vue garde son aplat. Une fenêtre est dessinée opaque et à sa
+//   taille, et son entrée est jouée par Transition.cs, entre deux copies de l'écran.
 using Microsoft.Maui.Controls;
 using SkiaSharp;
 
@@ -60,8 +61,11 @@ public sealed partial class Noeud
 
     // ── Animations simplifiées ──────────────────────────────────────────────────────────────
 
+    private bool Grande => _etendue.Width * _etendue.Height > DeviceDisplay.Largeur * DeviceDisplay.Hauteur / 10;
+    public SKRect Etendue => _etendue;
+
     // Les noms que donnent FadeToAsync et ScaleToAsync à leur animation (ViewExtensions).
-    private bool Fondu => !Ecran.AvecTextures && Vue is VisualElement v && v.AnimationIsRunning("FadeToAsync");
+    private bool Fondu => !Ecran.AvecTextures && Grande && Vue is VisualElement v && v.AnimationIsRunning("FadeToAsync");
 
     /// <summary>Une fenêtre entière qui grandit : chaque taille redessinerait toutes ses lettres dans l'atlas.</summary>
     private bool Grandit => !Ecran.AvecTextures && Pixels.Width * Pixels.Height > DeviceDisplay.Largeur * DeviceDisplay.Hauteur / 6

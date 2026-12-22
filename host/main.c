@@ -378,6 +378,17 @@ icall_record (void *surface, void *canvas)
 	return 0;
 }
 
+static uint32_t
+icall_gpu_copy_screen (int32_t w, int32_t h)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	return gpu_copy_screen (w, h);
+#else
+	(void) w; (void) h;
+	return 0;
+#endif
+}
+
 // Affiche l'image GPU et rend le temps du swap en ms.
 static double
 icall_gpu_swap (void)
@@ -811,6 +822,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
+	mono_add_internal_call ("PkProbe.Native::GpuCopyScreen", (const void *) icall_gpu_copy_screen);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
 	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);

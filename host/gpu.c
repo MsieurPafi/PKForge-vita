@@ -25,6 +25,7 @@
 #include <GLES2/gl2.h>
 
 #include "gpu.h"
+#include "shaders.h"
 
 void probe_log (const char *fmt, ...);
 
@@ -205,6 +206,40 @@ gpu_swap (void)
 		eglSwapBuffers (g_dpy, g_surf);
 		gpu_frame_end ();
 	}
+}
+
+// Copie l'écran en cours de dessin dans une texture neuve, sans FBO : le pilote de la
+// Vita refuse les textures de rendu (run 45), et réécrire une texture déjà dessinée
+// l'arrête 2,4 s (run 19). 0 en cas d'échec. L'appelant détruit la texture.
+unsigned
+gpu_copy_screen (int w, int h)
+{
+	if (g_state <= 0)
+		return 0;
+	GLint alpha = 0;
+	GLuint tex = 0;
+	while (glGetError () != GL_NO_ERROR)
+		;
+	glGetIntegerv (GL_ALPHA_BITS, &alpha);
+	if (alpha != 8) {
+		probe_log ("ERREUR : copie de l'ecran, %d bits d'alpha au lieu de 8", (int) alpha);
+		return 0;
+	}
+	glActiveTexture (GL_TEXTURE0);
+	glGenTextures (1, &tex);
+	glBindTexture (GL_TEXTURE_2D, tex);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glCopyTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, w, h, 0);
+	GLenum error = glGetError ();
+	if (error != GL_NO_ERROR) {
+		probe_log ("ERREUR : glCopyTexImage2D 0x%x", (unsigned) error);
+		glDeleteTextures (1, &tex);
+		return 0;
+	}
+	return tex;
 }
 
 void
@@ -832,8 +867,13 @@ __wrap_glBindTexture (GLenum a, GLuint b)
 	g_calls[STAT_glBindTexture]++;
 }
 
+// Compilation et édition de liens passent par le cache de shaders.c.
+#define __real_glCompileShader shaders_compile
+#define __real_glLinkProgram shaders_link
 WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
 WRAP_SIMPLE (glLinkProgram, (GLuint a), (a))
+#undef __real_glCompileShader
+#undef __real_glLinkProgram
 WRAP_SIMPLE (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d))
 WRAP_SIMPLE (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d))
 // ---------------------------------------------------------------------------
