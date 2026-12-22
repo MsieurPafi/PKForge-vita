@@ -1,5 +1,37 @@
 # Journal
 
+## 22/12/2026 — L'écran des boîtes de PKForge en G0, et le run 44 préparé
+
+Décision : D33. Demande de Côme : porter un écran complet pour mesurer l'effort avant de choisir l'UI. App : `managed/PkForgeApp`.
+
+**En G0** (machine de dev, 960x544, copie de travail de la save avec 420 Pokémon) : la vraie `BoxBrowserPage`, mise en page MAUI comprise, s'affiche et se pilote aux boutons. Boîte, panneau d'édition, Tools et menu du Pokémon. Scénario complet à code 0 en interpréteur, en JIT, et avec Ganesh sur Mesa ; les captures CPU et GPU ne diffèrent que par des arrondis de bord.
+
+| G0, JIT, CPU | Du bouton à l'image |
+|---|---|
+| Curseur | 7,8 ms |
+| Changement de boîte | 3,9 ms |
+| Tools, premier affichage | 117 ms, puis 6 ms |
+| Au repos | 0 image redessinée |
+
+Ces temps ne disent rien de la console. Ce qu'ils montrent : un déplacement du curseur ne remesure que 24 vues et ne redessine que 68 % de l'écran, et les images d'animation 38 %.
+
+**Trouvé en route :**
+- Sans cache de plusieurs mesures par vue, le coût de la mise en page double à chaque niveau d'imbrication (la première image ne finissait pas). Android a le même cache.
+- Lire une image sur le thread de l'interface bloque : MAUI y attend la suite de sa tâche.
+- Les traits fins de PKForge autour de « PKMN Info » disparaissent en 960x544 : moins d'un pixel de haut. C'est dans `EditorPaint.Rail`, pas dans le portage.
+- **Pas encore là :** le tactile, le clavier de la Vita pour les champs de texte, les libellés des boutons de la Vita (l'écran montre A, B, X, Y), le bouton du cri (R3).
+
+### Run 44 : l'écran sur la console
+
+À envoyer : l'eboot et tout `build/vita/app/`. VPK à réinstaller seulement si l'app installée n'a pas `ATTRIBUTE2=12` (D29).
+
+1. **44.1, mesures :** AOT, GPU, 444 MHz, scénario joué seul. Attendu : une ligne par action (« curseur x24 : bouton a l'ecran … ms »), `R1: OK`, code 0, `ui.json` et cinq captures `ui-*.png`.
+2. **44.2, à la main :** `--libre`, le même scénario puis l'écran piloté par Côme. Croix valide, rond revient, START + SELECT quitte.
+
+**Échec :** `ECHEC : …` dans le log, un écran noir ou des zones qui gardent une ancienne image (le dessin partiel dans une texture n'a jamais tourné sur PVR_PSP2), des « DrawArrays lent » à chaque image, moins de 20 Mo libres, ou un dump.
+
+**À comparer :** la peinture C# de la vue des boîtes seule (37 ms par image, 20,2 i/s, run 43) et le premier affichage (plus de 4 s).
+
 ## 22/12/2026 — Run console 43 : plus aucune image de plus de 200 ms en défilement
 
 Eboot a7f4d886… (D32). Deux tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz, atlas de 512x512.
