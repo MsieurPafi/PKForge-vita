@@ -1,5 +1,18 @@
 # Journal
 
+## 22/12/2026 — Run console 31 : le domaine VM est fermé au moment de l'écriture
+
+Commit 68f4960 (patch 0017, traces), arène de 8 Mo. Même crash, même décalage (0x160c28), aucune ligne « hors fenetre d'ecriture » : pour Mono, la fenêtre d'écriture est ouverte.
+
+Le tampon de traces n'est pas dans le dump : le `.psp2dmp` ne garde que les piles et quelques pages pointées par les registres, pas le segment de données de l'eboot. Mais le dump donne le type de faute (fin de `THREAD_REG_INFO`, non affichée par vita-parse-core) :
+
+- DFSR = 0x0000082d : écriture, **faute de permission** (section), domaine 2 ; DFAR = 0x8e460c28.
+- Mot lu comme le DACR du thread : 0x15455551, domaine 2 en « client » (01). Ouvert, il serait en « manager » (11).
+
+Lecture : au moment du `str`, le domaine VM est fermé côté matériel pour ce thread, alors que le compteur logiciel le dit ouvert. Quelque chose le referme entre `sceKernelOpenVMDomain` et l'écriture, sans passer par `write_end` : un changement de contexte, un appel noyau, ou une durée de validité de l'ouverture. Ce n'est ni la mémoire (run 30), ni une course entre écritures (0014, 0015), ni un compteur déséquilibré (0017).
+
+Test suivant possible : rouvrir le domaine juste avant chaque écriture de `arm_patch_general` et relire le DACR, ou copier le tampon de traces sur la pile pour qu'il soit dans le dump.
+
 ## 22/12/2026 — Runs console 29 et 30 : le JIT plante toujours au même décalage
 
 **Run 29a (b15834d, patch 0015, Sync sous le verrou).** Même data abort, même octet : `arm_patch_general`, 0x8e460c28, valeur 0xeb00000a. Un seul thread a ouvert le domaine, tous les Sync rendent 0.
