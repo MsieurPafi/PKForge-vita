@@ -1,6 +1,6 @@
 # vita-shim : compléments POSIX absents de newlib/VitaSDK (CLAUDE.md, règle 6 :
 # toute fonction non implémentée renvoie une erreur et logue une fois son nom).
-add_library(vita-shim STATIC shim.c mman.c fs.c)
+add_library(vita-shim STATIC shim.c mman.c fs.c sem.c)
 target_include_directories(vita-shim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(vita-shim PRIVATE -Wall)
 
@@ -8,7 +8,9 @@ target_compile_options(vita-shim PRIVATE -Wall)
 set(VITA_SHIM_WRAPPED open close stat lstat fstat opendir mkdir rmdir unlink
   access chdir chmod truncate utimes realpath rename getcwd
   # shim.c : réponses de newlib fausses sur la Vita
-  sysconf getrusage)
+  sysconf getrusage
+  # sem.c : signaux en trop du sem_post de VitaSDK
+  sem_post)
 set(flags "")
 foreach(f ${VITA_SHIM_WRAPPED})
   string(APPEND flags " -Wl,--wrap=${f}")
