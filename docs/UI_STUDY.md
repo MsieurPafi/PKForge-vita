@@ -211,7 +211,7 @@ La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (2
 
 ## 4. Après le portage d'un écran complet (D33)
 
-La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **la vitesse sur la console manque encore**, et la recommandation en dépend. Les runs 44 et 45 ont donné un écran noir (aucun dessin envoyé), leurs temps ne comptent pas ; le run 46 est préparé.
+La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **La vitesse est mesurée sur la console**, le reste de l'estimation est à compléter. Les runs 44 et 45 ont donné un écran noir (aucun dessin envoyé), leurs temps ne comptent pas ; **le run 46 affiche l'écran** : 0,10 s du bouton à l'image pour le curseur, 0,12 s pour changer de boîte, 0,67 s pour ouvrir le menu d'un Pokémon.
 
 **Ce que ça a coûté :** moins d'une heure de travail de ma part jusqu'au paquet prêt pour la console, runtime et Skia à recompiler compris, et environ 1 900 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle.
 

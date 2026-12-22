@@ -1,0 +1,32 @@
+From b883f292c6567cfddd84604f5e394e3561aa71b8 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 20:22:46 +0000
+Subject: [PATCH] =?UTF-8?q?native-library=20:=20internal=5Fmodule=20nul=20?=
+ =?UTF-8?q?sans=20dlopen=20de=20soi-m=C3=AAme?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Un P/Invoke absent doit lever EntryPointNotFoundException ou DllNotFoundException.
+Sur la Vita, mono_dl_open_self échoue et la recherche plantait en lisant le module nul (run 46).
+---
+ src/mono/mono/metadata/native-library.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/metadata/native-library.c b/src/mono/mono/metadata/native-library.c
+index 4da9733..f3dcf73 100644
+--- a/src/mono/mono/metadata/native-library.c
++++ b/src/mono/mono/metadata/native-library.c
+@@ -428,7 +428,8 @@ static MonoDl* native_handle_lookup_wrapper (gpointer handle)
+ 	if (!internal_module)
+ 		netcore_lookup_self_native_handle ();
+ 
+-	if (internal_module->handle == handle) {
++	// Pas de dlopen de soi-même sur la Vita : internal_module reste nul.
++	if (internal_module && internal_module->handle == handle) {
+ 		result = internal_module;
+ 	} else {
+ 		native_library_lock ();
+-- 
+2.43.0
+

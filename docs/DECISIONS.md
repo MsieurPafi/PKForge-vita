@@ -286,6 +286,7 @@
   - **Sans texture de rendu (run 45) :** les peintures sont enregistrées en `SKPicture` et rejouées droit sur l'écran, redessiné en entier à chaque image. Le premier choix, une scène en texture dont seules les zones abîmées étaient redessinées, donnait un écran noir sur la Vita ; il reste derrière `PKPROBE_UI_FBO=1`.
 - **MAUI épinglé** à 10.0.20, SkiaSharp à 3.116.1, comme PKForge.
 - **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). À confirmer par Côme ; la règle elle-même n'est pas modifiée.
+- **SHA-256 :** PKForge garde l'empreinte de chaque save écrite, donc poser un Pokémon la demande (run 46). `host/empreinte.c` fournit cette seule empreinte. Comme zlib, c'est à la limite de la règle 8 (« pas de crypto ») : à confirmer par Côme.
 - **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
 - **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
 - **Mémoire :** le tas newlib est à 144 Mo avec `AOT=1 GPU=1` (128 avant). Sous qemu-arm, j'avais estimé le besoin à 130 Mo et mis 160 ; la console en utilise 96 (run 44).

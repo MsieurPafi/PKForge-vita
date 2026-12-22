@@ -94,6 +94,14 @@ probe_pinvoke_override (const char *library, const char *entrypoint)
 			}
 		}
 	}
+	if (lib_is (library, "System.Security.Cryptography.Native")) {
+		for (const PinvokeEntry *e = probe_sha256_table; e->name; e++) {
+			if (!strcmp (e->name, entrypoint)) {
+				already_seen (library, entrypoint, 1);
+				return e->fn;
+			}
+		}
+	}
 #ifdef PKPROBE_HAVE_SKIA
 	// SkiaSharp : [DllImport("libSkiaSharp")], plus de 900 points d'entrée.
 	if (lib_is (library, "SkiaSharp")) {

@@ -1,5 +1,31 @@
 # Journal
 
+## 22/12/2026 — Run console 46 : l'écran des boîtes s'affiche sur la Vita
+
+Eboot d232d60c…, commit 035806d. **Côme voit l'écran et le pilote.** 46.1 : scénario complet, `R1: OK`, cinq captures à 100 % de pixels allumés, 0 passe hors écran, des `DrawArrays` dans tous les compteurs. Save inchangée (sha256). Côme trouve le scénario rapide.
+
+| Étape | Du bouton à l'image |
+|---|---|
+| Curseur | 101,5 ms (pire 321) ; images d'animation à 36 ms en moyenne |
+| Changement de boîte | 116 ms |
+| Menu du Pokémon, ouverture | 674 ms |
+| Tout premier curseur | 3,2 s, avec environ 1,5 s de shaders compilés par image |
+| Pokémon pris (Croix), à la main | environ 165 ms par image |
+
+**Ralentissement avec un Pokémon pris :** son fantôme demande un calque (`SaveLayer`), et la toile entière était alors peinte au CPU à chaque image. `patches/pkforge/0003` aplatit seulement le fantôme et le contour de sélection. En G0, la toile passe de 1,8 à 0,3 ms.
+
+**Plantage pendant l'essai à la main** (Côme : en appuyant sur Triangle). Dernière ligne : `PINVOKE REFUSE : libSystem.Security.Cryptography.Native.Android!CryptoNative_GetMaxMdSize`. Dump : lecture à l'adresse 8, dans `native_handle_lookup_wrapper` de Mono.
+- `internal_module` est nul sur la Vita (pas de `dlopen` de soi-même) et Mono le lisait. Tout P/Invoke absent aurait donc planté au lieu de lever une exception. Corrigé : `patches/runtime/0026`.
+- En G0, cette empreinte SHA-256 est demandée quand on **pose** un Pokémon (écriture de la save de travail), pas quand on ouvre Save data. Elle est maintenant fournie par `host/empreinte.c`, vérifiée contre `sha256sum` sur 203 longueurs.
+
+**46.2, textures de rendu :** acceptées avec 0, 8, 16 et 24 textures chargées ; refusées à partir de 32 (état 0x8cdd, erreur 0x505), et toujours refusées après suppression de textures. C'est ce que prévoyait l'hypothèse du stock de synchros. Le dessin direct est donc le bon choix : l'app a jusqu'à 85 textures vivantes.
+
+### Run 47 préparé
+
+10 fichiers à remplacer par rapport au run 46 (eboot, huit fichiers de l'app, app.txt). Un seul lancement : le scénario joue en plus la prise, le déplacement et la pose d'un Pokémon, puis Save data ; ensuite l'écran à la main.
+
+Attendu : `apres la pose : save de travail ecrite (Moved.)`, huit captures, `R1: OK`, « curseur, Pokemon pris » proche du curseur simple. **Échec :** un dump, `R1: ECHEC`, ou `PINVOKE REFUSE`.
+
 ## 22/12/2026 — Run console 45 : le scénario va au bout, mais l'écran est noir
 
 Eboot b7b97ed1…, un seul lancement (45.1), code 0, aucun nouveau dump, save inchangée (sha256). Le plantage du run 44 n'est pas revenu, ce qui ne prouve pas encore que sa cause est corrigée.

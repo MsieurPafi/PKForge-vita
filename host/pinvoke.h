@@ -18,6 +18,9 @@ void *record_override (const char *name);
 
 #endif
 
+// SHA-256 seulement (host/empreinte.c).
+extern const PinvokeEntry probe_sha256_table[];
+
 // Branché sur Mono via la propriété PINVOKE_OVERRIDE de monovm_initialize.
 void *probe_pinvoke_override (const char *library, const char *entrypoint);
 

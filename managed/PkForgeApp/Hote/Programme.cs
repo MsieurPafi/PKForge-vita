@@ -116,6 +116,19 @@ public static class Programme
         Ecran.Capturer("ui-5-menu.png");
         Jouer("curseur dans le menu", 8, PadButton.Down, PadButton.Down, PadButton.Up);
         Jouer("fermer le menu", 1, PadButton.B);
+        // Run 46 : prendre un Pokémon ralentissait, le poser écrit la save de travail (SHA-256).
+        Jouer("prendre un Pokemon", 1, PadButton.A);
+        Ecran.Capturer("ui-6-pris.png");
+        Jouer("curseur, Pokemon pris", 6, PadButton.Right, PadButton.Down, PadButton.Left);
+        Jouer("poser le Pokemon", 1, PadButton.A);
+        Calmer("pose", 60_000);
+        bool posee = File.Exists(Path.Combine("data", "boites.out.sav"));
+        PkProbe.Out.Log($"apres la pose : {(posee ? "save de travail ecrite" : "ECHEC, rien d'ecrit")} ({modele.Status})");
+        Ecran.Capturer("ui-7-pose.png");
+        Jouer("ouvrir Save data", 1, PadButton.Y);
+        Calmer("Save data", 30_000);
+        Ecran.Capturer("ui-8-save-data.png");
+        Jouer("fermer Save data", 1, PadButton.B);
         Calmer("fin", 30_000);
 
         // L'écran au repos ne doit rien redessiner.
@@ -124,9 +137,19 @@ public static class Programme
         Rapport["repos_images_dessinees"] = dessinees;
         PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
         PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
-        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : "R1: OK");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : posee ? "R1: OK" : "R1: ECHEC, Pokemon non pose");
         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
+        // --boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.
+        int suite = Array.IndexOf(args, "--boutons");
+        if (suite >= 0)
+            foreach (var nom in args[suite + 1].Split(','))
+            {
+                PkProbe.Out.Log($"bouton {nom}");
+                Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
+                Calmer(nom, 30_000);
+                Ecran.Capturer($"bouton-{nom}.png");
+            }
         if (args.Contains("--libre")) Libre();
         return 0;
     }
@@ -146,6 +169,7 @@ public static class Programme
             for (int place = 0; place < 30; place++)
                 sav.SetBoxSlotAtIndex(modeles[(place + boite * 7) % 30], boite, place, PKHeX.Core.EntityImportSettings.None);
         var copie = Path.Combine("data", "boites.sav");
+        File.Delete(Path.Combine("data", "boites.out.sav")); // celle du lancement d'avant : le scénario vérifie la sienne
         File.WriteAllBytes(copie, sav.Write().ToArray());
         return copie;
     }
