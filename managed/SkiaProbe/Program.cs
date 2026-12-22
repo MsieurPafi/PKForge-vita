@@ -161,6 +161,33 @@ public static class Program
             Frames("statique (sans icones ni fond)", 30, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(bareCards, 0, 0), face); }, present);
         }
 
+        // D31 : du texte jamais vu, en défilement, avant toute autre passe : l'atlas de Skia est
+        // vide. Au run 39, chaque morceau ajouté à un atlas déjà utilisé figeait l'écran 3,6 s.
+        // Tous les 5 images, le titre et un nom de boîte prennent des caractères nouveaux.
+        if (gr != null && Environment.GetEnvironmentVariable("PKPROBE_NEW_TEXT") != null)
+        {
+            const string pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789éèàçôûïäöñ!?&@#%+=<>[]{}()/*;:,.アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンガギグゲゴザジズゼゾダデドバビブベボパピプペポ";
+            string Fresh(int k, int n) => new(Enumerable.Range(0, n).Select(j => pool[(k * n + j) % pool.Length]).ToArray());
+            Frames("texte neuf", 200, 40000, i =>
+            {
+                int k = i / 5;
+                float t = (i % 60) / 59f;
+                var changed = cards.ToList();
+                changed[k % 4] = changed[k % 4] with { Name = Fresh(k + 7, 6) };
+                canvas.Clear(SKColors.Black);
+                BankOverviewPaint.Paint(canvas, info, SceneOf(changed, 0, t * maxScroll) with { Title = Fresh(k, 8), Status = Fresh(k + 3, 10) }, face);
+            }, present);
+            // L'image doit rester juste après tous ces remplacements de texture.
+            canvas.Clear(SKColors.Black);
+            BankOverviewPaint.Paint(canvas, info, SceneOf(cards, 0, 0) with { Title = Fresh(3, 8), Status = Fresh(11, 10) }, face);
+            using var check = new SKBitmap(info);
+            if (surface.ReadPixels(info, check.GetPixels(), check.RowBytes, 0, 0))
+                using (var png = check.Encode(SKEncodedImageFormat.Png, 100))
+                    File.WriteAllBytes("texte.png", png.ToArray());
+            present();
+            if (Environment.GetEnvironmentVariable("PKPROBE_NEW_TEXT") == "only") return 0;
+        }
+
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
         sw.Restart();
         canvas.Clear(SKColors.Black);
@@ -303,14 +330,17 @@ public static class Program
         if (s_gpu) Native.GpuStats(0); // remise à zéro (logue ce qui précède : préparation, première image)
         var total = Stopwatch.StartNew();
         var sw = new Stopwatch();
-        double paintMs = 0, presentMs = 0;
-        int n = 0;
+        double paintMs = 0, presentMs = 0, worst = 0;
+        int n = 0, frozen = 0;
         while (n < maxFrames && total.Elapsed.TotalMilliseconds < maxMs)
         {
             sw.Restart();
             paint(n);
-            paintMs += sw.Elapsed.TotalMilliseconds;
-            presentMs += present();
+            double p = sw.Elapsed.TotalMilliseconds, d = present();
+            paintMs += p;
+            presentMs += d;
+            worst = Math.Max(worst, p + d);
+            if (p + d > 200) frozen++;
             n++;
         }
         double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;
@@ -321,7 +351,7 @@ public static class Program
         }
         s_flushMs = s_submitMs = 0;
         Out.Log($"  {name} : cache de glyphes CPU {SKGraphics.GetFontCacheUsed() / 1024} Ko sur {SKGraphics.GetFontCacheLimit() / 1024} Ko, {SKGraphics.GetFontCacheCountUsed()} entrees");
-        Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
+        Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image ; pire image {worst:F0} ms, {frozen} de plus de 200 ms)");
         return new Result(fps, paintMs / n, presentMs / n);
     }
 
