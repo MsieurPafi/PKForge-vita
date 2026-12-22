@@ -1,0 +1,117 @@
+From 82aa474b9aa4520eda2958c2d4c9d16efe853e51 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:10:38 +0000
+Subject: [PATCH] =?UTF-8?q?mini-arm=20:=20r=C3=A9ouverture=20du=20domaine?=
+ =?UTF-8?q?=20VM=20avant=20correction,=20traces=20copi=C3=A9es=20sur=20la?=
+ =?UTF-8?q?=20pile?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 32 : au run 31, le DACR montre le domaine fermé au moment de l'écriture
+alors que le compteur le dit ouvert. MONO_VITA_JIT_REOPEN=1 rouvre le
+domaine juste avant chaque correction ; le tampon de traces est copié sur
+la pile, seule mémoire que garde le dump.
+---
+ src/mono/mono/mini/mini-arm.c        |  7 ++++++
+ src/mono/mono/utils/mono-mmap-vita.c | 34 ++++++++++++++++++++++++++++
+ src/mono/mono/utils/mono-mmap-vita.h |  6 +++++
+ 3 files changed, 47 insertions(+)
+
+diff --git a/src/mono/mono/mini/mini-arm.c b/src/mono/mono/mini/mini-arm.c
+index 302689f..5e0e1d1 100644
+--- a/src/mono/mono/mini/mini-arm.c
++++ b/src/mono/mono/mini/mini-arm.c
+@@ -3866,6 +3866,10 @@ arm_patch_general (MonoCompile *cfg, guchar *code, const guchar *target)
+ #ifdef HOST_VITA
+ 	/* Run 31 : chaque correction dans l'arène est tracée, et une correction
+ 	 * hors d'une fenêtre d'écriture est signalée (une fois). */
++	/* Run 32 : copie du tampon de traces sur la pile (le dump de la Vita ne
++	 * garde que les piles), et, avec MONO_VITA_JIT_REOPEN=1, réouverture du
++	 * domaine juste avant l'écriture. */
++	volatile guint32 vita_trace_copy [64 * 6 + 2];
+ 	if (mono_vita_jit_contains (code)) {
+ 		mono_vita_jit_trace_event (VITA_TRACE_PATCH, code, ins);
+ 		if (mono_vita_jit_write_depth () == 0) {
+@@ -3875,6 +3879,9 @@ arm_patch_general (MonoCompile *cfg, guchar *code, const guchar *target)
+ 				g_warning ("vita-jit : correction de %p hors fenetre d'ecriture", code);
+ 			}
+ 		}
++		if (mono_vita_jit_reopen_enabled ())
++			mono_vita_jit_trace_event (VITA_TRACE_REOPEN, code, (guint32)mono_vita_jit_reopen ());
++		mono_vita_jit_trace_copy (vita_trace_copy);
+ 	}
+ #endif
+ 
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 9e59f34..c175755 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -123,6 +123,38 @@ mono_vita_jit_write_depth (void)
+ 	return thread_depth;
+ }
+ 
++gboolean
++mono_vita_jit_reopen_enabled (void)
++{
++	static int enabled = -1;
++	if (enabled < 0)
++		enabled = g_getenv ("MONO_VITA_JIT_REOPEN") != NULL;
++	return enabled;
++}
++
++int
++mono_vita_jit_reopen (void)
++{
++	return sceKernelOpenVMDomain ();
++}
++
++void
++mono_vita_jit_trace_copy (volatile guint32 *dst)
++{
++	guint32 pos = mono_vita_jit_trace_pos;
++	dst [0] = 0x54524345u;
++	dst [1] = pos;
++	for (int i = 0; i < VITA_TRACE_N; ++i) {
++		volatile VitaTraceEntry *e = &mono_vita_jit_trace [(pos + i) % VITA_TRACE_N];
++		dst [2 + i * 6 + 0] = e->seq;
++		dst [2 + i * 6 + 1] = e->tid;
++		dst [2 + i * 6 + 2] = e->op;
++		dst [2 + i * 6 + 3] = e->depth;
++		dst [2 + i * 6 + 4] = e->addr;
++		dst [2 + i * 6 + 5] = e->arg;
++	}
++}
++
+ static size_t
+ arena_size_from_env (void)
+ {
+@@ -165,6 +197,8 @@ arena_init_locked (void)
+ 	domain_always_open = mode && !strcmp (mode, "open");
+ 	if (domain_always_open)
+ 		g_warning ("vita-jit : MONO_VITA_JIT_DOMAIN=open ignoré, les écritures sont sérialisées (run 27a)");
++	if (g_getenv ("MONO_VITA_JIT_REOPEN"))
++		g_message ("vita-jit : reouverture du domaine avant chaque correction de code (MONO_VITA_JIT_REOPEN)");
+ 	g_message ("vita-jit : arène de %u Ko à %p (bloc 0x%08x), domaine VM %s",
+ 		   (unsigned)(arena_size / 1024), arena_base, (unsigned)arena_block,
+ 		   "ouvert à chaque écriture, un thread à la fois");
+diff --git a/src/mono/mono/utils/mono-mmap-vita.h b/src/mono/mono/utils/mono-mmap-vita.h
+index 7dfba3a..c1f8a33 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.h
++++ b/src/mono/mono/utils/mono-mmap-vita.h
+@@ -30,6 +30,12 @@ void mono_vita_jit_trace_event (guint32 op, const void *addr, guint32 arg);
+ #define VITA_TRACE_PATCH  5
+ #define VITA_TRACE_BEGIN  6
+ #define VITA_TRACE_END    7
++#define VITA_TRACE_REOPEN 8
++/* Run 32 : réouverture juste avant une écriture (MONO_VITA_JIT_REOPEN=1), et
++ * copie du tampon (marqueur 0x54524345 « TRCE », position, 64 entrées). */
++gboolean mono_vita_jit_reopen_enabled (void);
++int mono_vita_jit_reopen (void);
++void mono_vita_jit_trace_copy (volatile guint32 *dst);
+ /* Taille de l'arène, octets occupés, pic : pour les rapports du probe. */
+ void mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak);
+ 
+-- 
+2.43.0
+
