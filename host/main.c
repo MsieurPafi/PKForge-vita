@@ -128,16 +128,57 @@ mono_log_cb (const char *domain, const char *level, const char *message, mono_bo
 }
 
 // ---------------------------------------------------------------------------
+// Lance Main. Sur ARM, d8 à d15 doivent survivre à un appel (AAPCS) : le code C
+// compilé en -O2 y garde des valeurs, et le run 38 a montré un « temps total »
+// faux après des exceptions managées. On vérifie donc, à chaque lancement.
+static int
+exec_checked (MonoDomain *domain, MonoAssembly *assembly, int argc, char **argv)
+{
+#ifdef __arm__
+	uint64_t want[8], got[8];
+	int bad = 0;
+	for (int i = 0; i < 8; i++)
+		want[i] = 0x4000000000000000ull + 0x0101010101ull * (i + 1);
+	__asm__ volatile ("vldmia %0, {d8-d15}" : : "r" (want) : "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "memory");
+	int rv = mono_jit_exec (domain, assembly, argc, argv);
+	__asm__ volatile ("vstmia %0, {d8-d15}" : : "r" (got) : "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "memory");
+	for (int i = 0; i < 8; i++)
+		if (want[i] != got[i])
+			bad |= 1 << i;
+	if (bad)
+		probe_log ("ERREUR : registres d8-d15 non preserves par le code manage (masque 0x%02x)", bad);
+	return rv;
+#else
+	return mono_jit_exec (domain, assembly, argc, argv);
+#endif
+}
+
+// ---------------------------------------------------------------------------
 // .dll compressées (D28).
 
-static struct { int files; size_t packed, raw; double ms; } g_unpacked;
+static struct { int files, preloaded; size_t packed, raw; double ms; } g_unpacked;
 
+// Signature de mono_file_map_set_unpacker (patch 0024).
 static void *
-unpack_dll (int fd, size_t file_length, size_t *length)
+unpack_dll (const char *name, int fd, size_t file_length, size_t *length)
 {
 	double t = now_ms ();
 	dllpack_error = NULL;
-	void *data = dllpack_read (fd, file_length, length);
+	// PKPROBE_PRELOAD_OUT=<fichier> (tools/g0-arm.sh profile) : note les .dll
+	// ouvertes, dans l'ordre, pour <App>.preload.
+	const char *record = getenv ("PKPROBE_PRELOAD_OUT");
+	FILE *f = record ? fopen (record, "a") : NULL;
+	if (f) {
+		const char *base = strrchr (name, '/');
+		int lib = base && base - name >= 3 && strncmp (base - 3, "lib", 3) == 0;
+		fprintf (f, "%s%s\n", lib ? "lib/" : "", base ? base + 1 : name);
+		fclose (f);
+	}
+	void *data = dllpreload_take (name, length);
+	if (data)
+		g_unpacked.preloaded++;
+	else
+		data = dllpack_read (fd, file_length, length);
 	if (dllpack_error)
 		probe_log ("ERREUR : .dll compressee illisible (%s, %u octets)", dllpack_error, (unsigned) file_length);
 	if (data) {
@@ -659,7 +700,7 @@ probe_run (int argc, char **argv)
 	// argv managé : argv[0] = l'assembly, puis les arguments restants.
 	int margc = argc - 2;
 	char **margv = argv + 2;
-	rv = mono_jit_exec (domain, assembly, margc, margv);
+	rv = exec_checked (domain, assembly, margc, margv);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	{

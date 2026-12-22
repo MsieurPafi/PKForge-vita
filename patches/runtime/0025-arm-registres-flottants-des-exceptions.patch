@@ -1,0 +1,44 @@
+From 5a97f2982ee728edb4814fb447738427beb5c761 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 17:32:59 +0000
+Subject: [PATCH] =?UTF-8?q?arm=20:=20fp=5Fregs=20mal=20plac=C3=A9=20dans?=
+ =?UTF-8?q?=20les=20trampolines=20de=20throw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+L'adresse de d0-d15 passée à mono_arm_throw_exception supposait une zone de
+paramètres de 8 octets. Alignée, elle est plus grande : les registres étaient
+lus décalés, et d8-d15 restaurés faux après chaque exception attrapée.
+---
+ src/mono/mono/mini/exceptions-arm.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/mono/mono/mini/exceptions-arm.c b/src/mono/mono/mini/exceptions-arm.c
+index 7b909e7..f3b2ad5 100644
+--- a/src/mono/mono/mini/exceptions-arm.c
++++ b/src/mono/mono/mini/exceptions-arm.c
+@@ -289,16 +289,16 @@ get_throw_trampoline (int size, gboolean corlib, gboolean rethrow, gboolean llvm
+ 	/* int regs */
+ 	ARM_ADD_REG_IMM8 (code, ARMREG_R3, ARMREG_SP, (cfa_offset - (MONO_ARM_NUM_SAVED_REGS * sizeof (target_mgreg_t))));
+ 	if (resume_unwind || corlib) {
+-		/* fp regs */
+-		ARM_ADD_REG_IMM8 (code, ARMREG_LR, ARMREG_SP, 8);
++		/* fp regs, sauvés juste au-dessus de la zone de paramètres, que l'alignement agrandit */
++		ARM_ADD_REG_IMM8 (code, ARMREG_LR, ARMREG_SP, param_size);
+ 		ARM_STR_IMM (code, ARMREG_LR, ARMREG_SP, 0);
+ 	} else {
+ 		/* preserve_ips */
+ 		ARM_MOV_REG_IMM8 (code, ARMREG_R5, preserve_ips);
+ 		ARM_STR_IMM (code, ARMREG_R5, ARMREG_SP, 4);
+ 
+-		/* fp regs */
+-		ARM_ADD_REG_IMM8 (code, ARMREG_LR, ARMREG_SP, 8);
++		/* fp regs, sauvés juste au-dessus de la zone de paramètres, que l'alignement agrandit */
++		ARM_ADD_REG_IMM8 (code, ARMREG_LR, ARMREG_SP, param_size);
+ 		ARM_STR_IMM (code, ARMREG_LR, ARMREG_SP, 0);
+ 	}
+ 
+-- 
+2.43.0
+
