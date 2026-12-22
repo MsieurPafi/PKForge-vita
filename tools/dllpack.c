@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#define LZ4_HC_STATIC_LINKING_ONLY
 #include "lz4.h"
 #include "lz4hc.h"
 
@@ -42,12 +43,16 @@ pack (const char *path)
 	uint32_t *sizes = calloc (count, 4);
 	size_t cap = (size_t) LZ4_compressBound (DLLPACK_BLOCK);
 	char *out = malloc (cap * count), *p = out;
-	if (!sizes || !out)
+	LZ4_streamHC_t *stream = LZ4_createStreamHC ();
+	if (!sizes || !out || !stream)
 		return die (path, "mémoire insuffisante");
 	for (uint32_t i = 0; i < count; i++) {
 		const char *src = raw + (size_t) i * DLLPACK_BLOCK;
 		int len = i + 1 < count ? DLLPACK_BLOCK : (int) (n - (long) i * DLLPACK_BLOCK);
-		int c = LZ4_compress_HC (src, p, len, (int) cap, LZ4HC_CLEVEL_MAX);
+		// Un peu plus gros, mais plus rapide à décompresser.
+		LZ4_resetStreamHC_fast (stream, LZ4HC_CLEVEL_MAX);
+		LZ4_favorDecompressionSpeed (stream, 1);
+		int c = LZ4_compress_HC_continue (stream, src, p, len, (int) cap);
 		if (c <= 0 || c >= len) {
 			memcpy (p, src, (size_t) len);
 			c = len;
@@ -72,6 +77,7 @@ pack (const char *path)
 		return die (path, dllpack_error ? dllpack_error : "relecture différente");
 	if (rename (tmp, path) != 0)
 		return die (path, "remplacement impossible");
+	LZ4_freeStreamHC (stream);
 	free (back);
 	free (raw);
 	free (sizes);

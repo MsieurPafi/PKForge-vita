@@ -63,6 +63,8 @@ for app in "${APPS[@]}"; do
     if [ -f "$d" ]; then log "  données : $(basename "$d")"; cp "$d" "$OUT/app/"; fi
   done
   copy_appdata "$app" "$OUT/app"
+  # .dll à précharger pendant le démarrage de Mono (D28, tools/g0-arm.sh profile).
+  if [ "${PACK_DLL:-1}" = 1 ] && [ -f "$ROOT/managed/$app/$app.preload" ]; then cp "$ROOT/managed/$app/$app.preload" "$OUT/app/"; fi
 done
 if [ "${GPU:-0}" = 1 ]; then
   log "modules PVR_PSP2 : app/module/"

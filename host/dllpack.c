@@ -4,8 +4,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "lz4.h"
-
 const char *dllpack_error;
 
 // Lit exactement n octets.
@@ -33,15 +31,42 @@ fail (const char *why, void *a, void *b, void *c)
 	return NULL;
 }
 
+int
+dllpack_header (const char *data, size_t have, size_t file_length, uint32_t *raw, uint32_t *block, uint32_t *count)
+{
+	uint32_t h[4];
+	if (have < DLLPACK_HEADER || memcmp (data, DLLPACK_MAGIC, 4) != 0)
+		return 0;
+	memcpy (h, data, sizeof (h));
+	*raw = h[1];
+	*block = h[2];
+	*count = h[3];
+	if (h[1] == 0 || h[2] == 0 || h[2] > 16 * 1024 * 1024 || h[3] != (h[1] - 1) / h[2] + 1
+		|| h[3] > (file_length - DLLPACK_HEADER) / 4)
+		return 0;
+	return have == DLLPACK_HEADER || have >= DLLPACK_HEADER + 4 * (size_t) h[3];
+}
+
+int dllpack_lz4_fast (const char *src, char *dst, int src_size, int dst_size);
+
+int
+dllpack_decode_block (const char *src, uint32_t size, char *dst, uint32_t raw)
+{
+	if (size == raw) {
+		memcpy (dst, src, raw);
+		return 1;
+	}
+	return size < raw && dllpack_lz4_fast (src, dst, (int) size, (int) raw) == (int) raw;
+}
+
 void *
 dllpack_read (int fd, size_t file_length, size_t *length)
 {
-	uint32_t h[4];
+	char h[DLLPACK_HEADER];
+	uint32_t raw, block, count;
 	if (file_length < DLLPACK_HEADER || !read_all (fd, h, sizeof (h)) || memcmp (h, DLLPACK_MAGIC, 4) != 0)
 		return NULL;
-	uint32_t raw = h[1], block = h[2], count = h[3];
-	if (raw == 0 || block == 0 || block > 16 * 1024 * 1024 || count != (raw - 1) / block + 1
-		|| count > (file_length - DLLPACK_HEADER) / 4)
+	if (!dllpack_header (h, sizeof (h), file_length, &raw, &block, &count))
 		return fail ("en-tete invalide", NULL, NULL, NULL);
 
 	uint32_t *sizes = malloc (count * 4);
@@ -63,7 +88,7 @@ dllpack_read (int fd, size_t file_length, size_t *length)
 		}
 		if (!read_all (fd, in, sizes[i]))
 			return fail ("fichier tronque", sizes, in, out);
-		if (LZ4_decompress_safe (in, dst, (int) sizes[i], (int) want) != (int) want)
+		if (!dllpack_decode_block (in, sizes[i], dst, want))
 			return fail ("bloc LZ4 invalide", sizes, in, out);
 	}
 	free (sizes);

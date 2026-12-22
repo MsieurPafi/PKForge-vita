@@ -37,6 +37,7 @@
 
 #include "pinvoke.h"
 #include "dllpack.h"
+#include "dllpreload.h"
 #include <fcntl.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
@@ -193,8 +194,45 @@ unpack_dll (const char *name, int fd, size_t file_length, size_t *length)
 static void
 log_unpacked (void)
 {
-	probe_log (".dll compressees : %d lues, %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
-		(unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+	// ms : temps passé par Mono à lire ou à attendre une .dll.
+	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
+		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+}
+
+// Décompression seule, avec la boucle normale de LZ4 et la rapide (lz4_fast.c).
+static void
+lz4_bench (int fd, size_t size, int pass)
+{
+	extern int LZ4_decompress_safe (const char *src, char *dst, int src_size, int dst_size);
+	extern int dllpack_lz4_fast (const char *src, char *dst, int src_size, int dst_size);
+	uint32_t raw, block, count;
+	char *in = malloc (size), *out = NULL;
+	lseek (fd, 0, SEEK_SET);
+	size_t done = 0;
+	while (in && done < size) {
+		ssize_t r = read (fd, in + done, size - done);
+		if (r <= 0)
+			break;
+		done += (size_t) r;
+	}
+	if (done == size && dllpack_header (in, size, size, &raw, &block, &count) && (out = malloc (raw))) {
+		for (int fast = 0; fast <= 1; fast++) {
+			int bad = 0;
+			size_t offset = DLLPACK_HEADER + 4 * (size_t) count;
+			double t = now_ms ();
+			for (uint32_t i = 0; i < count; i++) {
+				uint32_t n, want = i + 1 < count ? block : raw - i * block;
+				memcpy (&n, in + DLLPACK_HEADER + 4 * i, 4);
+				if (n < want && (fast ? dllpack_lz4_fast : LZ4_decompress_safe) (in + offset, out + (size_t) i * block, (int) n, (int) want) != (int) want)
+					bad++;
+				offset += n;
+			}
+			double ms = now_ms () - t;
+			probe_log ("io %d : LZ4 %s : %.0f ms, %.1f Mo/s, %d blocs faux", pass, fast ? "rapide" : "normal", ms, raw / ms / 1000, bad);
+		}
+	}
+	free (in);
+	free (out);
 }
 
 // PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
@@ -238,6 +276,7 @@ io_bench (const char *path)
 		void *data = dllpack_read (fd, size, &length);
 		probe_log ("io %d : lecture et LZ4 : %u Ko en %.0f ms", pass, (unsigned) ((data ? length : 0) / 1024), now_ms () - t);
 		free (data);
+		lz4_bench (fd, size, pass);
 	}
 	close (fd);
 }
@@ -509,6 +548,14 @@ probe_run (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
+	// <App>.preload : .dll à charger d'avance. PKPROBE_NO_PRELOAD=1 pour comparer.
+	if (!getenv ("PKPROBE_NO_PRELOAD")) {
+		char list[256];
+		snprintf (list, sizeof (list), "%.*s.preload", (int) strcspn (app_dll, "."), app_dll);
+		int n = dllpreload_start (list);
+		if (n > 0)
+			probe_log ("prechargement : %d .dll (%s)", n, list);
+	}
 #ifdef __vita__
 	{
 		char cwd[256];
@@ -593,7 +640,7 @@ probe_run (int argc, char **argv)
 		getenv ("PKPROBE_AOT") ? "aot" : getenv ("PKPROBE_JIT") ? "jit" : "interp",
 	};
 	// D28 : .dll compressées par tools/pack-dll.sh, si l'app en a.
-	extern void mono_file_map_set_unpacker (void *(*unpack) (int fd, size_t file_length, size_t *length));
+	extern void mono_file_map_set_unpacker (void *(*unpack) (const char *name, int fd, size_t file_length, size_t *length));
 	mono_file_map_set_unpacker (unpack_dll);
 	if (getenv ("PKPROBE_IO_BENCH"))
 		io_bench (getenv ("PKPROBE_IO_BENCH"));
