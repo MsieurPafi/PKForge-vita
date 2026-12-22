@@ -1,0 +1,64 @@
+From 84e51fcc6b6c342e592d30812c186cea010d5e63 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:19:35 +0000
+Subject: [PATCH] =?UTF-8?q?mini=20:=20traces=20du=20domaine=20VM=20copi?=
+ =?UTF-8?q?=C3=A9es=20dans=20mono=5Fcodegen,=20ouvertures=20imbriqu=C3=A9e?=
+ =?UTF-8?q?s=20trac=C3=A9es?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 33 : savoir si le second thread du JIT ouvre le domaine avant son
+memset des thunks. La copie dans mono_codegen met ses traces sur sa pile.
+---
+ src/mono/mono/mini/mini.c            | 9 +++++++++
+ src/mono/mono/utils/mono-mmap-vita.c | 5 ++++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/mini/mini.c b/src/mono/mono/mini/mini.c
+index 6c8bb70..6709f19 100644
+--- a/src/mono/mono/mini/mini.c
++++ b/src/mono/mono/mini/mini.c
+@@ -63,6 +63,9 @@
+ #include <mono/utils/mono-time.h>
+ 
+ #include "mini.h"
++#ifdef HOST_VITA
++#include <mono/utils/mono-mmap-vita.h>
++#endif
+ #include "seq-points.h"
+ #include <string.h>
+ #include <ctype.h>
+@@ -2141,6 +2144,12 @@ mono_codegen (MonoCompile *cfg)
+ 	}
+ 
+ 	mono_codeman_enable_write ();
++#ifdef HOST_VITA
++	/* Run 33 : copie des traces du domaine VM sur la pile de ce thread, juste
++	 * avant ses premières écritures (le dump ne garde que les piles). */
++	volatile guint32 vita_trace_copy [64 * 6 + 2];
++	mono_vita_jit_trace_copy (vita_trace_copy);
++#endif
+ 
+ 	if (cfg->thunk_area) {
+ 		cfg->thunks_offset = cfg->code_size + unwindlen;
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index c175755..851e924 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -328,8 +328,11 @@ mono_vita_jit_write_begin (void)
+ {
+ 	int res;
+ 
+-	if (thread_depth++ > 0)
++	if (thread_depth++ > 0) {
++		/* Run 33 : trace aussi les ouvertures imbriquées (sans appel noyau). */
++		mono_vita_jit_trace_event (VITA_TRACE_BEGIN, NULL, (guint32)thread_depth);
+ 		return;
++	}
+ 	if (!writer_lock_inited) {
+ 		pthread_mutex_lock (&domain_lock);
+ 		if (!writer_lock_inited) {
+-- 
+2.43.0
+
