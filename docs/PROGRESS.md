@@ -1,5 +1,32 @@
 # Journal
 
+## 22/12/2026 — Run console 18 : glTexSubImage2D coûte environ 600 ms
+
+Commit 91ae2fa, eboot a5270eac… (5 681 024 octets). `deploy.sh --no-lib`, fin : code 0 en 4 min 36, aucun dump nouveau (106 avant, 106 après), frame.png identique (sha256 2c8a527f…).
+
+```
+[ 113717.4] gl [premiere] par image : TexSubImage2D 1.0 (2379.24 ms) DrawElements 2.0 (2.96 ms) ... ; textures 26.6 Ko
+[ 113917.6] skia natif [GPU 444 MHz] texte      :    6.53 ms par image (premiere 3581.4 ms)
+[ 139919.1] gl [managé] par image : TexImage2D 270.0 (358.99 ms) TexSubImage2D 270.0 (99.02 ms) CompileShader 24.0 (2586.21 ms) ... DrawArrays 276.0 (1526.26 ms) ...
+[ 163085.1]   statique : flush 3619.3 ms, attente du GPU 1.0 ms par image
+[ 163087.3] gl [managé] par image : TexSubImage2D 4.0 (2395.32 ms) DrawArrays 276.0 (1210.43 ms) DrawElements 45.0 (2.98 ms) UseProgram 68.0 (0.27 ms) BindTexture 288.0 (1.24 ms) Finish 1.0 (0.09 ms) ; textures 55.9 Ko
+[ 200054.9] gl [managé] par image : TexImage2D 361.0 (413.65 ms) TexSubImage2D 361.0 (131.12 ms) BindTexture 722.0 (6.21 ms) ; textures 1943.5 Ko
+[ 276155.7] U2: LENT (statique 0.2 i/s, defilement 0.2 i/s ; reperes 30 et 20)
+```
+
+- **Coupable : `glTexSubImage2D`.** En cours de rendu, chaque appel coûte environ 600 ms (2 379 ms pour 26,6 Ko à la première image de texte en C ; 4 appels et 2,4 s par image dans la vue C#). Pour les 361 icônes, il ne coûte que 0,36 ms. La première image de texte en C touche un atlas tout neuf : ce n'est donc pas seulement une texture « en cours d'usage ». Le format (atlas A8 contre icônes RGBA) ou la taille de la texture sont les suspects.
+- La vue C# réécrit 4 fois par image environ 56 Ko de texture, même en statique : atlas de glyphes qui déborde, ou masques logiciels. En G0, la même vue n'en fait aucun par image.
+- Les 276 `glDrawArrays` de la vue coûtent 4,4 ms chacun (contre 0,025 ms dans le banc C), sans doute à cause de la même texture. Hypothèse non prouvée.
+- La première peinture compile 24 shaders en 2,6 s (K13).
+
+## 22/12/2026 — Run 19 préparé : banc des envois de texture et contournements
+
+- `gpu_texbench` : envois partiels (64x64, 16x16) et complets dans des textures ALPHA, LUMINANCE et RGBA de 256 à 2048, avec les fonctions réelles du pilote.
+- Chaque `glTexSubImage2D` de plus de 20 ms est décrit (texture, taille, format, rectangle).
+- `PKPROBE_GL_SHADOW=1` : l'hôte garde une copie CPU de chaque texture 2D et transforme chaque mise à jour partielle en `glTexImage2D` complet, comme love-vita (K8). `GL_EXT_texture_storage` est retiré de la liste des extensions pour que G0 passe aussi par `glTexImage2D` (sans effet en G0 : Mesa alloue quand même par `glTexStorage2D`, le chemin n'y est donc pas exercé).
+- `PKPROBE_GLYPH_ATLAS_KB` règle la taille max de l'atlas de glyphes (banc C et vue C#).
+- 19a sans copies, 19b avec. G0 : U2 OK.
+
 ## 22/12/2026 — Run console 17 : les 3,6 s sont dans gr.Flush(), au CPU
 
 **Commit** `dcf816f`, eboot sha256 `b4b21c43…`. Lancé sans nouvel accord : Côme a dit que la console était libre « pour le moment ». Pas de crash, aucun nouveau dump, `frame.png` identique aux runs 15 et 16. Le démarrage du banc ne prend plus 388 s.
