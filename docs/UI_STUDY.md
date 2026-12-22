@@ -208,3 +208,24 @@ Leviers Skia non mesurés, notés pour mémoire (`PLAN.md` §9) : surface au for
 **Après U2 (GPU par PVR_PSP2) :** R3 reste la recommandation, avec une précision. Sa couche de dessin peut être GLES2 sur PVR_PSP2, et Skia Ganesh peut y servir (scène en 19,5 ms), si l'UI garde ses textures fixes : planche d'icônes, atlas de texte rempli au chargement. Une « R1 tronquée » (les peintres de PKForge sans certains effets) demanderait l'AOT, plus de trouver et supprimer ce qui fait réécrire l'atlas de Skia à chaque image. C'est à tester, pas acquis.
 
 La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (225 s pour la première analyse de légalité) en a besoin.
+
+## 4. Après le portage d'un écran complet (D33)
+
+La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **la vitesse sur la console manque encore (run 44)**, et la recommandation en dépend.
+
+**Ce que ça a coûté :** moins d'une heure de travail de ma part jusqu'au paquet prêt pour la console, runtime et Skia à recompiler compris, et environ 1 900 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle.
+
+**Ce qui manque pour le reste de l'app en R1 :**
+
+| Chantier | Ampleur dans PKForge | Difficulté |
+|---|---|---|
+| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | moyenne : trouver la vue sous le doigt, faire défiler |
+| Saisie de texte | 15 `Entry`, 1 `Editor` | moyenne : clavier de la Vita (`sceImeDialog`), à marier avec le rendu GPU |
+| Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 1 `ProgressBar`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
+| Ouvrir et enregistrer des fichiers | 5 `FilePicker`, 12 partages | faible : un explorateur de `ux0:` |
+| Images | pack de sprites d'environ 600 Mo | faible : le préinstaller |
+| Sons, cris | `GameSound`, `CryService` | faible |
+| Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
+| Mémoire | 160 Mo de tas, environ 30 Mo libres attendus | **le vrai risque**, avec la vitesse |
+
+**Ce qui décidera entre R1 et R3 :** le temps entre un bouton et l'image, le temps du premier affichage, et la mémoire libre, tous mesurés au run 44. L'effort n'est plus l'argument contre l'UI d'origine.
