@@ -1,5 +1,27 @@
 # Journal
 
+## 22/12/2026 — Démarrage : préchargement en parallèle, registres d8 à d15 corrigés (à mesurer au run 40)
+
+- D28 complétée : un thread lit les .dll, deux les décompressent, pendant que Mono s'initialise. La liste vient de `managed/<App>/<App>.preload`, écrite par `tools/g0-arm.sh profile`. `PKPROBE_NO_PRELOAD=1` coupe le préchargement.
+- LZ4 est compilé avec sa boucle rapide (`host/lz4_fast.c`), désactivée par défaut sur ARM 32 bits. Sous qemu : 21 à 26 ms au lieu de 27 à 32 ms pour PKHeX.Core. `PKPROBE_IO_BENCH` compare les deux sur la console.
+- Registres d8 à d15 : D30, patch 0025. L'hôte vérifie ces registres après `Main` à chaque lancement.
+- G0-ARM avec les .dll compressées : Battery 40/41 en AOT et en JIT (`exceptions.cctor`, D25), PkProbe G3 et G5 OK en AOT, aucune ligne `ERREUR`. Les 34 .dll de PkProbe arrivent toutes par le préchargement. Une .dll tronquée donne toujours une ligne `ERREUR`. G0 x64 en interpréteur : 41/41.
+
+**Run 40 (AOT, sauf 40.4) :** PkProbe, Hello avec `PKPROBE_IO_BENCH`, Battery, Battery en JIT. On attend `Main` nettement avant 3,7 s, `34 lues, dont 34 prechargees`, un `temps total` cohérent partout et 40 PASS. Échec : une ligne `ERREUR` (registres ou .dll), un blocage au démarrage, ou un début toujours vers 3,7 s.
+
+## 22/12/2026 — Run console 38 : .dll compressées, `Main` à 3,7 s au lieu de 4,6 s
+
+Eboot sha256 f80b9960…, `-O2`, 333 MHz, un passage par test, aucun dump.
+
+- **PkProbe en AOT** : `Main` commence à 3 743 ms (4 618 ms au run 37), 14,4 s au total, G3 et G5 OK, légalité à froid 3,8 s, à chaud 6,1 ms, 77 Mo.
+- **Lecture de la carte** (5,9 Mo) : 11,6 Mo/s dans un tampon de `malloc`, 15,1 Mo/s dans un tampon aligné sur 64 octets. Lire et décompresser PKHeX.Core prend 0,9 s, soit environ 45 Mo/s pour LZ4 seul : la décompression compte autant que la lecture.
+- **Battery en AOT** : 40 PASS, 1 FAIL (`exceptions.cctor`).
+- **Anomalie** : `temps total` faux dans deux tests (547 683 ms et `nan`). Cause : D30.
+
+```
+.dll compressees : 34 lues, 12897 Ko -> 34658 Ko, en 2719 ms
+```
+
 ## 22/12/2026 — Démarrage : .dll compressées (à mesurer sur la console)
 
 - D'après les logs du run 37, 3,4 s des 4,6 s de démarrage passent entre l'ouverture de `PkProbe.dll` et la première ligne de `Main`. Sous qemu, `strace` montre que 27 Mo de .dll sont lus dans cet intervalle.

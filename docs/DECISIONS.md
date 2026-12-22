@@ -234,3 +234,12 @@
   - LZ4 1.10.0 vient du dépôt officiel, vérifié par empreinte (`tools/fetch-lz4.sh`).
 - **Contraintes :** un eboot sans ce patch ne lit pas les .dll compressées : l'eboot et `lib/` s'envoient ensemble. La mémoire ne baisse pas, Mono garde toujours le contenu complet.
 - « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.
+- **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant.
+
+## D30 — Registres d8 à d15 restaurés faux après une exception (patch 0025)
+
+- **Contexte :** au run 38, l'hôte loguait un `temps total` absurde après une batterie. Reproduit sous qemu en JIT et en AOT, pas en interpréteur : après toute exception managée attrapée, les registres d8 à d15 sont faux au retour dans le code C, alors que l'ABI ARM impose de les préserver.
+- **Cause :** dans `get_throw_trampoline` (`exceptions-arm.c`), l'adresse de la zone où sont sauvés d0 à d15 est `sp + 8`, mais la zone de paramètres réservée au-dessous est alignée et plus grande. Mono relit donc les registres décalés.
+- **Options :** sauver d8 à d15 dans l'hôte autour de chaque appel managé (à refaire dans chaque callback) ; corriger l'adresse.
+- **Choix :** corriger l'adresse, `sp + param_size`. L'hôte place un motif dans d8 à d15 avant `Main` et logue une `ERREUR` s'il a changé.
+- D29 est réservée par le chantier mémoire et GPU.
