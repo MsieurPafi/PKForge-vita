@@ -82,6 +82,7 @@ public static partial class Program
             ("threadpool.task", Tests.TaskRun),
             ("threadpool.parallel", Tests.ParallelFor),
             ("threadpool.gc", Tests.GcWithPoolAlive),
+            ("threadpool.gc-stress", Tests.GcStress),
         };
 
         // Auto-test du garde de signaux de l'hôte (G0) : un accès mémoire
