@@ -317,7 +317,7 @@ tex_find (GLuint id, int create)
 	return NULL;
 }
 
-// Textures neuves (D31, PKPROBE_GL_FRESH=1). Au run 39, modifier l'atlas de
+// Textures neuves (D31 ; PKPROBE_GL_FRESH=0 les coupe). Au run 39, modifier l'atlas de
 // Skia après qu'il a servi à dessiner fige l'écran : 2,4 s dans
 // glTexSubImage2D, puis 1,2 s dans le dessin suivant. La même modification
 // coûte 0,4 ms dans une texture qui n'a jamais servi. L'hôte garde donc une
@@ -340,7 +340,12 @@ fresh_on (void)
 {
 	static int on = -1;
 	if (on < 0)
-		on = getenv ("PKPROBE_GL_FRESH") != NULL;
+		{
+			// Actif par défaut depuis le run 43 ; PKPROBE_GL_FRESH=0, ou l'ancien
+			// contournement PKPROBE_GL_SHADOW, le coupent.
+			const char *v = getenv ("PKPROBE_GL_FRESH");
+			on = v ? strcmp (v, "0") != 0 : !shadow_on ();
+		}
 	return on;
 }
 

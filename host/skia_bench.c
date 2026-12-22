@@ -557,8 +557,9 @@ skia_gpu_bench (double (*now) (void), const char *tag)
 		// (run 14) ; s'il passe et que MakeGL échoue, c'est ailleurs (caps, GLSL).
 		probe_log ("skia GPU : interface GL %s", gr_glinterface_validate (gl) ? "valide" : "INVALIDE (fonction d'extension manquante)");
 		double t = now ();
-		// PKPROBE_GLYPH_ATLAS_KB : taille max de l'atlas de glyphes (défaut de Skia : 8 Mo).
-		gr_context_options_t opt = { false, 256, 2048 * 1024 * 4, true, false, -1 };
+		// PKPROBE_GLYPH_ATLAS_KB : taille max de l'atlas de glyphes (défaut
+		// 256, soit 512x512 : le pilote relit tout l'atlas à chaque ajout, D32).
+		gr_context_options_t opt = { false, 256, 256 * 1024, true, false, -1 };
 		const char *kb = getenv ("PKPROBE_GLYPH_ATLAS_KB");
 		if (kb)
 			opt.fGlyphCacheTextureMaximumBytes = (size_t) atoi (kb) * 1024;

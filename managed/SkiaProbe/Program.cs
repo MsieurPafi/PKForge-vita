@@ -98,8 +98,9 @@ public static class Program
         {
             sw.Restart();
             using var glInterface = GRGlInterface.Create();
-            // Même réglage que le banc C : PKPROBE_GLYPH_ATLAS_KB (défaut de Skia : 8 Mo).
-            var options = new GRContextOptions();
+            // Même réglage que le banc C : PKPROBE_GLYPH_ATLAS_KB. Par défaut 256 Ko,
+            // soit 512x512 : le pilote relit tout l'atlas à chaque ajout de texte (D32).
+            var options = new GRContextOptions { GlyphCacheTextureMaximumBytes = 256 * 1024 };
             if (int.TryParse(Environment.GetEnvironmentVariable("PKPROBE_GLYPH_ATLAS_KB"), out int kb))
                 options.GlyphCacheTextureMaximumBytes = kb * 1024;
             Out.Log($"atlas de glyphes : {options.GlyphCacheTextureMaximumBytes / 1024} Ko max");
