@@ -240,4 +240,11 @@
 - **Options :** remplir l'atlas au chargement (impossible pour des noms saisis ou d'autres tailles) ; `PKPROBE_GL_SHADOW=1`, qui renvoie tout dans la même texture (l'attente de 1,2 s reste, runs 20 à 22) ; ou remplacer la texture par une neuve.
 - **Choix, `PKPROBE_GL_FRESH=1` (`host/gpu.c`) :** l'hôte garde une copie des textures à un octet par pixel d'au moins 256x256. Si Skia en modifie une qui a servi, il envoie la copie dans une texture neuve et rend l'ancienne 4 images plus tard. Skia ne voit que des noms donnés par l'hôte. Les petites textures, que le pilote modifie sans attendre, ne sont pas touchées.
 - **Coût :** un envoi complet de l'atlas à chaque ajout, d'où un atlas de 1024x1024 (`PKPROBE_GLYPH_ATLAS_KB=1024`) au lieu de 2048x2048.
-- **État :** en G0, image identique au pixel près après 56 remplacements. À confirmer sur console (run 41), puis à activer par défaut.
+- **État :** en G0, image identique au pixel près après 56 remplacements. Run console 41 : le blocage passe de 3,6 à 0,3 s avec un atlas de 1024x1024 (0,8 s sans texture neuve). Pas encore activé par défaut : voir D32.
+
+## D32 — Un atlas de texte de 512x512
+
+- **Contexte :** au run 41, il reste 0,3 s de blocage par ajout de texte. Le dessin qui suit l'envoi coûte 276 ms en 1024x1024 et 1 203 ms en 2048x2048 : le coût suit la surface de la texture.
+- **Options :** un atlas plus petit, sans toucher à Skia (512x512 est le minimum de `GrDrawOpAtlasConfig` en A8, avec jusqu'à 4 pages) ; une texture dont la taille n'est pas une puissance de 2, que le pilote range peut-être autrement ; un patch de Skia pour des pages de 256x256.
+- **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
+- **État :** validé en G0 seulement. À mesurer au run 43.

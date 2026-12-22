@@ -1,5 +1,42 @@
 # Journal
 
+## 22/12/2026 — Run 43 préparé : un atlas de 512x512, et le banc du premier dessin
+
+Décision : D32. Le numéro 42 est au fil du démarrage. Pas de VPK à réinstaller, tout `build/vita/app/` est à envoyer.
+
+- G0 : image identique au pixel près entre l'atlas de 512x512 avec textures neuves et le rendu sans elles, en ES 2.0 simulé. Le banc va au bout sans erreur GL. Rien de tout ça ne dit les temps de la console.
+
+1. **43.1 :** `PKPROBE_GL_DRAWBENCH=1` (11 lignes « gl banc dessin » avant Mono), puis `PKPROBE_GL_FRESH=1`, `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), texte neuf et toutes les passes. Si le coût suit la surface, on attend environ 7 ms d'envoi et 70 ms de dessin par ajout, et 0 image de plus de 200 ms en défilement.
+2. **43.2, témoin :** le même atlas sans `PKPROBE_GL_FRESH`, texte neuf seulement. On attend environ 125 + 70 ms : dit si D31 reste utile.
+
+**Échec :** des « DrawArrays lent » toujours vers 275 ms (le coût ne suit pas la surface), du texte abîmé dans `texte.png`, ou un dump.
+
+## 22/12/2026 — Run console 41 : les blocages passent de 3,6 s à 0,3 s
+
+Eboot 63df7ca2… (D31). Trois tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz.
+
+| Par ajout de texte dans l'atlas | Envoi | Dessin suivant | Total |
+|---|---|---|---|
+| Run 39, atlas 2048x2048 | 2 390 ms | 1 205 ms | 3,6 s |
+| 41.2, texture neuve, 2048x2048 | 117 ms | 1 203 ms | 1,3 s |
+| 41.3, témoin sans texture neuve, 1024x1024 | 501 ms | 276 ms | 0,8 s |
+| 41.1, texture neuve, 1024x1024 | 29 à 38 ms | 276 ms | 0,3 s |
+
+```
+[  11189.7] gl : texture neuve pour 268 (1024x1024), 29.0 ms
+[  11483.2] gl : DrawArrays lent, 274.92 ms : mode 5, 4 sommets, textures liees 1879048268 0, FBO 0, 296 vivantes, 0 passes hors ecran
+[  36665.2] texte neuf : 200 images en 31481 ms, 6.4 i/s (peinture 62.4 ms, affichage 94.8 ms par image ; pire image 4701 ms, 30 de plus de 200 ms)
+[  55495.0] defilement : 120 images en 12256 ms, 9.8 i/s (peinture 51.7 ms, affichage 50.2 ms par image ; pire image 421 ms, 9 de plus de 200 ms)
+[  93681.3] defilement (planche) : 240 images en 14040 ms, 17.1 i/s (peinture 37.6 ms, affichage 20.8 ms par image ; pire image 353 ms, 9 de plus de 200 ms)
+```
+
+- **L'objectif « 0 image de plus de 200 ms » n'est pas atteint** : 9 par défilement, 0,42 s au pire. Le défilement passe quand même de 1,4 à 9,8 i/s.
+- **Correction des runs 19 à 22 :** l'attente n'est pas « fixe ». Elle est environ 4,4 fois plus longue dans une texture 4 fois plus grande, pour l'envoi comme pour le dessin. Ça ressemble à une conversion de toute la texture par le CPU, pas à un délai qui expire. Hypothèse, à vérifier avec le banc du run 43.
+- La texture nommée par « DrawArrays lent » est une icône, pas l'atlas : le pilote fait ce travail au premier dessin venu après l'envoi.
+- **La planche se fige aussi** (9 images de plus de 200 ms). Au run 39 elle passait en dernier, sur un atlas déjà rempli : ses 21,6 i/s en défilement ne comptaient pas ce coût.
+- Texte lisible dans `texte.png`, 0 pixel de différence entre les trois tests. La planche diffère toujours de la vue normale sur 356 pixels, non expliqué.
+- La pire image du texte neuf (4,7 s) comprend la compilation des shaders à la première peinture.
+
 ## 22/12/2026 — Run 41 préparé : du texte neuf sans figer l'écran
 
 Décision : D31. Le numéro 40 est au fil du démarrage. Pas de VPK à réinstaller. Tout `build/vita/app/` est à envoyer.

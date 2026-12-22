@@ -123,7 +123,7 @@ Ce que ça change : le plafond natif de U1 (plus de 300 ms par image) tombe au G
 La vue des boîtes de PKForge en C# passe de 0,4 à 21 i/s, en statique et en défilement, une fois les chevrons corrigés, les icônes dans une seule texture et le code en AOT (`PROGRESS.md`). C'est tout l'écran repeint à chaque image. Les repères sont 30 i/s en statique (raté) et 20 en défilement (atteint).
 
 - Les conclusions d'U1 et d'U2 sur les peintres de `PKForge.Chrome` (« 20 à 100 fois trop lents ») ne tiennent donc plus : ils sont utilisables, surtout si l'on ne repeint que ce qui change.
-- **Condition :** supprimer les blocages de 3,6 s quand Skia ajoute du texte neuf à son atlas.
+- **Condition :** supprimer les blocages quand Skia ajoute du texte neuf à son atlas. 3,6 s au run 39, 0,3 s au run 41 (D31, atlas de 1024x1024). Essai suivant : un atlas de 512x512 (D32, run 43).
 - **Pas mesuré :** le coût de MAUI (mise en page, liaisons), dont dépend R1. Les recommandations plus bas datent d'avant ce run et sont à revoir avec Côme.
 
 ## 2. Inventaire de `PKForge.App` (6.4)
