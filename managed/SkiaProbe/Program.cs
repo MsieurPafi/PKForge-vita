@@ -93,7 +93,12 @@ public static class Program
         {
             sw.Restart();
             using var glInterface = GRGlInterface.Create();
-            gr = glInterface == null ? null : GRContext.CreateGl(glInterface);
+            // Même réglage que le banc C : PKPROBE_GLYPH_ATLAS_KB (défaut de Skia : 8 Mo).
+            var options = new GRContextOptions();
+            if (int.TryParse(Environment.GetEnvironmentVariable("PKPROBE_GLYPH_ATLAS_KB"), out int kb))
+                options.GlyphCacheTextureMaximumBytes = kb * 1024;
+            Out.Log($"atlas de glyphes : {options.GlyphCacheTextureMaximumBytes / 1024} Ko max");
+            gr = glInterface == null ? null : GRContext.CreateGl(glInterface, options);
             if (gr == null) { Out.Log("U2: ECHEC, GRContext.CreateGl a echoue"); return 1; }
             rt = new GRBackendRenderTarget(Width, Height, 0, 8, new GRGlFramebufferInfo(0, 0x8058 /* GL_RGBA8_OES */));
             surface = SKSurface.Create(gr, rt, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);

@@ -41,7 +41,8 @@ function(pkprobe_link_skia target skia_build nm)
     set_property(SOURCE "${bench}" APPEND PROPERTY COMPILE_DEFINITIONS PKPROBE_HAVE_SKIA_GPU=1)
     # Compteurs GL (host/gpu.c, run 18) : appels de Skia enveloppés.
     foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram glBufferData glBufferSubData
-               glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish)
+               glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish
+               glActiveTexture glPixelStorei glDeleteTextures glGetString)
       target_link_options(${target} PRIVATE "-Wl,--wrap=${fn}")
     endforeach()
   endif()

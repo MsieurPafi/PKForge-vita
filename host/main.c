@@ -400,6 +400,13 @@ probe_run (int argc, char **argv)
 				skia_gpu_bench (now_ms, cpu_tag ());
 #endif
 		}
+#ifdef PKPROBE_HAVE_SKIA_GPU
+		// Run 19 : coût des envois de texture du pilote, à la dernière fréquence.
+		if (gpu) {
+			gpu_texbench ();
+			gpu_stats_log ("banc textures", 0);
+		}
+#endif
 	}
 #endif
 	cpu_apply ();

@@ -9,6 +9,7 @@
 //
 // G0 : Mesa, plateforme « surfaceless » et un pbuffer de la même taille.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -39,6 +40,8 @@ free_user_mb (void)
 #endif
 	return -1;
 }
+
+static int shadow_on (void);
 
 static EGLDisplay g_dpy = EGL_NO_DISPLAY;
 static EGLSurface g_surf = EGL_NO_SURFACE;
@@ -183,6 +186,7 @@ gpu_init (void)
 		return -1;
 	}
 	eglSwapInterval (g_dpy, 0);
+	probe_log ("gpu : copies de textures (PKPROBE_GL_SHADOW) %s", shadow_on () ? "actives" : "inactives");
 	probe_log ("gpu : memoire utilisateur libre %d Mo avant le pilote, %d Mo apres le contexte", free_before, free_user_mb ());
 	probe_log ("gpu : EGL %d.%d, %s, %s", major, minor, glGetString (GL_VERSION), glGetString (GL_RENDERER));
 	const char *ext = (const char *) glGetString (GL_EXTENSIONS);
@@ -265,6 +269,100 @@ GL_STATS (X)
 		g_calls[STAT_##name]++; \
 	}
 
+// ---------------------------------------------------------------------------
+// Copies de textures (run 19). Sur le pilote de la Vita, un glTexSubImage2D
+// sur une texture que des commandes en cours utilisent coûte environ 600 ms
+// (run 18), alors qu'un glTexImage2D complet ne coûte presque rien : le
+// pilote alloue un nouveau stockage (love-vita, K8, variante 5). Avec
+// PKPROBE_GL_SHADOW=1, l'hôte garde une copie CPU du niveau 0 de chaque
+// texture 2D et transforme chaque mise à jour partielle en envoi complet.
+
+#define MAX_TEX 4096
+typedef struct {
+	int w, h, bpp;
+	GLenum ifmt, fmt, type;
+	unsigned char *shadow; // w*h*bpp octets, lignes serrées
+} TexInfo;
+static TexInfo g_tex[MAX_TEX];
+static GLuint g_bound[16];
+static unsigned g_unit;
+static GLint g_unpack_align = 4;
+static int g_shadow = -1; // -1 : pas encore lu dans l'environnement
+static int g_sub_logged;
+
+void __real_glActiveTexture (GLenum a);
+void __real_glPixelStorei (GLenum a, GLint b);
+void __real_glDeleteTextures (GLsizei n, const GLuint *t);
+void __real_glFinish (void);
+void __real_glBindTexture (GLenum a, GLuint b);
+
+void
+__wrap_glActiveTexture (GLenum a)
+{
+	g_unit = (a - GL_TEXTURE0) & 15;
+	__real_glActiveTexture (a);
+}
+
+void
+__wrap_glPixelStorei (GLenum a, GLint b)
+{
+	if (a == GL_UNPACK_ALIGNMENT)
+		g_unpack_align = b;
+	__real_glPixelStorei (a, b);
+}
+
+void
+__wrap_glDeleteTextures (GLsizei n, const GLuint *t)
+{
+	for (GLsizei i = 0; i < n; i++)
+		if (t[i] < MAX_TEX) {
+			free (g_tex[t[i]].shadow);
+			memset (&g_tex[t[i]], 0, sizeof (TexInfo));
+		}
+	__real_glDeleteTextures (n, t);
+}
+
+static int
+bytes_per_pixel (GLenum fmt, GLenum type)
+{
+	if (type == GL_UNSIGNED_SHORT_5_6_5 || type == GL_UNSIGNED_SHORT_4_4_4_4 || type == GL_UNSIGNED_SHORT_5_5_5_1)
+		return 2;
+	if (type != GL_UNSIGNED_BYTE)
+		return 0; // flottants et autres : pas de copie
+	switch (fmt) {
+	case GL_ALPHA:
+	case GL_LUMINANCE:
+		return 1;
+	case GL_LUMINANCE_ALPHA:
+		return 2;
+	case GL_RGB:
+		return 3;
+	case GL_RGBA:
+	case 0x80E1: // GL_BGRA_EXT
+		return 4;
+	default:
+		return 0;
+	}
+}
+
+static int
+shadow_on (void)
+{
+	if (g_shadow < 0)
+		g_shadow = getenv ("PKPROBE_GL_SHADOW") != NULL;
+	return g_shadow;
+}
+
+// Copie des lignes de src (alignement GL_UNPACK_ALIGNMENT) vers dst serré.
+static void
+copy_rows (unsigned char *dst, int dst_stride, const unsigned char *src, int w, int h, int bpp)
+{
+	int row = w * bpp;
+	int src_stride = (row + g_unpack_align - 1) / g_unpack_align * g_unpack_align;
+	for (int y = 0; y < h; y++)
+		memcpy (dst + (size_t) y * dst_stride, src + (size_t) y * src_stride, row);
+}
+
 void
 __wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, GLenum g, GLenum h, const void *i)
 {
@@ -274,16 +372,89 @@ __wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, 
 	g_calls[STAT_glTexImage2D]++;
 	if (i)
 		g_tex_bytes += (unsigned long long) d * e * 4;
+	GLuint id = g_bound[g_unit];
+	if (a != GL_TEXTURE_2D || b != 0 || id >= MAX_TEX)
+		return;
+	TexInfo *ti = &g_tex[id];
+	free (ti->shadow);
+	memset (ti, 0, sizeof (*ti));
+	ti->w = d;
+	ti->h = e;
+	int bpp = bytes_per_pixel (g, h);
+	if (!bpp || !shadow_on ())
+		return;
+	ti->bpp = bpp;
+	ti->ifmt = (GLenum) c;
+	ti->fmt = g;
+	ti->type = h;
+	ti->shadow = calloc ((size_t) d * e, bpp);
+	if (ti->shadow && i)
+		copy_rows (ti->shadow, d * bpp, i, d, e, bpp);
 }
 
 void
 __wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void *i)
 {
 	double t = stat_now ();
-	__real_glTexSubImage2D (a, b, c, d, e, f, g, h, i);
-	g_ms[STAT_glTexSubImage2D] += stat_now () - t;
+	GLuint id = g_bound[g_unit];
+	TexInfo *ti = id < MAX_TEX ? &g_tex[id] : NULL;
+	if (a == GL_TEXTURE_2D && b == 0 && ti && ti->shadow && g == ti->fmt && h == ti->type && i
+	    && c >= 0 && d >= 0 && c + e <= ti->w && d + f <= ti->h) {
+		// Mise à jour de la copie, puis envoi complet (nouveau stockage côté pilote).
+		copy_rows (ti->shadow + ((size_t) d * ti->w + c) * ti->bpp, ti->w * ti->bpp, i, e, f, ti->bpp);
+		GLint align = g_unpack_align;
+		__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
+		__real_glTexImage2D (GL_TEXTURE_2D, 0, (GLint) ti->ifmt, ti->w, ti->h, 0, ti->fmt, ti->type, ti->shadow);
+		__real_glPixelStorei (GL_UNPACK_ALIGNMENT, align);
+		g_tex_bytes += (unsigned long long) ti->w * ti->h * ti->bpp;
+	} else {
+		__real_glTexSubImage2D (a, b, c, d, e, f, g, h, i);
+		g_tex_bytes += (unsigned long long) e * f * 4;
+	}
+	double dt = stat_now () - t;
+	g_ms[STAT_glTexSubImage2D] += dt;
 	g_calls[STAT_glTexSubImage2D]++;
-	g_tex_bytes += (unsigned long long) e * f * 4;
+	// Les appels lents (plus de 20 ms) sont décrits, 40 au plus.
+	if (dt > 20 && g_sub_logged < 40) {
+		g_sub_logged++;
+		probe_log ("gl : TexSubImage2D lent, %.1f ms : tex %u (%dx%d) fmt 0x%x type 0x%x rect %d,%d %dx%d%s", dt, id,
+			ti ? ti->w : -1, ti ? ti->h : -1, (unsigned) g, (unsigned) h, c, d, e, f,
+			ti && ti->shadow ? ", envoi complet" : "");
+	}
+}
+
+// Avec les copies, Skia doit allouer ses textures par glTexImage2D (comme sur
+// la Vita) et non par glTexStorage2D, qu'on ne voit pas : on retire
+// GL_EXT_texture_storage de la liste (la Vita ne l'a pas ; utile pour G0).
+const GLubyte *__real_glGetString (GLenum name);
+
+const GLubyte *
+__wrap_glGetString (GLenum name)
+{
+	static char *filtered;
+	const GLubyte *r = __real_glGetString (name);
+	if (name != GL_EXTENSIONS || !r || !shadow_on ())
+		return r;
+	if (!filtered) {
+		const char *drop = "GL_EXT_texture_storage";
+		filtered = strdup ((const char *) r);
+		char *p = filtered ? strstr (filtered, drop) : NULL;
+		if (p && (p[strlen (drop)] == ' ' || p[strlen (drop)] == 0))
+			memmove (p, p + strlen (drop), strlen (p + strlen (drop)) + 1);
+	}
+	return filtered ? (const GLubyte *) filtered : r;
+}
+
+// glBindTexture : suivi de la texture liée à chaque unité.
+void
+__wrap_glBindTexture (GLenum a, GLuint b)
+{
+	double t = stat_now ();
+	if (a == GL_TEXTURE_2D)
+		g_bound[g_unit] = b;
+	__real_glBindTexture (a, b);
+	g_ms[STAT_glBindTexture] += stat_now () - t;
+	g_calls[STAT_glBindTexture]++;
 }
 
 WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
@@ -294,7 +465,6 @@ WRAP_SIMPLE (glDrawArrays, (GLenum a, GLint b, GLsizei c), (a, b, c))
 WRAP_SIMPLE (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d))
 WRAP_SIMPLE (glReadPixels, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void *g), (a, b, c, d, e, f, g))
 WRAP_SIMPLE (glUseProgram, (GLuint a), (a))
-WRAP_SIMPLE (glBindTexture, (GLenum a, GLuint b), (a, b))
 WRAP_SIMPLE (glFlush, (void), ())
 WRAP_SIMPLE (glFinish, (void), ())
 
@@ -316,4 +486,64 @@ gpu_stats_log (const char *label, int frames)
 	memset (g_calls, 0, sizeof (g_calls));
 	memset (g_ms, 0, sizeof (g_ms));
 	g_tex_bytes = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Banc des envois de texture (run 19). Le run 18 montre qu'un
+// glTexSubImage2D de l'atlas de glyphes coûte environ 600 ms, alors qu'un
+// envoi d'icône coûte 0,36 ms. On sépare ici le format (alpha seul ou RGBA),
+// la taille de la texture visée et le type d'envoi (partiel ou complet),
+// sans Skia, avec les fonctions réelles du pilote.
+
+static double
+tex_time (int full, GLenum fmt, int size, int sub, const void *data, int repeat)
+{
+	double t = stat_now ();
+	for (int r = 0; r < repeat; r++) {
+		if (full)
+			__real_glTexImage2D (GL_TEXTURE_2D, 0, (GLint) fmt, size, size, 0, fmt, GL_UNSIGNED_BYTE, data);
+		else
+			__real_glTexSubImage2D (GL_TEXTURE_2D, 0, (r * sub) % size, 0, sub, sub, fmt, GL_UNSIGNED_BYTE, data);
+	}
+	return (stat_now () - t) / repeat;
+}
+
+void
+gpu_texbench (void)
+{
+	static const struct { GLenum fmt; const char *name; int bpp; } fmts[] = {
+		{ GL_ALPHA, "ALPHA", 1 }, { GL_LUMINANCE, "LUMINANCE", 1 }, { GL_RGBA, "RGBA", 4 } };
+	static const int sizes[] = { 256, 512, 1024, 2048 };
+	unsigned char *data = calloc ((size_t) 2048 * 2048, 1);
+	if (!data) {
+		probe_log ("gpu : ERREUR, banc des textures sans memoire");
+		return;
+	}
+	__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
+	for (unsigned f = 0; f < 3; f++)
+		for (unsigned s = 0; s < 4; s++) {
+			int size = sizes[s];
+			if (fmts[f].bpp == 4 && size > 1024)
+				continue; // 16 Mo : trop pour la memoire restante
+			GLuint tex;
+			glGenTextures (1, &tex);
+			__real_glBindTexture (GL_TEXTURE_2D, tex);
+			glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			double alloc = tex_time (1, fmts[f].fmt, size, 0, NULL, 1);
+			double sub1 = tex_time (0, fmts[f].fmt, size, 64, data, 1);  // premier envoi partiel
+			double sub = tex_time (0, fmts[f].fmt, size, 64, data, 3);   // suivants
+			double row = tex_time (0, fmts[f].fmt, size, 16, data, 3);   // 16x16
+			double full = tex_time (1, fmts[f].fmt, size, 0, data, 2);   // envoi complet
+			// Partiel juste après un glFlush (commandes envoyées au GPU).
+			glClear (GL_COLOR_BUFFER_BIT);
+			glFlush ();
+			double used = tex_time (0, fmts[f].fmt, size, 64, data, 1);
+			__real_glFinish ();
+			glDeleteTextures (1, &tex);
+			probe_log ("gl banc %-9s %4d : alloc %.2f, partiel 64 %.2f puis %.2f, partiel 16 %.2f, complet %.2f, apres flush %.2f ms",
+				fmts[f].name, size, alloc, sub1, sub, row, full, used);
+		}
+	__real_glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+	free (data);
 }

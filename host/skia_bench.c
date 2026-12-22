@@ -532,7 +532,13 @@ skia_gpu_bench (double (*now) (void), const char *tag)
 		// (run 14) ; s'il passe et que MakeGL échoue, c'est ailleurs (caps, GLSL).
 		probe_log ("skia GPU : interface GL %s", gr_glinterface_validate (gl) ? "valide" : "INVALIDE (fonction d'extension manquante)");
 		double t = now ();
-		g_ctx = gr_direct_context_make_gl (gl);
+		// PKPROBE_GLYPH_ATLAS_KB : taille max de l'atlas de glyphes (défaut de Skia : 8 Mo).
+		gr_context_options_t opt = { false, 256, 2048 * 1024 * 4, true, false, -1 };
+		const char *kb = getenv ("PKPROBE_GLYPH_ATLAS_KB");
+		if (kb)
+			opt.fGlyphCacheTextureMaximumBytes = (size_t) atoi (kb) * 1024;
+		probe_log ("skia GPU : atlas de glyphes %u Ko max", (unsigned) (opt.fGlyphCacheTextureMaximumBytes / 1024));
+		g_ctx = gr_direct_context_make_gl_with_options (gl, &opt);
 		gr_glinterface_unref (gl);
 		if (!g_ctx) {
 			probe_log ("skia GPU : ERREUR, gr_direct_context_make_gl a echoue (extensions GLES2 ?)");
