@@ -7,6 +7,8 @@
 #          Clang et pas GCC : avec GCC, le pipeline raster de Skia n'utilise
 #          jamais NEON (UI_STUDY.md §1).
 #   Dev  : DEV=1, Linux x64, clang et libs système -> build/dev/skia/ (G0)
+#   GPU=1 : U2, avec Ganesh en OpenGL ES 2 par EGL -> build/<cible>/skia-gl/.
+#          Vita : en-têtes de PVR_PSP2 (tools/fetch-pvr.sh) ; G0 : Mesa (libegl-dev, libgles-dev).
 #
 # Sorties : libSkiaSharp.a, libskia.a, libskottie.a… et
 # libSkiaSharp-stubs.a (vita/skia/stubs.cpp : GPU, JPEG, WebP).
@@ -42,13 +44,29 @@ skia_use_expat=true skia_use_system_expat=true skia_enable_svg=true
 skia_use_piex=false skia_use_dng_sdk=false skia_use_sfntly=false skia_use_wuffs=false skia_use_xps=false
 skia_enable_skottie=true'
 
+# U2 : Ganesh en GLES2 par EGL. GrGLMakeNativeInterface_egl lie les fonctions
+# GL de base en statique et ne demande que les extensions à eglGetProcAddress
+# (l'EGL 1.4 de PVR_PSP2 ne rend pas les fonctions communes avec ES 1.1).
+GPU_INC=""
+SUFFIX=""
+if [ "${GPU:-0}" = 1 ]; then
+  SUFFIX="-gl"
+  COMMON="${COMMON/skia_enable_ganesh=false/skia_enable_ganesh=true}"
+  COMMON="${COMMON/skia_use_gl=false/skia_use_gl=true}"
+  COMMON="$COMMON skia_use_egl=true skia_use_x11=false skia_gl_standard=\"gles\""
+  if [ "${DEV:-0}" != 1 ]; then
+    [ -f "$ROOT/external/pvr/include/EGL/egl.h" ] || { echo "ERREUR : lance d'abord tools/fetch-pvr.sh" >&2; exit 1; }
+    GPU_INC=", \"-I$ROOT/external/pvr/include\""
+  fi
+fi
+
 if [ "${DEV:-0}" = 1 ]; then
-  OUT="$ROOT/build/dev/skia"
+  OUT="$ROOT/build/dev/skia$SUFFIX"
   ARGS="$COMMON target_os=\"linux\" target_cpu=\"x64\" cc=\"$CLANG\" cxx=\"${CLANG}++\"
 extra_cflags=[\"-I/usr/include/freetype2\"]"
 else
   [ -n "${VITASDK:-}" ] && [ -x "$VITASDK/bin/arm-vita-eabi-gcc" ] || { echo "ERREUR : VITASDK n'est pas défini" >&2; exit 1; }
-  OUT="$ROOT/build/vita/skia"
+  OUT="$ROOT/build/vita/skia$SUFFIX"
   TC="$ROOT/build/vita/skia-tc"
   GCCV="$("$VITASDK/bin/arm-vita-eabi-gcc" -dumpversion)"
   CXXINC="$VITASDK/arm-vita-eabi/include/c++/$GCCV"
@@ -84,7 +102,7 @@ else
   # et le dlfcn.h de vita/skia (déclarations seules, pas de chargement dynamique).
   ARGS="$COMMON target_os=\"linux\" target_cpu=\"arm\" cc=\"$TC/vclang\" cxx=\"$TC/vclang++\"
 ar=\"$VITASDK/bin/arm-vita-eabi-ar\"
-extra_cflags=[\"-DSK_BUILD_FOR_UNIX\", \"-I$ROOT/vita/skia/compat\", \"-I$ROOT/vita/native/compat\", \"-I$VITASDK/arm-vita-eabi/include/freetype2\"]"
+extra_cflags=[\"-DSK_BUILD_FOR_UNIX\", \"-I$ROOT/vita/skia/compat\", \"-I$ROOT/vita/native/compat\", \"-I$VITASDK/arm-vita-eabi/include/freetype2\"$GPU_INC]"
 fi
 
 log "gn gen ${OUT#$ROOT/}"
@@ -95,7 +113,8 @@ ninja -C "$OUT" SkiaSharp > "$OUT.log" 2>&1 || { grep -E "error|FAILED" "$OUT.lo
 # Stubs bruyants (vita/skia/stubs.cpp : GPU, JPEG, WebP), pour les deux cibles.
 log "stubs bruyants : vita/skia/stubs.cpp"
 if [ "${DEV:-0}" = 1 ]; then CXX="${CLANG}++"; AR=ar; else CXX="$TC/vclang++"; AR="$VITASDK/bin/arm-vita-eabi-ar"; fi
-"$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -DSK_RELEASE $([ "${DEV:-0}" = 1 ] || echo -DSK_BUILD_FOR_UNIX) -I"$SKIA" \
+"$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -DSK_RELEASE $([ "${DEV:-0}" = 1 ] || echo -DSK_BUILD_FOR_UNIX) \
+  $([ "${GPU:-0}" = 1 ] && echo -DPKPROBE_SKIA_GPU=1) -I"$SKIA" \
   -c "$ROOT/vita/skia/stubs.cpp" -o "$OUT/stubs.o"
 rm -f "$OUT/libSkiaSharp-stubs.a"
 "$AR" rcs "$OUT/libSkiaSharp-stubs.a" "$OUT/stubs.o"

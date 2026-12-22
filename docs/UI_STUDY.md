@@ -90,6 +90,34 @@ Lecture :
 
 Ce qui reste possible avec Skia : s'en servir pour **rastériser une fois** des calques (une carte de boîte, un panneau, du texte) en textures, puis composer et faire défiler ces textures au **GPU** (GXM, vita2d). Une carte de boîte faite une fois en 100 à 300 ms se tolère au chargement, pas à chaque image.
 
+### U2 sur console : Skia au GPU par PVR_PSP2 (runs 14 à 23)
+
+Skia Ganesh en GLES2 sur le pilote PVR_PSP2 v3.9 (D24), même vue et même banc que U1. Pas de crash, image identique à celle du rendu CPU (0,8 % de pixels différents sur les bords antialiasés).
+
+**Banc en C pur, au GPU** (run 21, ms par image en régime établi) :
+
+| | 333 MHz | 444 MHz | CPU 444 MHz (U1) |
+|---|---|---|---|
+| Dégradé plein écran | 3,8 | 2,1 | 70 |
+| Image plein écran bilinéaire | 2,2 | 1,6 | 167 |
+| 360 icônes (planche en 2 textures) | 16,8 | 12,5 | 120 |
+| 30 lignes de texte | 8,3 | 6,5 | 27 |
+| Scène (fond, voile, icônes, texte) | 25,5 | 19,5 | 414 |
+| 60 rectangles arrondis antialiasés | 11,7 | 5,9 | 87 |
+
+**Vue de PKForge en C# au GPU :** 0,2 i/s, puis 0,4 à 0,5 i/s avec le contournement ci-dessous (repères 30 et 20).
+
+Ce que les runs ont établi :
+- **Le GPU fait le travail en quelques ms.** La scène en C tient en 19,5 ms (51 i/s). L'attente du GPU au flush ne dépasse pas 1 ms.
+- **Le pilote attend sur les textures modifiées après avoir été lues.** Un `glTexSubImage2D` sur une texture qui a déjà servi à dessiner bloque 2,39 s fixes, puis le dessin suivant 1,2 s. La même mise à jour faite juste après la création de la texture coûte 0,4 ms. Ce n'est ni le format, ni la taille, ni le nombre de textures (K1 écarté au run 21).
+- **Skia réécrit son atlas de glyphes à chaque image** dans la vue de PKForge (un nouveau morceau de 68x21 par image, même en statique, alors que le cache de glyphes CPU reste à 15 entrées). Le banc C, lui, ne le fait qu'à la première image. La source de ce morceau neuf n'est pas identifiée (texte qui change, ou masque rangé dans l'atlas).
+- **Contournement partiel** : comme K8 de love-vita, l'hôte garde une copie CPU de chaque texture et transforme chaque mise à jour partielle en envoi complet (`PKPROBE_GL_SHADOW=1`). L'envoi passe de 2,39 s à 115 ms, mais le dessin suivant attend encore 1,2 s.
+- **Même sans ces attentes, la vue C# resterait à environ 1 i/s** : la peinture managée coûte 700 à 930 ms par image sur l'interpréteur. Le GPU ne règle pas le coût du code managé, l'AOT reste nécessaire.
+- **Mémoire** : le pilote prend 73 Mo à l'initialisation (104 Mo libres avant, 31 Mo après), comme K9 de love-vita. Le processus monte à 59 Mo, 83 Mo avec les copies.
+- **Shaders** : la première image compile 24 shaders en 2,6 s (K13). Un cache de binaires de programmes le réglerait.
+
+Ce que ça change : le plafond natif de U1 (plus de 300 ms par image) tombe au GPU, à condition que les textures ne changent plus après leur premier envoi. Skia sur Ganesh devient utilisable pour une UI qui garde ses textures fixes (planche d'icônes, atlas de texte rempli une fois), pas pour les peintres de PKForge tels quels.
+
 ## 2. Inventaire de `PKForge.App` (6.4)
 
 ### Volume
@@ -168,5 +196,7 @@ Les jours sont des jours de travail de ma part, avec quelques runs console de C�
 - Estimation de R3 : 20 à 30 jours pour le cœur (inchangée), plus 3 à 5 jours pour la couche de dessin GPU et l'atlas de texte, en plus de la base commune.
 
 Leviers Skia non mesurés, notés pour mémoire (`PLAN.md` §9) : surface au format natif de Skia (`BGRA`, `SK_R32_SHIFT=16`, ce qui éviterait une conversion par pixel), pipeline `lowp`, et Ganesh sur vitaGL. Aucun ne peut raisonnablement donner le facteur 6 qui manque à un rendu plein écran au CPU.
+
+**Après U2 (GPU par PVR_PSP2) :** R3 reste la recommandation, avec une précision. Sa couche de dessin peut être GLES2 sur PVR_PSP2, et Skia Ganesh peut y servir (scène en 19,5 ms), si l'UI garde ses textures fixes : planche d'icônes, atlas de texte rempli au chargement. Une « R1 tronquée » (les peintres de PKForge sans certains effets) demanderait l'AOT, plus de trouver et supprimer ce qui fait réécrire l'atlas de Skia à chaque image. C'est à tester, pas acquis.
 
 La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (225 s pour la première analyse de légalité) en a besoin.

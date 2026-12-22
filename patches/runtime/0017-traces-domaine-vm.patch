@@ -1,0 +1,145 @@
+From ed9bc47d27611965c213cb6c4b624709b8d7f4b5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:00:03 +0000
+Subject: [PATCH] utils, mini-arm : traces du domaine VM sur la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 31 : tampon circulaire des 64 derniers événements du domaine (ouverture,
+fermeture, synchro, allocation, correction de code), lu dans le dump après
+un crash. Une correction hors fenêtre d'écriture est signalée.
+---
+ src/mono/mono/mini/mini-arm.c        | 15 +++++++++++
+ src/mono/mono/utils/mono-mmap-vita.c | 37 ++++++++++++++++++++++++++++
+ src/mono/mono/utils/mono-mmap-vita.h | 12 +++++++++
+ 3 files changed, 64 insertions(+)
+
+diff --git a/src/mono/mono/mini/mini-arm.c b/src/mono/mono/mini/mini-arm.c
+index f25c744..302689f 100644
+--- a/src/mono/mono/mini/mini-arm.c
++++ b/src/mono/mono/mini/mini-arm.c
+@@ -3863,6 +3863,21 @@ arm_patch_general (MonoCompile *cfg, guchar *code, const guchar *target)
+ 	guint32 prim = (ins >> 25) & 7;
+ 	guint32 tval = GPOINTER_TO_UINT (target);
+ 
++#ifdef HOST_VITA
++	/* Run 31 : chaque correction dans l'arène est tracée, et une correction
++	 * hors d'une fenêtre d'écriture est signalée (une fois). */
++	if (mono_vita_jit_contains (code)) {
++		mono_vita_jit_trace_event (VITA_TRACE_PATCH, code, ins);
++		if (mono_vita_jit_write_depth () == 0) {
++			static gboolean warned;
++			if (!warned) {
++				warned = TRUE;
++				g_warning ("vita-jit : correction de %p hors fenetre d'ecriture", code);
++			}
++		}
++	}
++#endif
++
+ 	//g_print ("patching 0x%08x (0x%08x) to point to 0x%08x\n", code, ins, target);
+ 	if (prim == 5) { /* 101b */
+ 		/* the diff starts 8 bytes from the branch opcode */
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 708a782..9e59f34 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -90,6 +90,39 @@ static gboolean domain_always_open;
+ static __thread int thread_depth;     /* imbrication des écritures dans ce thread */
+ static __thread gboolean thread_open; /* ce thread a déjà ouvert le domaine (log) */
+ 
++/*
++ * Tampon circulaire des 64 derniers événements du domaine (run 31). Après un
++ * crash, on le lit dans le dump : adresse de mono_vita_jit_trace dans
++ * pkprobe.elf (nm), puis mono_vita_jit_trace_pos donne l'événement suivant.
++ * Chaque entrée : numéro, thread, opération (VITA_TRACE_*), profondeur du
++ * thread, adresse, argument (taille ou code de retour).
++ */
++typedef struct {
++	guint32 seq, tid, op, depth, addr, arg;
++} VitaTraceEntry;
++#define VITA_TRACE_N 64
++volatile VitaTraceEntry mono_vita_jit_trace [VITA_TRACE_N];
++volatile guint32 mono_vita_jit_trace_pos;
++
++void
++mono_vita_jit_trace_event (guint32 op, const void *addr, guint32 arg)
++{
++	guint32 seq = __sync_fetch_and_add (&mono_vita_jit_trace_pos, 1);
++	volatile VitaTraceEntry *e = &mono_vita_jit_trace [seq % VITA_TRACE_N];
++	e->seq = seq;
++	e->tid = (guint32)sceKernelGetThreadId ();
++	e->op = op;
++	e->depth = (guint32)thread_depth;
++	e->addr = (guint32)(gsize)addr;
++	e->arg = arg;
++}
++
++int
++mono_vita_jit_write_depth (void)
++{
++	return thread_depth;
++}
++
+ static size_t
+ arena_size_from_env (void)
+ {
+@@ -217,6 +250,7 @@ arena_alloc (size_t length)
+ 			g_message ("vita-jit : alloc %p + %u Ko (decalage 0x%x)", res, (unsigned)(n * VITA_PAGE_SIZE / 1024), (unsigned)((guint8 *)res - arena_base));
+ 		}
+ 	}
++	mono_vita_jit_trace_event (VITA_TRACE_ALLOC, res, (guint32)(n * VITA_PAGE_SIZE));
+ 	arena_probe ();
+ 	/* mmap rend de la mémoire nulle ; dlmalloc et le codeman y comptent. */
+ 	mono_vita_jit_write_begin ();
+@@ -272,6 +306,7 @@ mono_vita_jit_write_begin (void)
+ 	}
+ 	mono_coop_mutex_lock (&writer_lock);
+ 	res = sceKernelOpenVMDomain ();
++	mono_vita_jit_trace_event (VITA_TRACE_OPEN, NULL, (guint32)res);
+ 	if (!thread_open) {
+ 		thread_open = TRUE;
+ 		g_message ("vita-jit : thread 0x%08x, premiere ouverture du domaine : 0x%08x", (unsigned)sceKernelGetThreadId (), (unsigned)res);
+@@ -289,6 +324,7 @@ mono_vita_jit_write_end (void)
+ 	if (--thread_depth > 0)
+ 		return;
+ 	res = sceKernelCloseVMDomain ();
++	mono_vita_jit_trace_event (VITA_TRACE_CLOSE, NULL, (guint32)res);
+ 	mono_coop_mutex_unlock (&writer_lock);
+ 	if (res < 0)
+ 		g_error ("sceKernelCloseVMDomain a échoué : 0x%08x", (unsigned)res);
+@@ -320,6 +356,7 @@ mono_vita_jit_flush (void *addr, size_t size)
+ 	 */
+ 	mono_vita_jit_write_begin ();
+ 	res = sceKernelSyncVMDomain (arena_block, addr, size);
++	mono_vita_jit_trace_event (VITA_TRACE_SYNC, addr, (guint32)size);
+ 	{
+ 		static int logged;
+ 		if (logged < 12) {
+diff --git a/src/mono/mono/utils/mono-mmap-vita.h b/src/mono/mono/utils/mono-mmap-vita.h
+index cbecd45..7dfba3a 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.h
++++ b/src/mono/mono/utils/mono-mmap-vita.h
+@@ -18,6 +18,18 @@ void mono_vita_jit_write_end (void);
+ /* Synchronise D-cache et I-cache après écriture de code (sceKernelSyncVMDomain). */
+ void mono_vita_jit_flush (void *addr, size_t size);
+ gboolean mono_vita_jit_contains (const void *addr);
++/* Run 31 : traces du domaine VM. Profondeur d'écriture du thread courant,
++ * et un événement dans le tampon circulaire mono_vita_jit_trace (lu dans le
++ * dump après un crash). */
++int mono_vita_jit_write_depth (void);
++void mono_vita_jit_trace_event (guint32 op, const void *addr, guint32 arg);
++#define VITA_TRACE_OPEN   1
++#define VITA_TRACE_CLOSE  2
++#define VITA_TRACE_SYNC   3
++#define VITA_TRACE_ALLOC  4
++#define VITA_TRACE_PATCH  5
++#define VITA_TRACE_BEGIN  6
++#define VITA_TRACE_END    7
+ /* Taille de l'arène, octets occupés, pic : pour les rapports du probe. */
+ void mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak);
+ 
+-- 
+2.43.0
+

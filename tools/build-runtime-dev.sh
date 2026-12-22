@@ -8,7 +8,7 @@
 #   - composants statiques, debugger / EventPipe / hot reload remplacés par
 #     leurs stubs au moment du lien ;
 #   - bibliothèques statiques seulement, pas d'exécutable mono ;
-#   - pas de SIMD, pas d'agent de debug, pas de GC concurrent.
+#   - pas d'agent de debug, pas de GC concurrent (SIMD gardé en G0, D25).
 #
 # On builde l'arbre patché (tools/prepare-runtime-src.sh) : les patchs de
 # patches/runtime/ sont gardés par HOST_VITA ou propres à ARM, ils ne
@@ -34,7 +34,11 @@ mkdir -p "$OUT"
 log "cible de dev : $RID, configuration $CONFIG"
 
 # Les options ENABLE_MINIMAL sont les DISABLE_* de src/mono/cmake/options.cmake.
-MINIMAL="ssa,simd,debugger_agent,eventpipe,sgen_major_marksweep_conc"
+# D25 : SIMD gardé en G0. La CoreLib android-x64 implémente Sse2.IsSupported
+# (et 27 autres) par un appel à elle-même, que seul le JIT avec SIMD remplace :
+# sans lui, le JIT complet boucle jusqu'au débordement de pile. La CoreLib
+# android-arm de la Vita n'a pas ce cas (seul IsHardwareAccelerated, géré).
+MINIMAL="ssa,debugger_agent,eventpipe,sgen_major_marksweep_conc"
 
 log "configure Mono"
 cmake -S "$VMR/src/mono" -B "$OUT/mono" -G Ninja \

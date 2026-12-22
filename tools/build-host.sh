@@ -15,6 +15,9 @@
 #   ex. APP_ARGS="saves/emerald.sav --pk3 box1.pk3" tools/build-host.sh PkProbe Battery
 #   APP_ENV : variables NOM=valeur mises devant, lues par l'hôte,
 #   ex. APP_ENV="PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444" tools/build-host.sh SkiaProbe
+#   GPU=1 : U2, hôte lié au build GPU de Skia (build/vita/skia-gl, GPU=1
+#   tools/build-skia.sh) et à PVR_PSP2 (tools/fetch-pvr.sh) ; les modules
+#   du pilote vont dans app/module/ (-> ux0:data/pkprobe/module).
 # tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
 set -euo pipefail
 
@@ -41,6 +44,7 @@ log "eboot de l'hôte (vita/host), configuration $CONFIG"
 cmake -S "$ROOT/vita/host" -B "$OUT/host" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
   -DCMAKE_BUILD_TYPE="$CONFIG" \
+  -DPKPROBE_SKIA_GPU="$([ "${GPU:-0}" = 1 ] && echo ON || echo OFF)" \
   > "$OUT/host-configure.log" 2>&1 || { tail -20 "$OUT/host-configure.log"; exit 1; }
 ninja -C "$OUT/host" > "$OUT/host-build.log" 2>&1 || {
   grep -oE "undefined reference to \`[^']*'" "$OUT/host-build.log" | sort | uniq -c | sort -rn | head -40
@@ -62,6 +66,11 @@ for app in "${APPS[@]}"; do
   done
   copy_appdata "$app" "$OUT/app"
 done
+if [ "${GPU:-0}" = 1 ]; then
+  log "modules PVR_PSP2 : app/module/"
+  mkdir -p "$OUT/app/module"
+  cp "$ROOT/external/pvr/module/"*.suprx "$OUT/app/module/"
+fi
 echo "${APP_ENV:+$APP_ENV }${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
 log "app.txt : $(cat "$OUT/app/app.txt")"
 

@@ -30,4 +30,5 @@ cp "$ROOT/managed/$APP/bin/Release/net10.0/"*.dll "$RUN/"
 copy_appdata "$APP" "$RUN"
 
 log "lancement"
-exec "$ROOT/build/dev/host/pkprobe" "$RUN" "$APP.dll" "$@"
+# HOST=build/dev/host-gl : l'hôte lié au build GPU de Skia (U2).
+exec "$ROOT/${HOST:-build/dev/host}/pkprobe" "$RUN" "$APP.dll" "$@"

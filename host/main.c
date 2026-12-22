@@ -37,6 +37,13 @@
 #include "pinvoke.h"
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
+
+#ifdef __vita__
+static void tls_probe (void);
+#endif
+#endif
+#ifdef PKPROBE_HAVE_SKIA_GPU
+#include "gpu.h"
 #endif
 
 #ifdef __vita__
@@ -50,8 +57,16 @@
 #include <psp2/power.h>
 #include <vita2d.h>
 
+#ifdef PKPROBE_HAVE_SKIA_GPU
+// U2 : le pilote GLES2 (PVR_PSP2) prend environ 76 Mo à la création de la
+// fenêtre, plus le tas de la libc de Sony, qu'il utilise. Mêmes valeurs que
+// love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
+int _newlib_heap_size_user = 128 * 1024 * 1024;
+unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+#else
 // Tas newlib (PLAN.md, phase 3) : 192 Mo pour commencer, ajusté avec G1b.
 int _newlib_heap_size_user = 192 * 1024 * 1024;
+#endif
 
 #define VITA_APP_DIR "ux0:data/pkprobe"
 #define VITA_MONO_STACK (8 * 1024 * 1024)
@@ -145,6 +160,40 @@ icall_uptime_ms (void)
 // R, G, B, A en mémoire), dessinée plein écran, sans attente de vsync pour
 // mesurer le vrai débit. vita2d est initialisé à la première image seulement :
 // les autres apps n'ouvrent pas l'affichage. G0 : rien.
+// U2 : GLES2 pour SkiaSharp (GRContext.CreateGl). 0 si le contexte est
+// courant dans ce thread ; -1 sans build GPU, sans PKPROBE_GPU=1, ou en échec.
+static int32_t
+icall_gpu_init (void)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	if (getenv ("PKPROBE_GPU"))
+		return gpu_init ();
+#endif
+	return -1;
+}
+
+// Logue les compteurs GL pour <frames> images et les remet à zéro (run 18).
+static void
+icall_gpu_stats (int32_t frames)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_stats_log ("managé", frames);
+#else
+	(void) frames;
+#endif
+}
+
+// Affiche l'image GPU et rend le temps du swap en ms.
+static double
+icall_gpu_swap (void)
+{
+	double t = now_ms ();
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_swap ();
+#endif
+	return now_ms () - t;
+}
+
 static double
 icall_present (void *pixels, int32_t width, int32_t height, int32_t row_bytes)
 {
@@ -229,6 +278,12 @@ install_signal_guard (void)
 #endif
 	};
 	for (size_t i = 0; i < sizeof (sigs) / sizeof (sigs[0]); i++) {
+		// JIT en G0 (x64) : idiv lève SIGFPE sur une division par zéro, que
+		// Mono traduit en DivideByZeroException. Sur ARM32 (Vita), le JIT fait
+		// ce test lui-même (MONO_ARCH_NEED_DIV_CHECK, pas de division
+		// matérielle) : laisser SIGFPE à Mono ne masque donc rien (D25).
+		if (sigs[i] == SIGFPE && getenv ("PKPROBE_JIT"))
+			continue;
 		struct sigaction sa;
 		memset (&sa, 0, sizeof (sa));
 		sa.sa_handler = signal_guard;
@@ -339,10 +394,31 @@ probe_run (int argc, char **argv)
 #ifdef PKPROBE_HAVE_SKIA
 	// U1 : PKPROBE_SKIA_BENCH=1 mesure Skia en C pur avant Mono, à la
 	// fréquence courante puis, si PKPROBE_CPU_MHZ est donné, à celle-là.
+	// U2 : PKPROBE_GPU=1 ouvre le contexte GLES2 (host/gpu.c), et le banc
+	// tourne aussi au GPU.
 	if (getenv ("PKPROBE_SKIA_BENCH")) {
-		skia_native_bench (now_ms, cpu_tag ());
-		if (cpu_apply ())
-			skia_native_bench (now_ms, cpu_tag ());
+		int gpu = 0;
+#ifdef PKPROBE_HAVE_SKIA_GPU
+		gpu = getenv ("PKPROBE_GPU") && gpu_init () == 0;
+#endif
+		for (int pass = 0; pass < 2; pass++) {
+			if (pass == 1 && !cpu_apply ())
+				break;
+			// PKPROBE_GPU_ONLY=1 : sans le banc CPU, déjà mesuré (runs 13 à 18).
+			if (!(gpu && getenv ("PKPROBE_GPU_ONLY")))
+				skia_native_bench (now_ms, cpu_tag ());
+#ifdef PKPROBE_HAVE_SKIA_GPU
+			if (gpu)
+				skia_gpu_bench (now_ms, cpu_tag ());
+#endif
+		}
+#ifdef PKPROBE_HAVE_SKIA_GPU
+		// Run 19 : coût des envois de texture du pilote, à la dernière fréquence.
+		if (gpu) {
+			gpu_texbench ();
+			gpu_stats_log ("banc textures", 0);
+		}
+#endif
 	}
 #endif
 	cpu_apply ();
@@ -405,8 +481,14 @@ probe_run (int argc, char **argv)
 	// D3, option A : le JIT est compilé (pour les trampolines), mais tout le
 	// code managé passe par l'interpréteur.
 	// PKPROBE_JIT=1 : JIT complet, deuxième point de mesure de G4.
+#ifdef __vita__
+	tls_probe ();
+#endif
 	if (getenv ("PKPROBE_JIT")) {
 		probe_log ("mode d'execution : JIT");
+		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
+		// SIGSEGV pour lever NullReferenceException (D25).
+		mono_jit_parse_options (1, (char *[]) { "--explicit-null-checks" });
 	} else {
 		probe_log ("mode d'execution : interpreteur");
 		mono_jit_set_aot_mode (MONO_AOT_MODE_INTERP_ONLY);
@@ -439,6 +521,9 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
+	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
+	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
+	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {
@@ -451,6 +536,16 @@ probe_run (int argc, char **argv)
 	char **margv = argv + 2;
 	rv = mono_jit_exec (domain, assembly, margc, margv);
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
+#ifdef __vita__
+	{
+		// Arène de code (D17) : en JIT complet, tout le code généré y va.
+		extern void mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak);
+		size_t size, used, peak;
+		mono_vita_jit_stats (&size, &used, &peak);
+		probe_log ("arene de code : %u Ko occupes, pic %u Ko, sur %u Ko", (unsigned) (used / 1024), (unsigned) (peak / 1024),
+			(unsigned) (size / 1024));
+	}
+#endif
 #ifndef __vita__
 	pinvoke_report ();
 #endif
@@ -503,6 +598,52 @@ vita_read_app (char *line, size_t size, char **argv, int max)
 	return argc;
 }
 
+#ifdef __vita__
+// Run 34 : au run 33, une variable __thread du runtime (emutls) s'est révélée
+// partagée entre deux threads. Ce test vérifie emutls entre deux pthreads.
+static __thread int tls_probe_var;
+
+static void *
+tls_probe_thread (void *arg)
+{
+	int *out = (int *) arg;
+	out[0] = tls_probe_var;                 // attendu : 0 (copie neuve)
+	tls_probe_var = 222;
+	out[1] = (int) (intptr_t) &tls_probe_var;
+	return NULL;
+}
+
+static void
+tls_probe (void)
+{
+	int out[2] = { -1, 0 };
+	pthread_t t;
+	tls_probe_var = 111;
+	if (pthread_create (&t, NULL, tls_probe_thread, out) != 0) {
+		probe_log ("tls : pthread_create a echoue");
+		return;
+	}
+	pthread_join (t, NULL);
+	probe_log ("tls : %s (thread 2 a vu %d au depart, ici %d apres ; adresses %p / 0x%08x)",
+		(out[0] == 0 && tls_probe_var == 111) ? "PASS, __thread local" : "FAIL, __thread partage",
+		out[0], tls_probe_var, (void *) &tls_probe_var, (unsigned) out[1]);
+}
+#endif
+
+// Run 20 : la Vita s'est verrouillée pendant un long run, écran noir et app
+// figée. Ce thread empêche la mise en veille et l'extinction de l'écran.
+static void *
+vita_keep_awake (void *arg)
+{
+	(void) arg;
+	for (;;) {
+		sceKernelPowerTick (SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		sceKernelPowerTick (SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
+		sceKernelDelayThread (5 * 1000 * 1000);
+	}
+	return NULL;
+}
+
 int
 main (void)
 {
@@ -531,6 +672,9 @@ main (void)
 		sceClibPrintf ("[pkprobe] pthread_create a echoue\n");
 		sceKernelExitProcess (1);
 	}
+	pthread_t awake;
+	if (pthread_create (&awake, NULL, vita_keep_awake, NULL) != 0)
+		sceClibPrintf ("[pkprobe] thread de veille non cree\n");
 	pthread_join (thread, NULL);
 	probe_log ("fin : code %d. Appuie sur une touche pour quitter (sortie seule dans 30 s).", run.rv);
 	pinvoke_report ();

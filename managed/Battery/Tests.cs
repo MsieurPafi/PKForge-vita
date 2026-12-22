@@ -68,6 +68,23 @@ static class Tests
         static int Boom() => throw new InvalidOperationException("cctor");
     }
 
+    // Même chose avec un constructeur statique explicite (pas beforefieldinit) :
+    // le type ne peut être initialisé qu'au premier accès. Sert à lire l'échec
+    // d'exceptions.cctor en JIT (D25).
+    static class ExplodesExplicit
+    {
+        public static readonly int Value;
+        static ExplodesExplicit() { Value = Boom(); }
+        static int Boom() => throw new InvalidOperationException("cctor");
+    }
+
+    public static string? ExceptionInExplicitStaticCtor()
+    {
+        try { _ = ExplodesExplicit.Value; }
+        catch (TypeInitializationException e) { return Check(e.InnerException is InvalidOperationException, "mauvaise exception interne"); }
+        return "pas d'exception";
+    }
+
     public static string? ExceptionInStaticCtor()
     {
         try { _ = Explodes.Value; }

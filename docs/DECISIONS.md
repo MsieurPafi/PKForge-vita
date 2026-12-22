@@ -160,3 +160,36 @@
   - **Affichage :** l'internal call `Native.Present` copie le buffer RGBA dans une texture vita2d, sans attente de vsync, pour mesurer le vrai débit.
 - **Raison :** clang est la seule façon d'avoir NEON dans Skia. Les dépendances de VitaSDK évitent de builder FreeType et libpng, dont les sources sont sur `googlesource.com`, injoignable depuis le cloud.
 
+
+## D24 — U2 : Skia au GPU par PVR_PSP2 (OpenGL ES 2)
+
+- **Contexte :** U1 a montré que Skia au CPU plafonne sous 4 i/s sur la Vita, même en C pur (runs 11 à 13). Côme fait tourner LÖVE sur la Vita avec PVR_PSP2 (GrapheneCt), un portage du pilote OpenGL ES 2 de la puce SGX543 : 60 i/s, shaders, canvas (dépôt `MsieurPafi/love-vita`). Skia a un moteur GPU, Ganesh, qui sait dessiner en OpenGL ES 2.
+- **Options :** Ganesh sur vitaGL (couche GL au-dessus de GXM) ; Ganesh sur PVR_PSP2 ; un backend GXM pour Skia (hors de portée).
+- **Choix :**
+  - **PVR_PSP2 v3.9**, comme love-vita : release `PSVita_Release.zip` (sha256 `ed69be89…`) et `vitasdk_stubs.zip` (sha256 `7ee2498b…`) vérifiées par empreinte, en-têtes pris dans le dépôt au tag `v3.9` (`bb441056`). Tout va dans `external/pvr` (`tools/fetch-pvr.sh`) : rien n'est installé dans `$VITASDK`.
+  - **Skia :** un second build, `GPU=1 tools/build-skia.sh` → `build/<cible>/skia-gl`, avec `skia_enable_ganesh=true skia_use_gl=true skia_use_egl=true skia_gl_standard="gles"`. `GrGLMakeNativeInterface_egl` lie les fonctions GL de base en statique : le défaut d'`eglGetProcAddress` de l'EGL 1.4 de PVR (il ne rend pas les fonctions communes avec ES 1.1) ne nous touche donc pas.
+  - **Hôte :** `-DPKPROBE_SKIA_GPU=ON`. `host/gpu.c` charge les cinq modules (dans `ux0:data/pkprobe/module`, sinon `app0:module`), pose les apphints comme SDL, crée une `Psp2NativeWindow` 960×544 à deux tampons et un contexte GLES2 avec un stencil de 8 bits. Chaque retour est logué. En G0 : Mesa, plateforme « surfaceless » et pbuffer.
+  - **Mémoire :** avec le build GPU, tas newlib 128 Mo (au lieu de 192) et `sceLibcHeapSize` 64 Mo, les valeurs de love-vita : le pilote prend environ 76 Mo à la création de la fenêtre (love-vita, K9).
+- **Raison :** PVR_PSP2 est un vrai pilote GLES2 avec un compilateur GLSL, déjà éprouvé sur la console de Côme. Ganesh vise GLES2 depuis toujours (les anciens Android). C'est la voie la plus courte vers un Skia accéléré.
+- **Risques connus (love-vita) :** 31 synchros partagées par les textures et les cibles de rendu (K1, K2) ; mises à jour partielles de texture perdues (K8), qui menacent l'atlas de glyphes de Ganesh ; shaders compilés à la première utilisation, 150 à 200 ms chacun (K13).
+- **Ajouts en cours de route (runs 14 à 23) :**
+  - `eglGetProcAddress` de PVR ne rend pas toutes les fonctions (`glGetFloatv` manquait) : `-Wl,--wrap=eglGetProcAddress` et une table statique générée depuis le stub (`tools/gen-gl-table.sh`).
+  - Texture max 4 096 : la planche d'icônes (480×4110) est coupée en deux.
+  - Copies de textures (`PKPROBE_GL_SHADOW=1`, comme K8) : une mise à jour partielle devient un envoi complet, ce qui évite l'attente de 2,39 s du pilote. Option du probe, pas une solution : il reste 1,2 s d'attente au dessin suivant.
+  - L'hôte empêche la veille pendant un run (`sceKernelPowerTick`) : un écran verrouillé a figé le run 20.
+
+## D25 — JIT complet : SIMD en G0, null checks explicites, SIGFPE en G0
+
+- **Contexte :** le JIT complet (`PKPROBE_JIT=1`) plantait en G0 dès le premier appel managé (PHASE0, découverte 6). Côme veut le mesurer sur la console (G4, peinture U2).
+- **Cause (lue dans gdb) :** débordement de pile dans `System.Runtime.Intrinsics.X86.Sse2:get_IsSupported`, qui s'appelle lui-même. La CoreLib android-x64 implémente 28 propriétés `IsSupported` ou `IsHardwareAccelerated` ainsi, et compte sur le JIT pour les remplacer. Le build de dev avait `DISABLE_SIMD`, et le repli de `intrinsics.c` ne traite que `get_IsHardwareAccelerated`. La CoreLib android-arm de la Vita n'a que deux cas récursifs, tous deux `get_IsHardwareAccelerated`, gérés par ce repli : le problème ne touche que G0.
+- **Choix :**
+  - G0 garde le SIMD (`simd` retiré d'`ENABLE_MINIMAL` dans `tools/build-runtime-dev.sh`). Le build Vita ne change pas : ARM32 n'a pas d'intrinsèques SIMD dans Mono.
+  - En JIT, l'hôte passe `--explicit-null-checks` (`mono_jit_parse_options`) : la Vita n'a pas de signaux, le code JIT ne peut pas compter sur un SIGSEGV pour lever `NullReferenceException`.
+  - En JIT sur G0, le garde de signaux laisse SIGFPE à Mono : `idiv` x64 lève SIGFPE sur une division par zéro. Sur ARM32, le JIT teste le diviseur lui-même (`MONO_ARCH_NEED_DIV_CHECK`) : rien n'est masqué pour la Vita.
+- **Écart connu :** `exceptions.cctor` échoue en JIT : le JIT exécute le constructeur statique d'un type `beforefieldinit` dès la compilation de la méthode, hors du `try`. ECMA le permet, CoreCLR ne le fait pas. Le nouveau test `exceptions.cctor-explicit` (constructeur statique explicite) passe.
+- **Résultat G0 :** batterie 39/40 en JIT ; PkProbe synthétique : première analyse 374 ms (672 en interpréteur), 0,2 ms à chaud ; SkiaProbe 206 i/s.
+- **Ajout (run 26a) :** en JIT complet sur la console, data abort dans `arm_patch_general` : un thread écrivait dans l'arène (une instruction BL, correction d'un site d'appel) alors que le domaine VM avait été ouvert par un autre thread (compteur global de D17). Le droit d'écrire semble tenu par thread. Patch 0013 : chaque thread ouvre le domaine à sa première écriture. En mode `MONO_VITA_JIT_DOMAIN=open`, il ne le referme jamais ; sinon, le dernier écrivain le referme et les autres le rouvrent à leur écriture suivante. Le mode `open` est le plus simple à vérifier et passe en premier sur la console.
+- **Ajout (run 27a) :** le patch 0013 ne suffit pas : même plantage, cette fois dans le second thread qui compile (memset des thunks dans `mono_codegen`), dans la même page de l'arène. Patch 0014 : les écritures sont sérialisées. Un seul thread à la fois tient le domaine, entre `sceKernelOpenVMDomain` et `sceKernelCloseVMDomain`, sous un verrou coop (attente en mode GC-safe). Chaque thread logue sa première ouverture et son code de retour. `MONO_VITA_JIT_DOMAIN=open` est ignoré. Troisième approche sur ce point (règle 10).
+- **Ajout (run 28a, 4e approche validée par Côme) :** patch 0015 : `sceKernelSyncVMDomain` se fait sous le verrou des écritures, domaine ouvert, et les 12 premiers Sync sont logués (thread, adresse, taille, retour).
+
+- **Runs 26 à 35 (console) :** le crash du JIT venait de `__thread` partagé entre threads (emutls de la libgcc VitaSDK, confirmé par un test de l'hôte au run 34a). Le propriétaire de la fenêtre d'écriture est maintenant identifié par `sceKernelGetThreadId` (patch 0020). Le JIT a ensuite révélé un bug latent de sgen, qui libérait le milieu d'un lot memalign ; la Vita rejoint Windows et PS4 et garde ses blocs vides (patch 0021). Résultat : PkProbe en JIT 8 à 30 fois plus rapide (run 35b). Reste `threadpool.gc` (stop-the-world coopératif). Choix : patches gardés, l'interpréteur reste le mode par défaut, le JIT s'active par `PKPROBE_JIT=1`.

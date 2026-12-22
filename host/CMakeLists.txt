@@ -46,7 +46,13 @@ if(APPLE)
 else()
   # U1 : SkiaSharp (tools/build-skia.sh avec DEV=1), libs système d'Ubuntu.
   include("${PKPROBE_ROOT}/host/skia.cmake")
-  pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/dev/skia" nm freetype png expat z stdc++)
+  # U2 : -DPKPROBE_SKIA_GPU=ON lie le build GPU (build/dev/skia-gl) et Mesa.
+  option(PKPROBE_SKIA_GPU "Skia avec Ganesh GLES2 (U2)" OFF)
+  if(PKPROBE_SKIA_GPU)
+    pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/dev/skia-gl" nm freetype png expat z stdc++ EGL GLESv2)
+  else()
+    pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/dev/skia" nm freetype png expat z stdc++)
+  endif()
   target_link_libraries(pkprobe PRIVATE
     "-Wl,--whole-archive" ${MONO_WHOLE} "-Wl,--no-whole-archive"
     ${OTHER_LIBS} m pthread dl

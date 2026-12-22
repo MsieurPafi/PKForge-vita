@@ -21,7 +21,30 @@ add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvo
 # U1 : SkiaSharp (tools/build-skia.sh) et l'affichage par vita2d. Les libs de
 # VitaSDK passent avant celles de pkprobe_vita_link (stdc++, pthread, zlib de Mono).
 include("${PKPROBE_ROOT}/host/skia.cmake")
-pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
+# U2 : -DPKPROBE_SKIA_GPU=ON lie le build GPU (build/vita/skia-gl) et les stubs
+# de PVR_PSP2 (tools/fetch-pvr.sh). Les stubs « weak » se résolvent quand
+# host/gpu.c charge les modules.
+option(PKPROBE_SKIA_GPU "Skia avec Ganesh GLES2 (U2)" OFF)
+if(PKPROBE_SKIA_GPU)
+  set(PVR "${PKPROBE_ROOT}/external/pvr")
+  if(NOT EXISTS "${PVR}/include/EGL/egl.h")
+    message(FATAL_ERROR "PVR_PSP2 absent : lance tools/fetch-pvr.sh")
+  endif()
+  pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia-gl" "${CMAKE_NM}" freetype bz2 png expat
+    "${PVR}/lib/liblibGLESv2_stub_weak.a" "${PVR}/lib/liblibIMGEGL_stub_weak.a" "${PVR}/lib/liblibgpu_es4_ext_stub_weak.a")
+  target_include_directories(pkprobe PRIVATE "${PVR}/include")
+  # Table statique des fonctions GL du stub, pour le wrapper d'eglGetProcAddress.
+  set(gl_table "${CMAKE_CURRENT_BINARY_DIR}/gl_table.c")
+  add_custom_command(OUTPUT "${gl_table}"
+    COMMAND "${PKPROBE_ROOT}/tools/gen-gl-table.sh" "${PVR}/lib/liblibGLESv2_stub_weak.a" "${gl_table}" "${CMAKE_NM}"
+    DEPENDS "${PVR}/lib/liblibGLESv2_stub_weak.a" "${PKPROBE_ROOT}/tools/gen-gl-table.sh"
+    COMMENT "table GL statique (PVR_PSP2)")
+  target_sources(pkprobe PRIVATE "${gl_table}")
+  target_include_directories(pkprobe PRIVATE "${PKPROBE_ROOT}/host")
+  target_link_options(pkprobe PRIVATE -Wl,--wrap=eglGetProcAddress)
+else()
+  pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
+endif()
 # Skia (clang) a des enums de 4 octets, VitaSDK (GCC) des enums « small » :
 # voulu, voir tools/build-skia.sh. On coupe l'avertissement, répété par objet.
 target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)

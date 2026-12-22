@@ -31,6 +31,21 @@ function(pkprobe_link_skia target skia_build nm)
     COMPILE_OPTIONS "-fno-short-enums"
     INCLUDE_DIRECTORIES "${PKPROBE_ROOT}/external/skia;${PKPROBE_ROOT}/host")
   target_sources(${target} PRIVATE "${table}" "${bench}")
+  # U2 : build GPU de Skia (GPU=1 tools/build-skia.sh, dossier skia-gl) : Ganesh
+  # en GLES2, contexte EGL de host/gpu.c. Les libs GL sont données par l'appelant.
+  if(skia_build MATCHES "-gl$")
+    message(STATUS "Skia : build GPU (Ganesh GLES2)")
+    set(gpu "${PKPROBE_ROOT}/host/gpu.c")
+    target_sources(${target} PRIVATE "${gpu}")
+    target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA_GPU=1)
+    set_property(SOURCE "${bench}" APPEND PROPERTY COMPILE_DEFINITIONS PKPROBE_HAVE_SKIA_GPU=1)
+    # Compteurs GL (host/gpu.c, run 18) : appels de Skia enveloppés.
+    foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram glBufferData glBufferSubData
+               glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish
+               glActiveTexture glPixelStorei glDeleteTextures glGetString glBindFramebuffer)
+      target_link_options(${target} PRIVATE "-Wl,--wrap=${fn}")
+    endforeach()
+  endif()
   target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA=1)
   # L'API C (dans libskia) appelle skottie, sksg… qui rappellent libskia : un groupe.
   target_link_libraries(${target} PRIVATE "-Wl,--start-group" ${skia_libs} "-Wl,--end-group" ${ARGN})

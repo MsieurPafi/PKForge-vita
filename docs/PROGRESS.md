@@ -1,5 +1,418 @@
 # Journal
 
+## 22/12/2026 — Runs console 35b et 35c : mesures en JIT
+
+Build 3944a7d (patches 0020, 0021). Les deux runs vont au bout, code 0, sans dump. Save : copie du run 10 (sha256 5e9ee9da…), sorties en `*.out.sav`.
+
+- **35b, PkProbe** : G3, G4, G5 OK. Légalité à froid 17,7 s (interpréteur 224,9 s, ×12,7), `SaveEngine.Open` 17,7 s (174,8 s, ×9,9), à chaud 28,8 ms (897 ms, ×31), Main 65 s (548 s). Mémoire GC 24 Mo, processus 75 Mo. `arene de code : 2536 Ko occupes, pic 2536 Ko, sur 8192 Ko`.
+- **35c, SkiaProbe au GPU** (config du run 25) : peinture managée 63–70 ms par image au lieu de 760–1016 ms (×12 à ×15) ; affichage inchangé (≈ 3,6 s, envois d'atlas des chevrons) ; scène enregistrée 11,1 i/s.
+
+```
+[  40693.0]   legalite equipe 1 : legal en 17701.7 ms
+[  58934.4] PKForge : SaveEngine.Open -> Gen3, Gen 3, 420 slots, 0 occupes, en 17680.7 ms
+[  61559.7] legalite : 31 analyses, premiere (a froid) 17701.7 ms, moyenne a chaud 28.8 ms
+```
+
+## 22/12/2026 — Runs console 33 à 35a : cause du crash du JIT trouvée et corrigée, 38 tests sur 39 en JIT
+
+- **Run 33** (patch 0019, traces copiées dans `mono_codegen`) : le second thread du JIT n'ouvre jamais le domaine. Son `write_begin` voit une profondeur de 1, celle du thread principal, et saute le verrou et `sceKernelOpenVMDomain`. Les variables `__thread` (emutls) de `mono-mmap-vita.c` sont **partagées entre threads** sur la Vita.
+- **Run 34a** (patch 0020 : propriétaire de la fenêtre identifié par `sceKernelGetThreadId`, plus de `__thread`) : le test emutls de l'hôte confirme, `tls : FAIL, __thread partage (… adresses 0x8191a4a4 / 0x8191a4a4)`. La batterie passe `delegates.closures`, le second thread logue sa première ouverture. Nouveau crash dans `gc.finalizer` : `_free_r` sur un pointeur intérieur, appelé par `major_free_swept_blocks` → `mono_vfree`. sgen libère le milieu d'un lot memalign.
+- **Run 35a** (patch 0021 : `HOST_VITA` rejoint Windows et PS4 dans `major_free_swept_blocks`, les blocs vides restent en réserve) : les gc.* passent, **38 tests sur 39** en JIT (seul FAIL attendu : exceptions.cctor). Arrêt au dernier test, `threadpool.gc`, sur `Cannot read suspend state when target … is in the ASYNC_SUSPEND_REQUESTED state` pendant le stop-the-world coopératif (`unified_suspend_stop_world`). `mono_threads_wait_pending_operations` est revenu avant qu'un thread du pool ait atteint son safepoint. Ce test passe en interpréteur.
+
+À retenir : sur la Vita, ne pas se fier à `__thread` (emutls partagé) ; Mono lui-même ne l'utilise pas (`MONO_KEYWORD_THREAD` non défini). Skia utilise `thread_local` : à vérifier si on l'emploie en multithread.
+
+## 22/12/2026 — Run console 32 : le domaine VM reste ouvert sur le mauvais thread (point d'étape)
+
+Commit a77e2a6 (patch 0018 : réouverture avant chaque correction, traces copiées sur la pile), arène de 8 Mo, `MONO_VITA_JIT_REOPEN=1`. `tools/coredump-regs.py` (649d8cc, 689130b) décode maintenant DFSR, DFAR, le DACR de chaque thread et les traces TRCE.
+
+- Le thread principal passe cette fois toute la zone de l'ancien crash (0x160bc8 à 0x160d04). Le crash se déplace sur l'autre thread (0x400101cf), dans le `memset (cfg->thunks)` de `mono_codegen`, juste après `mono_codeman_enable_write ()` (comme au 27a). Faute de permission en écriture, domaine 2, décalage 0x160e5c.
+- **DACR** : le thread fautif a le domaine 2 fermé (0x15455551), le thread principal, qui n'écrit pas, l'a ouvert (0x15455571). Au run 31, relu, c'était l'inverse : le principal écrivait, fermé, et 0x400101cf, qui n'écrivait pas, l'avait ouvert. Tous les autres threads sont fermés.
+- Chaque réouverture (Open alors que le domaine est déjà ouvert par ce thread) renvoie 0x80010058 et n'a aucun effet. Les open et close sont appariés et renvoient 0.
+- Aucune ligne « premiere ouverture » pour 0x400101cf, ni au 31 ni au 32 : soit la ligne se perd au crash, soit ce thread écrit sans passer par l'ouverture matérielle.
+
+Lecture : l'ouverture du domaine VM ne s'applique pas au thread qui écrit, mais reste sur un seul thread, qui n'est pas forcément le bon. Ce qui est écarté depuis le run 26 : la mémoire (30), les courses entre écritures (0014, 0015), un compteur déséquilibré (0017), une ouverture perdue en route qu'on pourrait refaire (0018).
+
+Hypothèses restantes : le noyau ne bascule le DACR que sur la transition fermé → ouvert du processus et ne le retire pas du thread qui l'a eu, ou 0x400101cf compile sans ouvrir. Correctifs possibles : tout le JIT sur un seul thread (verrou global et compilation déléguée), ou pas de JIT hors du thread principal (interpréteur ailleurs). Les deux sont des chantiers, hors du périmètre du probe.
+
+## 22/12/2026 — Run console 31 : le domaine VM est fermé au moment de l'écriture
+
+Commit 68f4960 (patch 0017, traces), arène de 8 Mo. Même crash, même décalage (0x160c28), aucune ligne « hors fenetre d'ecriture » : pour Mono, la fenêtre d'écriture est ouverte.
+
+Le tampon de traces n'est pas dans le dump : le `.psp2dmp` ne garde que les piles et quelques pages pointées par les registres, pas le segment de données de l'eboot. Mais le dump donne le type de faute (fin de `THREAD_REG_INFO`, non affichée par vita-parse-core) :
+
+- DFSR = 0x0000082d : écriture, **faute de permission** (section), domaine 2 ; DFAR = 0x8e460c28.
+- Mot lu comme le DACR du thread : 0x15455551, domaine 2 en « client » (01). Ouvert, il serait en « manager » (11).
+
+Lecture : au moment du `str`, le domaine VM est fermé côté matériel pour ce thread, alors que le compteur logiciel le dit ouvert. Quelque chose le referme entre `sceKernelOpenVMDomain` et l'écriture, sans passer par `write_end` : un changement de contexte, un appel noyau, ou une durée de validité de l'ouverture. Ce n'est ni la mémoire (run 30), ni une course entre écritures (0014, 0015), ni un compteur déséquilibré (0017).
+
+Test suivant possible : rouvrir le domaine juste avant chaque écriture de `arm_patch_general` et relire le DACR, ou copier le tampon de traces sur la pile pour qu'il soit dans le dump.
+
+## 22/12/2026 — Runs console 29 et 30 : le JIT plante toujours au même décalage
+
+**Run 29a (b15834d, patch 0015, Sync sous le verrou).** Même data abort, même octet : `arm_patch_general`, 0x8e460c28, valeur 0xeb00000a. Un seul thread a ouvert le domaine, tous les Sync rendent 0.
+
+**Run 30 (fa7229b, patch 0016, arène de 8 Mo, sonde des pages).**
+
+```
+[    282.5] vita-jit : sonde terminee, 2048 pages, 0 relectures fausses
+[  33135.2] vita-jit : alloc 0x8e360000 + 64 Ko (decalage 0x160000)
+[  33146.6] PASS delegates.closures (88.2 ms)
+```
+
+- Toute l'arène est inscriptible au démarrage.
+- Le crash tombe à 0x8e360c28, soit au décalage 0x160c28 : le même qu'avec l'arène de 16 Mo, alors que la base a changé. L'adresse est dans la dernière allocation de 64 Ko, faite et mise à zéro 11 ms plus tôt par le même thread.
+- Pile : `mono_magic_trampoline` → `common_call_trampoline` → `mono_arch_patch_callsite` → `arm_patch` → `arm_patch_general`, chemin encadré par `MINI_BEGIN_CODEGEN`.
+- La faute suit le code (la même méthode, corrigée au même endroit), pas la mémoire ni les threads.
+
+### Point d'étape (règle 10)
+
+Cinq runs sur ce plantage (26a à 30) : compteur par thread, écritures sérialisées, Sync sous le verrou, sonde des pages. Aucune ne l'a levé. Hypothèses restantes, non prouvées : l'état du domaine à ce moment n'est pas celui qu'on croit (fermé par le noyau, ou profondeur déséquilibrée par une exception levée pendant une compilation) ; ou la réécriture d'un code déjà exécuté dans un bloc tout juste synchronisé échoue. Prochain test possible : un tampon des 50 dernières ouvertures et fermetures, avec la profondeur, et le type exact de la faute (DFSR) dans le dump.
+
+## 22/12/2026 — Runs console 24 à 28 : les chevrons de l'atlas, et le JIT complet sur la Vita
+
+**Atlas (runs 24 et 25, commits c51289e et 9f1bc60).** Le vidage en PGM des envois lents montre que le morceau ajouté à chaque image est le double chevron « << >> » de l'en-tête. `StoragePaint.Chevron` (PKForge.Chrome) crée un `SKPath` neuf à chaque image : Ganesh rate son cache de masques, rastérise et envoie le masque dans l'atlas, et le pilote fait payer 2,4 s chaque envoi. La scène enregistrée une fois dans une `SKPicture`, puis rejouée, passe de 0,2 à 10,8 i/s :
+
+```
+[ 161112.7]   statique (image enregistree) : flush 78.0 ms, attente du GPU 0.5 ms par image
+[ 161173.7] statique (image enregistree) : 60 images en 5605 ms, 10.8 i/s (peinture 13.1 ms, affichage 78.9 ms par image)
+```
+
+Correctif côté PKForge (le fork, pas `external/`) : construire les chevrons une fois. Règle pour la Vita : ne jamais recréer à chaque image un chemin dessiné avec antialiasing.
+
+**JIT complet (D25).** En G0, réparé (SIMD gardé) : batterie 39/40, PkProbe et SkiaProbe passent. Sur la console, le JIT démarre (G1a en 1,7 s) et passe 30 tests, mais plante toujours juste après `delegates.closures`, sur une écriture dans l'arène de code (data abort) :
+
+| Run | Correctif | Thread planté | Adresse |
+|---|---|---|---|
+| 26a (0383f56) | aucun (domaine ouvert avec un compteur global) | `arm_patch_general` | 0x8e460c28, BL |
+| 27a (b0f29f8) | 0013 : domaine ouvert par thread | l'autre thread, memset des thunks (`mono_codegen`) | 0x8e460d6c |
+| 28a (cac6af0) | 0014 : écritures sérialisées | `arm_patch_general` | 0x8e460c28, BL |
+
+```
+[    127.5] mono[-:message] vita-jit : thread 0x40010101, premiere ouverture du domaine : 0x00000000
+[  32770.4] PASS delegates.closures (82.6 ms)
+```
+
+Au 28a, un seul thread a jamais ouvert le domaine, et un autre thread est dans `sceKernelSyncVMDomain` au moment du crash.
+
+### Point d'étape (règle 10)
+
+Trois approches sur le domaine VM, sans succès. Hypothèses restantes :
+1. `sceKernelSyncVMDomain`, appelé par `mono_arch_flush_icache` après `mono_codeman_disable_write`, donc hors du verrou et domaine fermé, rendrait la région non inscriptible pendant qu'un autre thread y écrit. À tester : flush sous le verrou, domaine encore ouvert, et chaque Sync logué.
+2. Une page de l'arène vers 1,4 Mo serait inutilisable en écriture. À tester : décaler l'arène et voir si l'adresse fautive suit.
+
+## 22/12/2026 — Run console 23 et conclusion d'U2
+
+Commit 53aede1, eboot 096c526b… Fin : code 0 en 169 s, aucun dump, frame.png identique. Côme a choisi ce dernier run de diagnostic avant de conclure.
+
+```
+[  60192.6]   statique : cache de glyphes CPU 26 Ko sur 8192 Ko, 15 entrees
+[  40773.7] gl : TexSubImage2D lent, 113.9 ms : tex 21630309 (2048x2048, 298 vivantes) fmt 0x1906 type 0x1401 rect 64,0 68x21, envoi complet
+[  41990.3] gl : DrawArrays lent, 1206.45 ms : mode 5, 4 sommets, textures liees 8190117 0, FBO 0, 298 vivantes, 0 passes hors ecran
+[  41994.3] gl :   texture 8190117 : 40x30 fmt 0x80e1, 2 envois, dernier il y a 9764.9 ms, copie
+[ 169063.7] U2: LENT (statique 0.4 i/s, defilement 0.4 i/s ; reperes 30 et 20)
+```
+
+- Le cache de glyphes CPU n'est pas en cause : 15 entrées, 27 Ko, stable.
+- Le dessin lent dessine une icône 40x30 envoyée il y a des secondes, qui change d'une image à l'autre. Ce qui ne change pas, c'est sa place : le premier dessin après la réécriture de l'atlas. L'icône subit l'attente, elle ne la cause pas.
+- L'atlas A8 reçoit un morceau neuf à chaque image (68x21, à une position qui avance), source non identifiée.
+- **Conclusion d'U2 :** voir `UI_STUDY.md` (U2) et `PROBE_REPORT.md`. Le GPU rend la scène en C en 19,5 ms ; la vue de PKForge en C# reste à 0,4 à 0,5 i/s, à cause des attentes du pilote sur l'atlas, puis de la peinture managée (0,7 à 0,9 s par image). R3 reste recommandée, avec GLES2 par PVR_PSP2 comme couche de dessin possible.
+
+## 22/12/2026 — Runs console 22a et 22b, et point d'étape (timebox)
+
+Commit 7f30ebb, eboot af027363… Les deux runs finissent (code 0, 168 s), aucun dump, frame.png identique.
+
+```
+[  11063.3] gl : TexSubImage2D lent, 113.3 ms : tex 280004 (2048x2048, 28 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21, envoi complet
+[  42052.2] gl : DrawArrays lent, 1201.63 ms : mode 5, 4 sommets, textures liees 8190117 0, FBO 0, 298 vivantes, 0 passes hors ecran
+[  60108.2]   statique : flush 1354.0 ms, attente du GPU 0.8 ms par image
+[  60172.5] statique : 9 images en 20534 ms, 0.4 i/s (peinture 921.7 ms, affichage 1354.9 ms par image)
+[ 167710.3] memoire : GC 4 Mo, processus 83 Mo
+```
+
+- `glFlush` ou `glFinish` en sortie de FBO ne changent rien : les 30 dessins lents ont lieu sur l'écran (FBO 0), sans aucune passe hors écran.
+- Avec les copies, plus aucune attente de 2,4 s dans `glTexSubImage2D` : chaque envoi complet coûte 59 à 124 ms. La première image de texte en C passe de 3,58 à 1,32 s.
+- Il reste, par image de la vue C#, un `glDrawArrays` d'environ 1,2 s : un quad de 4 sommets à l'écran, avec toujours la même texture (8190117), créée à la première peinture, et juste après l'envoi complet de l'atlas. Ce peut être l'attente déplacée de l'atlas.
+- Le C# réécrit l'atlas 4 fois par image, même en statique : environ 4 Mo par image avec les copies, et 83 Mo pour le processus.
+
+### Point d'étape (règle 10)
+
+Sur la lenteur de la vue C# au GPU, cinq approches ont été tentées : préchauffage des atlas (20), peu de textures vivantes (21), copies et envoi complet (20b, 22), synchro en sortie de FBO (22a, 22b). Seules les copies ont porté (0,2 à 0,4–0,5 i/s).
+
+- **Observé :** le pilote attend environ 1,2 s (ou 2 × 1,2 s) quand une texture déjà lue par le GPU est modifiée, puis relue. Le GPU, lui, a fini (0,5 ms d'attente au flush). Une texture qui ne change pas après son premier envoi ne coûte rien : la scène en C tient en 19 ms.
+- **Hypothèses restantes :** (1) la texture 8190117 partage le stockage de l'atlas, ou en est une autre page, et l'attente se déplace vers le premier dessin qui la lit ; (2) Skia ajoute des glyphes à chaque image parce que son cache de glyphes CPU (2 Mo par défaut) est purgé, ou parce que les positions changent au sous-pixel ; s'il ne réécrivait plus l'atlas, l'attente disparaîtrait.
+- **À décider avec Côme :** un dernier run de diagnostic (taille, format et date de modification de la texture du dessin lent, cache de glyphes CPU agrandi), ou conclure U2 avec ces chiffres.
+
+## 22/12/2026 — Run console 21, et 20 rejoué : l'attente suit le passé de la texture
+
+Le gel du run 20 venait de l'écran verrouillé (Côme l'a trouvé sur un écran noir). 20a et 20b, rejoués en gardant l'écran allumé, finissent tous les deux. L'hôte empêche désormais la veille (5c35f6a).
+
+Run 21 (5c35f6a, eboot 0fe173e7…), fin : code 0, aucun dump, frame.png identique.
+
+```
+333 : [   6603.7] gl [premiere] par image : TexImage2D 1.0 (71.66 ms) TexSubImage2D 1.0 (0.42 ms) ... ; textures 26.6 Ko
+444 : [  14389.9] gl [premiere] par image : TexSubImage2D 1.0 (2374.27 ms) ... ; textures 26.6 Ko
+[  13185.7] gl : TexSubImage2D lent, 2374.3 ms : tex 280004 (2048x2048, 28 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[  59788.3] gl : DrawArrays lent, 961.48 ms : mode 5, 4 sommets, textures liees 8330119 0, 298 vivantes
+[  54595.3]   statique (sans icones ni fond) : flush 2456.3 ms, attente du GPU 1308.8 ms par image
+```
+
+- **K1 écarté** : l'attente de 2,38 s arrive dès 28 textures vivantes.
+- **Ce qui compte, c'est le passé de la texture.** Le même envoi de 26,6 Ko dans l'atlas coûte 0,42 ms juste après sa création (passe à 333 MHz) et 2 374 ms une fois que l'atlas a servi à dessiner (passe à 444 MHz). Le GPU, lui, a fini (0,5 ms d'attente au flush).
+- Le délai a une unité d'environ 1,2 s : un `glDrawArrays` lent en coûte une, un `glTexSubImage2D` deux, et le `glFinish` de la passe sans icônes une.
+- Les `glDrawArrays` lents dessinent une texture que Skia vient de rendre hors écran (bande de 4 sommets : masque ou calque).
+- **20b rejoué (copies actives)** : chaque mise à jour partielle devient un envoi complet en environ 110 ms au lieu de 2,39 s. Flush statique 1,35 s au lieu de 3,6 s, vue C# à 0,4 à 0,5 i/s. Restent les dessins lents.
+
+## 22/12/2026 — Run 22 préparé : synchro en sortie de FBO
+
+- `PKPROBE_FBO_SYNC=flush` ou `finish` : `glFlush` ou `glFinish` en quittant un FBO hors écran, avant que Skia ne lise la texture rendue. Les dessins lents décrivent aussi le FBO lié et le nombre de passes hors écran.
+- 22a : copies et `flush`. 22b : copies et `finish`.
+
+## 22/12/2026 — Run console 20 : le préchauffage ne suffit pas, et la console se fige
+
+Commit cf06323. 20a (préchauffage) se fige au bout de 161,6 s pendant la passe « statique » de la vue C#, sans dump. Fermé par `quit PKFP00001`. 20b (préchauffage et copies), lancé juste après, se fige au bout de 13,2 s dans le banc CPU, ce qui n'était jamais arrivé : le processus de 20a est sans doute resté coincé dans le pilote. Hypothèse non prouvée. Console à remettre en état par Côme.
+
+```
+[  59602.4] gl : DrawArrays lent, 1338.95 ms : mode 4, 156 sommets, textures liees 910013 0, 13 vivantes
+[  66887.2] gl : TexSubImage2D lent, 3218.0 ms : tex 910013 (2048x2048, 376 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[ 143610.8] gl : TexSubImage2D lent, 2416.3 ms : tex 28280404 (2048x2048, 658 vivantes) fmt 0x1906 type 0x1401 rect 64,0 68x21
+[ 144816.3] gl : DrawArrays lent, 964.84 ms : mode 5, 4 sommets, textures liees 30100430 0, 658 vivantes
+[ 144890.9] premiere peinture : 5295.0 ms
+```
+
+- L'atlas de glyphes du banc C (tex 910013), créé parmi les 13 premières textures par le préchauffage, est rapide pendant le préchauffage, puis lent (3,2 s) une fois les 360 icônes séparées créées (376 vivantes). La lenteur suit donc le nombre de textures vivantes, pas la date de création de l'atlas.
+- Les `glDrawArrays` lents (environ 1,2 s, bandes de 4 sommets) suivent chaque mise à jour lente et dessinent une texture tout juste créée.
+- La première peinture C# passe de 8,3 à 5,3 s (shaders compilés au préchauffage).
+
+## 22/12/2026 — Run 21 préparé : peu de textures vivantes
+
+- `PKPROBE_NO_SEP_ICONS=1` : le banc C ne crée pas les 360 icônes séparées (moins de 20 textures vivantes).
+- `PKPROBE_BARE_FIRST=1` : la vue C# tourne d'abord sans icônes ni fond, avant toute texture d'image.
+- `PKPROBE_GPU_ONLY=1` : sans le banc CPU, déjà mesuré.
+- Si ces passes sont rapides, une planche d'icônes unique (2 textures) remplacera les 270 textures d'icônes de PKForge.Chrome.
+
+## 22/12/2026 — Runs console 19a et 19b : 2,39 s fixes par appel lent, piste K1
+
+Commit 781a984, eboot 01598933… Les deux runs finissent (code 0), aucun dump nouveau, frame.png identique.
+
+```
+[ 115907.6] gl banc ALPHA     2048 : alloc 52.80, partiel 64 0.37 puis 0.34, partiel 16 0.30, complet 53.37, apres flush 0.40 ms
+[ 116330.1] gl banc RGBA      1024 : alloc 52.80, partiel 64 0.38 puis 0.32, partiel 16 0.30, complet 39.24, apres flush 0.48 ms
+[ 112749.1] gl : TexSubImage2D lent, 2378.8 ms : tex 25480364 (-1x-1) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[ 144413.9] gl : TexSubImage2D lent, 2391.1 ms : tex 46830669 (-1x-1) fmt 0x1906 type 0x1401 rect 64,0 68x21
+[ 171891.3] gl : TexSubImage2D lent, 2396.5 ms : tex 46830669 (-1x-1) fmt 0x1906 type 0x1401 rect 0,0 496x42
+```
+
+- Le banc isolé est rapide partout (envoi partiel 0,3 ms en ALPHA, LUMINANCE ou RGBA, même après un flush). Ni le format A8 ni l'envoi partiel ne sont lents en soi.
+- Les 28 appels lents durent tous 2,37 à 2,40 s, de 68x21 à 496x42 : une durée fixe, donc un délai d'attente qui expire, pas un travail. Tous visent des textures GL_ALPHA (atlas de Skia) créées tard.
+- `PKPROBE_GL_SHADOW=1` (19b) n'a rien changé, mais il n'a pas été exercé : les noms de texture du pilote sont grands (46830669), au-delà de la table de 4 096 cases (d'où « -1x-1 »).
+- Hypothèse : K1 de love-vita. Le pilote n'a qu'environ 31 synchros pour les textures, et une texture créée après n'en a pas. L'atlas de Skia naît après des centaines de textures (270 icônes à la première peinture, 360 dans le banc C), et chaque mise à jour pendant qu'il est référencé attendrait jusqu'au délai maximal.
+
+## 22/12/2026 — Run 20 préparé : atlas créés avant les images
+
+- `PKPROBE_GPU_WARMUP=1` : le banc C dessine texte et primitives juste après la création du contexte, et la vue C# peint une fois sans icônes ni fond, avant toute texture d'image.
+- Table des textures en hachage (les grands noms du pilote), avec le nombre de textures vivantes dans chaque appel lent.
+- Chaque `glDrawArrays` de plus de 2 ms est décrit (textures liées, textures vivantes).
+- 20a : préchauffage seul. 20b : préchauffage et `PKPROBE_GL_SHADOW=1`.
+
+## 22/12/2026 — Run console 18 : glTexSubImage2D coûte environ 600 ms
+
+Commit 91ae2fa, eboot a5270eac… (5 681 024 octets). `deploy.sh --no-lib`, fin : code 0 en 4 min 36, aucun dump nouveau (106 avant, 106 après), frame.png identique (sha256 2c8a527f…).
+
+```
+[ 113717.4] gl [premiere] par image : TexSubImage2D 1.0 (2379.24 ms) DrawElements 2.0 (2.96 ms) ... ; textures 26.6 Ko
+[ 113917.6] skia natif [GPU 444 MHz] texte      :    6.53 ms par image (premiere 3581.4 ms)
+[ 139919.1] gl [managé] par image : TexImage2D 270.0 (358.99 ms) TexSubImage2D 270.0 (99.02 ms) CompileShader 24.0 (2586.21 ms) ... DrawArrays 276.0 (1526.26 ms) ...
+[ 163085.1]   statique : flush 3619.3 ms, attente du GPU 1.0 ms par image
+[ 163087.3] gl [managé] par image : TexSubImage2D 4.0 (2395.32 ms) DrawArrays 276.0 (1210.43 ms) DrawElements 45.0 (2.98 ms) UseProgram 68.0 (0.27 ms) BindTexture 288.0 (1.24 ms) Finish 1.0 (0.09 ms) ; textures 55.9 Ko
+[ 200054.9] gl [managé] par image : TexImage2D 361.0 (413.65 ms) TexSubImage2D 361.0 (131.12 ms) BindTexture 722.0 (6.21 ms) ; textures 1943.5 Ko
+[ 276155.7] U2: LENT (statique 0.2 i/s, defilement 0.2 i/s ; reperes 30 et 20)
+```
+
+- **Coupable : `glTexSubImage2D`.** En cours de rendu, chaque appel coûte environ 600 ms (2 379 ms pour 26,6 Ko à la première image de texte en C ; 4 appels et 2,4 s par image dans la vue C#). Pour les 361 icônes, il ne coûte que 0,36 ms. La première image de texte en C touche un atlas tout neuf : ce n'est donc pas seulement une texture « en cours d'usage ». Le format (atlas A8 contre icônes RGBA) ou la taille de la texture sont les suspects.
+- La vue C# réécrit 4 fois par image environ 56 Ko de texture, même en statique : atlas de glyphes qui déborde, ou masques logiciels. En G0, la même vue n'en fait aucun par image.
+- Les 276 `glDrawArrays` de la vue coûtent 4,4 ms chacun (contre 0,025 ms dans le banc C), sans doute à cause de la même texture. Hypothèse non prouvée.
+- La première peinture compile 24 shaders en 2,6 s (K13).
+
+## 22/12/2026 — Run 19 préparé : banc des envois de texture et contournements
+
+- `gpu_texbench` : envois partiels (64x64, 16x16) et complets dans des textures ALPHA, LUMINANCE et RGBA de 256 à 2048, avec les fonctions réelles du pilote.
+- Chaque `glTexSubImage2D` de plus de 20 ms est décrit (texture, taille, format, rectangle).
+- `PKPROBE_GL_SHADOW=1` : l'hôte garde une copie CPU de chaque texture 2D et transforme chaque mise à jour partielle en `glTexImage2D` complet, comme love-vita (K8). `GL_EXT_texture_storage` est retiré de la liste des extensions pour que G0 passe aussi par `glTexImage2D` (sans effet en G0 : Mesa alloue quand même par `glTexStorage2D`, le chemin n'y est donc pas exercé).
+- `PKPROBE_GLYPH_ATLAS_KB` règle la taille max de l'atlas de glyphes (banc C et vue C#).
+- 19a sans copies, 19b avec. G0 : U2 OK.
+
+## 22/12/2026 — Run console 17 : les 3,6 s sont dans gr.Flush(), au CPU
+
+**Commit** `dcf816f`, eboot sha256 `b4b21c43…`. Lancé sans nouvel accord : Côme a dit que la console était libre « pour le moment ». Pas de crash, aucun nouveau dump, `frame.png` identique aux runs 15 et 16. Le démarrage du banc ne prend plus 388 s.
+
+| ms par image (première image) | 444 CPU | 444 GPU |
+|---|---|---|
+| texte | 26,7 (31) | 6,6 (**3 582**) |
+| scène | 413,8 | 19,5 (19,8) |
+| rrect (60 rectangles arrondis) | 86,7 | 6,1 |
+| rrect-grad | 96,8 | 4,6 |
+| clip arrondi + image | 144,1 | 3,1 |
+| chemin courbe | 9,0 | 4,0 |
+| pointillés | 16,4 | 7,3 |
+| contour | 13,9 | 1,8 |
+
+```
+statique : flush 3619.2 ms, attente du GPU 1.1 ms par image
+defilement : flush 4133.6 ms, attente du GPU 0.5 ms par image
+raster seul : flush 2.4 ms, attente du GPU 0.5 ms par image
+```
+
+- **Le GPU attend 1 ms par image : les 3,6 s sont du CPU, dans `gr.Flush()`**, donc pendant que Ganesh prépare et envoie ses commandes au pilote.
+- Chaque primitive des peintres, seule, est rapide au GPU (moins de 8 ms pour 12 cartes).
+- La première image de texte au GPU coûte 3,6 s à 444 MHz (contre 1,7 s à 333 MHz, où d'autres shaders ont été compilés avant). Les premières images coûtent 50 à 300 ms à 333 MHz, le temps de compiler les shaders (K13).
+
+## 22/12/2026 — Run 18 préparé : compteurs des appels GL
+
+- `host/gpu.c` enveloppe (`--wrap`) les appels GL de Skia : `glTexImage2D`, `glTexSubImage2D`, `glCompileShader`, `glLinkProgram`, `glBufferData`, `glBufferSubData`, `glDrawArrays`, `glDrawElements`, `glReadPixels`, `glUseProgram`, `glBindTexture`, `glFlush` et `glFinish`. Pour chacun, le nombre d'appels et le temps CPU. Une ligne `gl [mesure] par image : …` suit chaque mesure du banc, et chaque passe de SkiaProbe (`Native.GpuStats`).
+- En G0 (Mesa), la vue de PKForge fait 273 `glDrawArrays` et 69 changements de programme par image, et 13 programmes à la première image. Le run 18 dira lequel de ces appels coûte sur le pilote de la Vita.
+
+## 22/12/2026 — Run console 16 : la scène en C tient en 19 ms au GPU, le C# reste à 0,2 i/s
+
+**Commit** `7186413`, eboot sha256 `32525b21…`. Pas de crash, aucun nouveau dump, `frame.png` identique au run 15 (juste). Le run a duré 10 min 48 (voir plus bas).
+
+```
+gpu : memoire utilisateur libre 104 Mo avant le pilote, 31 Mo apres le contexte
+skia GPU : fond et planche (2 moities) en textures en 381.2 ms
+skia GPU : 360 icones en textures separees en 14694.7 ms
+statique (textures) : 5 images en 21934 ms, 0.2 i/s (peinture 773.4 ms, affichage 3611.7 ms par image)
+defilement (textures) : 7 images en 30669 ms, 0.2 i/s (peinture 772.1 ms, affichage 3608.1 ms par image)
+memoire : GC 4 Mo, processus 60 Mo
+U2: LENT
+```
+
+| ms par image | 333 CPU | 333 GPU | 444 CPU | 444 GPU |
+|---|---|---|---|---|
+| clear | 2,44 | 2,02 | 1,81 | 1,49 |
+| dégradé | 95,8 | 3,95 | 70,5 | 2,12 |
+| image bilinéaire | 225,9 | 2,29 | 166,7 | 1,65 |
+| image plus proche voisin | 58,0 | 2,29 | 43,0 | 1,65 |
+| 360 icônes (planche en 2 textures) | 155,0 | 16,8 | 120,3 | 12,4 |
+| 360 icônes en textures séparées | 148,6 | 53,7 | 114,6 | 38,1 |
+| 30 lignes de texte | 36,3 | 8,3 | 26,8 | 6,6 |
+| **scène** | 552,2 | 25,2 | 416,7 | **19,2** |
+
+- **En C, le GPU tient le repère** : la scène complète (fond, voile, 360 icônes, texte) en 19,2 ms à 444 MHz, environ 52 i/s, et 25 ms à 333 MHz.
+- Un atlas (une planche) vaut trois fois mieux que des textures séparées : 12 ms contre 38 ms.
+- **Mémoire** : le pilote prend 73 Mo (104 Mo libres avant, 31 Mo après), comme dans love-vita (K9).
+- **En C#, l'« affichage » (flush et swap) reste à 3,6 s par image**, même avec les icônes en textures : l'hypothèse du run 15 est réfutée. Quelque chose dans ce que dessinent `BankOverviewPaint` et `StoragePaint` coûte très cher au GPU. Suspects : clip arrondi antialiasé, chemins courbes, pointillés, rectangles arrondis à dégradé.
+- 388 s sans log au démarrage du banc : chaque sous-image de la planche redécodait le PNG entier (`sk_image_new_from_encoded` décode à la demande). Corrigé.
+
+## 22/12/2026 — Run 17 préparé : quelle primitive coûte au GPU
+
+- Banc C : six mesures de plus, avec les primitives des peintres, pour 12 cartes : `rrect` (60 rectangles arrondis antialiasés), `rrect-grad` (dégradé à 3 arrêts), `clip` (clip arrondi antialiasé et image), `chemin` (bannière courbe), `pointilles` et `contour`. Le premier passage de chaque mesure est chronométré à part, pour voir la compilation des shaders (K13 de love-vita).
+- La planche est décodée une seule fois.
+- SkiaProbe découpe l'affichage GPU en flush (travail de Ganesh au CPU) et attente du GPU (submit synchrone).
+
+## 22/12/2026 — Run console 15 : Skia dessine au GPU sur la Vita
+
+**Commit** `87b742d`, eboot sha256 `a80553c5…` (5 676 585 octets). Pas de crash, aucun nouveau dump. Avec l'accord de Côme, `skia.json` et `frame.png` (périmés, du run 12) ont été effacés avant le run.
+
+```
+gpu : glGetStringi introuvable (eglGetProcAddress et table)
+gpu : glGetFloatv absent d'eglGetProcAddress, pris dans la table statique
+skia GPU : interface GL valide
+skia GPU : GrDirectContext en 1.1 ms, texture max 4096
+skia GPU : ERREUR, sk_image_make_texture_image a echoue, images envoyees a chaque dessin
+rendu : GPU (Ganesh GLES2), contexte en 49.3 ms
+premiere peinture : 8319.4 ms
+statique : 5 images en 23153 ms, 0.2 i/s (peinture 1014.4 ms, affichage 3614.6 ms par image)
+defilement : 7 images en 34751 ms, 0.2 i/s (peinture 832.7 ms, affichage 4130.3 ms par image)
+raster seul : 60 images en 335 ms, 181.0 i/s (peinture 0.8 ms, affichage 4.0 ms par image)
+memoire : GC 4 Mo, processus 58 Mo
+U2: LENT
+```
+
+Banc en C, ms par image :
+
+| | 333 CPU | 333 GPU | 444 CPU | 444 GPU |
+|---|---|---|---|---|
+| clear | 2,44 | 2,01 | 1,83 | 3,44 |
+| dégradé | 95,7 | 3,9 | 70,6 | 3,5 |
+| image bilinéaire | 225,7 | 2,3 | 166,7 | 3,5 |
+| image plus proche voisin | 58,0 | 2,3 | 43,0 | 3,5 |
+| 360 icônes | 153,2 | 184,2 | 119,5 | 59,4 |
+| 30 lignes de texte | 36,4 | 8,4 | 27,0 | 6,6 |
+| **scène** | 549,8 | 91,0 | 414,6 | **67,5** |
+
+- **Le correctif marche** : `glGetFloatv` manquait dans l'EGL d'IMG, et la table le fournit. `glGetStringi` (ES 3) est absent partout, ce qui est normal en ES 2.
+- **Le GPU divise la scène par 6** : 67,5 ms à 444 MHz, soit environ 15 i/s, en C. Le dégradé et l'image plein écran tombent à 3,5 ms.
+- **`frame.png`, relue au GPU, est juste** : texte complet, sans glyphe perdu (le K8 de love-vita ne se montre pas). Seuls 0,8 % des pixels diffèrent du rendu CPU, sur des filets d'un pixel (antialiasing).
+- **Les icônes restent lentes** : la planche fait 480×4110, au-delà de la texture maximale du SGX (4096). Elle ne devient pas une texture et repart au GPU à chaque dessin.
+- **SkiaProbe** : environ 1 s de peinture interprétée, plus 3,6 à 4,1 s d'« affichage » (flush et swap). Hypothèse : les 360 icônes de la vue sont des images raster, renvoyées au GPU à chaque image. « Raster seul », sans icônes, tient 181 i/s.
+
+## 22/12/2026 — Run 16 préparé : icônes en textures
+
+- Banc C : la planche est coupée en deux textures (sous 4096), et une nouvelle mesure `icones-sep` dessine 360 icônes qui ont chacune leur texture, comme dans PKForge.Chrome. Les jeux d'images raster et GPU sont séparés : chaque backend dessine les siennes.
+- SkiaProbe : deux passes de plus au GPU, `statique (textures)` et `defilement (textures)`, avec les icônes et le fond envoyés une fois au GPU (`ToTextureImage`).
+- `gpu : memoire utilisateur libre … avant le pilote, … apres le contexte` (`sceKernelGetFreeMemorySize`), pour la question K9.
+- G0 (Mesa) : tout passe, `U2: OK`.
+- Lecture du run 16 :
+  - si `icones-sep` reste lent sur la console, c'est le coût par texture du pilote (le stock de synchros de love-vita) : il faudra alors un atlas ;
+  - si `statique (textures)` reste à 1 i/s, c'est l'interpréteur seul, et l'AOT est la suite.
+
+## 22/12/2026 — Run console 14 : PVR_PSP2 démarre, Ganesh refuse le contexte
+
+**Commit** `841ba3b`, eboot sha256 `826aa48c…` (5 672 627 octets). Pas de crash, aucun nouveau dump. Les modules sont identiques à ceux de love-vita.
+
+```
+gpu : module vs0:sys/external/libfios2.suprx -> 0x40010109 (status 0)
+gpu : module vs0:sys/external/libc.suprx -> 0x40010123 (status 0)
+gpu : module ux0:data/pkprobe/module/libgpu_es4_ext.suprx -> 0x40010153 (status 0)
+gpu : module ux0:data/pkprobe/module/libIMGEGL.suprx -> 0x4001015f (status 0)
+gpu : apphints -> 1
+gpu : EGL 1.4, OpenGL ES 2.0 build 1.8@869593, PowerVR SGX 543MP
+skia natif [333 MHz] scene      :  550.25 ms par image
+skia GPU : ERREUR, gr_direct_context_make_gl a echoue (extensions GLES2 ?)
+cpu : 333 MHz -> 444 MHz (demande 444, retour 0x0)
+skia natif [444 MHz] scene      :  414.83 ms par image
+U2: ECHEC, GRContext.CreateGl a echoue
+```
+
+- Le pilote se charge depuis `ux0:data/pkprobe/module`, et la fenêtre EGL 960×544 et le contexte GLES2 sont créés avec les tas de 128 et 64 Mo.
+- **La scène complète en C, au CPU, coûte 415 ms à 444 MHz** (2,4 i/s) : la confirmation d'U1.
+- Cause probable de l'échec : `GrGLInterface::validate()` exige les fonctions de chaque extension annoncée (`GL_OES_vertex_array_object`, `GL_OES_mapbuffer`, `GL_IMG_multisampled_render_to_texture`…). Skia les demande à `eglGetProcAddress`, et l'EGL 1.4 d'IMG n'en rend qu'une partie (love-vita, patch 03). Le stub de PVR_PSP2 les exporte toutes.
+- **Correctif (`34e59c9`) :** `eglGetProcAddress` est enveloppé à l'édition de liens (`--wrap`). Le wrapper prend d'abord une table statique des 158 fonctions du stub (`tools/gen-gl-table.sh`), et logue chaque nom qu'IMGEGL ne rend pas. Le banc logue aussi le résultat de `gr_glinterface_validate`.
+
+## 21/12/2026 (nuit) — U2 : Skia au GPU par PVR_PSP2, prêt pour la console
+
+**Contexte :** U1 conclut que Skia au CPU plafonne sous 4 i/s sur la Vita. Côme fait tourner LÖVE sur la Vita avec PVR_PSP2 (GLES2, dépôt `MsieurPafi/love-vita`). Go de Côme pour un probe GPU, **sans rien envoyer à la console avant son accord**. Décision D24.
+
+**Fait :**
+- `tools/fetch-pvr.sh` : PVR_PSP2 v3.9 dans `external/pvr` (modules, stubs, en-têtes), vérifié par empreinte, comme love-vita.
+- `GPU=1 tools/build-skia.sh` : Skia avec Ganesh GLES2 par EGL, dans `build/<cible>/skia-gl`. Le build Vita passe à la première approche, sans patch de Skia.
+- `host/gpu.c` : chargement du pilote et contexte EGL (Vita : `Psp2NativeWindow` 960×544 comme SDL2 ; G0 : Mesa sans fenêtre). Le banc en C tourne aussi au GPU (`skia natif [GPU …]`), avec une nouvelle mesure `scene` (fond, voile dégradé, 360 icônes, 30 lignes de texte : l'équivalent de la vue des boîtes en C). SkiaProbe dessine au GPU si l'hôte a un contexte (`Native.GpuInit`, `Native.GpuSwap`), et le gate s'appelle alors U2.
+- Avec le build GPU : tas newlib 128 Mo et `sceLibcHeapSize` 64 Mo (valeurs de love-vita).
+- `GPU=1 tools/build-host.sh` : hôte lié au build GPU, modules dans `app/module/` (→ `ux0:data/pkprobe/module`). L'eboot fait 5,7 Mo.
+
+**G0 (Mesa llvmpipe, donc sans valeur de performance) :** le chemin complet marche, et l'image produite au GPU est identique à celle du raster.
+
+```
+gpu : EGL 1.5, OpenGL ES 3.2 Mesa 25.2.8, llvmpipe (LLVM 20.1.2, 256 bits)
+skia natif [G0] scene      :    8.79 ms par image
+skia GPU : GrDirectContext en 0.2 ms, texture max 16384
+skia GPU : images en textures en 4.0 ms
+skia natif [GPU G0] scene      :    7.87 ms par image
+rendu : GPU (Ganesh GLES2), contexte en 1.2 ms
+statique : 60 images en 1310 ms, 45.8 i/s (peinture 6.1 ms, affichage 15.7 ms par image)
+U2: OK
+```
+
+**Run console 14 (à lancer seulement avec l'accord de Côme) :**
+- Mac : `git pull`, `tools/fetch-pvr.sh`, `VITASDK=~/vitasdk-2026 GPU=1 tools/build-skia.sh` (environ 15 min la première fois), puis `VITASDK=~/vitasdk-2026 GPU=1 APP_ENV="PKPROBE_SKIA_BENCH=1 PKPROBE_GPU=1 PKPROBE_CPU_MHZ=444" tools/build-host.sh SkiaProbe PkProbe Battery Hello` et `tools/deploy.sh --no-lib` (qui envoie aussi `module/`).
+- Attendu : cinq lignes `gpu : module … -> 0x…` positives, `gpu : apphints`, `gpu : EGL 1.4, OpenGL ES 2.0 build 1.8@869593, …`. Puis le banc au CPU et au GPU, à 333 puis à 444 MHz (`skia natif [GPU 444 MHz] scene`), et SkiaProbe : `rendu : GPU`, les lignes `statique` et `defilement`, puis `U2: OK` ou `U2: LENT`. Récupérer `log.txt`, `skia.json` et `frame.png`.
+- Lecture : le critère est `scene` au GPU à 444 MHz sous 50 ms (20 i/s). Si SkiaProbe reste lent alors que `scene` passe, le reste vient du code managé, que l'AOT réglerait.
+- Signes d'échec :
+  - un module en erreur (`0x8…`) : chemin `ux0:data/pkprobe/module`, ou chargement refusé depuis ux0 ;
+  - `eglCreateWindowSurface` en erreur : mémoire (tas de 128 + 64 Mo) ou apphints ;
+  - `gr_direct_context_make_gl a echoue` : une extension GLES2 que Ganesh exige ;
+  - du texte manquant sur `frame.png` : l'atlas de glyphes (K8 de love-vita) ;
+  - un crash : lire le dump (règle 11).
+
 ## 21/12/2026 (nuit) — Run console 13 : Skia en C pur sur la Vita, U1 conclu
 
 **Commit** `2ccc7f0`, eboot sha256 `9cfed585…` (4 636 577 octets). `app.txt` = `PKPROBE_SKIA_BENCH=1 PKPROBE_CPU_MHZ=444 Hello.dll`. Pas de crash, aucun nouveau dump, Hello `G1b: OK`.
