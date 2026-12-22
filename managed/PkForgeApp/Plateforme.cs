@@ -4,6 +4,7 @@
 // même nom, ici, prennent leur place sans toucher aux sources de PKForge.
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace PKForge.App;
@@ -47,21 +48,19 @@ public static class MainThread
     public static async Task<T> InvokeOnMainThreadAsync<T>(Func<Task<T>> f) => await await InvokeOnMainThreadAsync<Task<T>>(f);
 }
 
-/// <summary>data/ et cache/ à côté de l'app ; les ressources du paquet dans assets/.</summary>
+/// <summary>data/ et cache/ à côté de l'app ; les ressources du paquet dans assets.pak.</summary>
 public static class FileSystem
 {
     public static string AppDataDirectory { get; } = Dossier("data");
     public static string CacheDirectory { get; } = Dossier("cache");
-    public const string Ressources = "assets";
 
     private static string Dossier(string nom) => Directory.CreateDirectory(nom).FullName;
 
     public static Task<Stream> OpenAppPackageFileAsync(string nom)
     {
-        var chemin = Path.Combine(Ressources, nom);
+        if (Paquet.Value.Lire(nom) is { } octets) return Task.FromResult<Stream>(new MemoryStream(octets, writable: false));
         // Une police déclarée par MauiFont est à la racine du paquet Android.
-        if (!File.Exists(chemin) && nom.EndsWith(".ttf", StringComparison.Ordinal)) chemin = Path.Combine("fonts", nom);
-        try { return Task.FromResult<Stream>(File.OpenRead(chemin)); }
+        try { return Task.FromResult<Stream>(File.OpenRead(Path.Combine("fonts", nom))); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
             if (Absents.TryAdd(nom, 0)) PkProbe.Out.Log($"ressource absente : {nom}");
@@ -70,6 +69,44 @@ public static class FileSystem
     }
 
     private static readonly ConcurrentDictionary<string, byte> Absents = new();
+    private static readonly Lazy<Ressources> Paquet = new(() => new Ressources("assets.pak"));
+
+    /// <summary>Le fichier de tools/pack-assets.py : un index en texte, puis les fichiers bout à bout.</summary>
+    private sealed class Ressources
+    {
+        private readonly FileStream _fichier;
+        private readonly Dictionary<string, (long Position, int Taille)> _index = new(StringComparer.Ordinal);
+
+        public Ressources(string chemin)
+        {
+            _fichier = File.OpenRead(chemin);
+            var entete = new List<byte>();
+            for (int o = _fichier.ReadByte(); o is not ('\n' or -1) && entete.Count < 32; o = _fichier.ReadByte()) entete.Add((byte)o);
+            var mots = Encoding.ASCII.GetString([.. entete]).Split(' ');
+            if (mots is not ["PKFA1", _]) throw new InvalidDataException($"{chemin} : en-tête inconnu");
+            var texte = new byte[int.Parse(mots[1], CultureInfo.InvariantCulture)];
+            _fichier.ReadExactly(texte);
+            long debut = _fichier.Position;
+            foreach (var ligne in Encoding.UTF8.GetString(texte).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var c = ligne.Split('\t');
+                _index[c[0]] = (debut + long.Parse(c[1], CultureInfo.InvariantCulture), int.Parse(c[2], CultureInfo.InvariantCulture));
+            }
+            PkProbe.Out.Log($"{chemin} : {_index.Count} fichiers");
+        }
+
+        public byte[]? Lire(string nom)
+        {
+            if (!_index.TryGetValue(nom, out var place)) return null;
+            var octets = new byte[place.Taille];
+            lock (_index)
+            {
+                _fichier.Position = place.Position;
+                _fichier.ReadExactly(octets);
+            }
+            return octets;
+        }
+    }
 }
 
 /// <summary>Les préférences, dans un fichier JSON écrit à chaque changement.</summary>

@@ -227,7 +227,7 @@ La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sou
 | Saisie de texte | 15 `Entry`, 1 `Editor` | moyenne : clavier de la Vita (`sceImeDialog`), à marier avec le rendu GPU |
 | Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 1 `ProgressBar`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
 | Ouvrir et enregistrer des fichiers | 5 `FilePicker`, 12 partages | faible : un explorateur de `ux0:` |
-| Images | pack de sprites d'environ 600 Mo | faible : le préinstaller |
+| Images | petits sprites : faits (`assets.pak`, D35) ; pack de 600 Mo pour la Bank et le Poképark | faible : le préinstaller |
 | Sons, cris | `GameSound`, `CryService` | faible |
 | Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
 | Mémoire | 132 Mo utilisés sur 168, environ 18 Mo libres hors du tas | **le vrai risque** : grosses saves, pack de sprites, longues sessions |
@@ -243,4 +243,4 @@ Elle remplace celle du §3, écrite avant l'AOT, le GPU et cet écran.
 - **Estimation du reste :** cinq à dix séances comme celle-ci, avec un ou deux runs console chacune. C'est une extrapolation d'un seul écran, pas une mesure : les autres écrans se compilent, mais la plupart n'ont jamais été ouverts.
 - **À faire en premier**, parce que ça peut encore faire changer d'avis : la mémoire avec le pack de sprites et une grosse save.
 
-Le choix reste celui de Côme.
+**Côme a choisi R1 le 22/12/2026 (D34).**

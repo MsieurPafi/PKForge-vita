@@ -32,9 +32,19 @@ System.OutOfMemoryException … at PKForge.Engine.Expansion.ExpansionFormat.Read
 
 À la main, le log signale aussi des sprites absents (le pack n'est pas installé) et « dessin de ProgressBar » non fait. Les textures vivantes montent de 106 à 262 et la CDRAM libre descend à 60 Mo : à surveiller sur une longue partie.
 
+## 22/12/2026 — UI d'origine choisie ; mémoire bornée avec tous les sprites (hors console)
+
+Côme choisit l'UI d'origine (D34) et accepte la mise à jour de `CLAUDE.md`. Première étape : la mémoire (D35).
+
+Le scénario remplit maintenant 12 boîtes avec 360 espèces différentes et fait deux fois le tour des 14 boîtes. Sous qemu-arm (AOT, dessin au CPU, .dll non comptées) : 84 Mo après le premier tour, 84 après le second, donc rien ne s'accumule. Aucune ressource absente dans tout le scénario. G0 (Mesa) et qemu-arm : `R1: OK`.
+
+**Pas mesuré :** une grosse save (Écarlate et Violet font plus de 4 Mo, contre 128 Ko). Une save vide fabriquée avec PKHeX ne s'ouvre pas dans PKForge ; il en faudra une vraie.
+
 ### Run 48 préparé
 
-7 fichiers à remplacer par rapport au run 47 (eboot, six .dll). Un seul lancement, scénario puis écran à la main. Attendu : `fiche du dresseur : modifiee (Trainer switched.)`, neuf captures, `R1: OK`, au moins 10 Mo libres en mémoire principale. **Échec :** `ERREUR` à l'ouverture du GPU, un dump, `OutOfMemoryException` dans `pkforge.log`.
+Fichiers à remplacer ou ajouter : voir `SHA256` dans le paquet (eboot, des .dll, et `assets.pak`, nouveau). L'ancien dossier `assets/` de la console n'est plus lu. Un seul lancement, scénario puis écran à la main.
+
+Attendu : `assets.pak : 6620 fichiers`, `fiche du dresseur : modifiee (Trainer switched.)`, deux lignes `memoire apres le tour … des boites` presque égales et sous 150 Mo, dix captures, `R1: OK`, au moins 10 Mo libres en mémoire principale et en CDRAM. **Échec :** `ERREUR` à l'ouverture du GPU, `ressource absente`, un dump, `OutOfMemoryException` dans `data/logs/pkforge.log`.
 
 ## 22/12/2026 — Run console 46 : l'écran des boîtes s'affiche sur la Vita
 

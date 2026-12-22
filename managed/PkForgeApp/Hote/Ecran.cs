@@ -49,6 +49,8 @@ public static class Ecran
             // D32 : un atlas de glyphes de 512x512.
             _gr = gl is null ? null : GRContext.CreateGl(gl, new GRContextOptions { GlyphCacheTextureMaximumBytes = 256 * 1024 });
             if (_gr is null) { PkProbe.Out.Log("ERREUR : GRContext.CreateGl a echoue"); return false; }
+            // Skia garde sinon 256 Mo de textures : plus que la CDRAM. Les plus anciennes partent d'abord.
+            _gr.SetResourceCacheLimit(40L << 20);
             var cible = new GRBackendRenderTarget(info.Width, info.Height, 0, 8, new GRGlFramebufferInfo(0, 0x8058));
             _ecran = SKSurface.Create(_gr, cible, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);
         }

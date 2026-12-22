@@ -140,6 +140,15 @@ public static class Programme
         Jouer("fermer la fiche", 2, PadButton.B);
         Calmer("fin", 30_000);
 
+        // Toutes les boîtes, puis un second tour : la mémoire doit monter une fois, pas deux.
+        for (int tour = 1; tour <= 2; tour++)
+        {
+            Jouer($"tour {tour} des boites", 28, PadButton.R, PadButton.Down);
+            Calmer("sprites", 5_000);
+            Memoire($"le tour {tour} des boites");
+        }
+        Ecran.Capturer("ui-10-tour.png");
+
         // L'écran au repos ne doit rien redessiner.
         int dessinees = 0;
         for (int i = 0; i < 60; i++) if (Tour().Dessinee) dessinees++;
@@ -177,7 +186,17 @@ public static class Programme
         var modeles = Enumerable.Range(0, 30).Select(i => new PKHeX.Core.PK3(donnees.AsSpan(i * taille, taille).ToArray())).ToArray();
         for (int boite = 0; boite < sav.BoxCount; boite++)
             for (int place = 0; place < 30; place++)
-                sav.SetBoxSlotAtIndex(modeles[(place + boite * 7) % 30], boite, place, PKHeX.Core.EntityImportSettings.None);
+            {
+                var pk = modeles[(place + boite * 7) % 30];
+                if (boite > 1)
+                {
+                    // Une espèce différente par place : tous les sprites passent (mémoire, run 48).
+                    pk = (PKHeX.Core.PK3)pk.Clone();
+                    pk.Species = (ushort)(boite * 30 + place - 59);
+                    pk.RefreshChecksum();
+                }
+                sav.SetBoxSlotAtIndex(pk, boite, place, PKHeX.Core.EntityImportSettings.None);
+            }
         var copie = Path.Combine("data", "boites.sav");
         File.Delete(Path.Combine("data", "boites.out.sav")); // celle du lancement d'avant : le scénario vérifie la sienne
         File.WriteAllBytes(copie, sav.Write().ToArray());

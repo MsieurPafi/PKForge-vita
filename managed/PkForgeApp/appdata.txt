@@ -1,6 +1,6 @@
 # Ressources de PKForge pour l'écran des boîtes, rangées comme les MauiAsset du
-# csproj de PKForge.App (voir Plateforme.cs, FileSystem). Le strict nécessaire
-# pour une save de 3e génération : pas de front Showdown animé, pas de sons.
+# csproj de PKForge.App (voir Plateforme.cs, FileSystem), regroupées dans assets.pak.
+# Tous les petits sprites y sont ; pas les logos des autres jeux, ni les sons.
 # Un motif copie dans un dossier ; « pkhex: » = external/PKHeX du sous-module.
 Fonts/*.ttf fonts/
 Showdown/icons.png assets/showdown/icons.png
@@ -16,8 +16,14 @@ UI/pksm/*.png assets/ui/pksm/
 UI/portal/*.png assets/ui/portal/
 GameArt/emerald.png assets/gameart/emerald.png
 GameLogo/emerald.png assets/gamelogo/emerald.png
-pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/_ball[0-9].png assets/balls/
-pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/_ball1[0-2].png assets/balls/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/*.png assets/balls/
 pkhex:PKHeX.Drawing.Misc/Resources/img/box/e/*.png assets/wallpapers/
-# Les Pokémon de la 3e génération, forme de base : le portrait du panneau.
-fronts:386 assets/showdown/front/
+# Les Pokémon de toutes les générations, comme dans l'APK (« ? » : un espace).
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/Big?Pokemon?Sprites/*.png assets/sprites/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/Big?Shiny?Sprites/*.png assets/sprites/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/Artwork?Pokemon?Sprites/a_9*.png assets/artwork/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/Artwork?Pokemon?Sprites/a_10*.png assets/artwork/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/Artwork?Pokemon?Sprites/a_*-*.png assets/artwork/
+pkhex:PKHeX.Drawing.Misc/Resources/img/ribbons/*.png assets/ribbons/
+Showdown/front/*.png assets/showdown/front/
+Showdown/front-shiny/*.png assets/showdown/front-shiny/

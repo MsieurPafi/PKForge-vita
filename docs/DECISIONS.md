@@ -285,9 +285,26 @@
   - Chaque `SKCanvasView` garde sa dernière peinture jusqu'à son `InvalidateSurface`. Au repos, rien n'est redessiné.
   - **Sans texture de rendu (run 45) :** les peintures sont enregistrées en `SKPicture` et rejouées droit sur l'écran, redessiné en entier à chaque image. Le premier choix, une scène en texture dont seules les zones abîmées étaient redessinées, donnait un écran noir sur la Vita ; il reste derrière `PKPROBE_UI_FBO=1`.
 - **MAUI épinglé** à 10.0.20, SkiaSharp à 3.116.1, comme PKForge.
-- **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). À confirmer par Côme ; la règle elle-même n'est pas modifiée.
-- **SHA-256 :** PKForge garde l'empreinte de chaque save écrite, donc poser un Pokémon la demande (run 46). `host/empreinte.c` fournit cette seule empreinte. Comme zlib, c'est à la limite de la règle 8 (« pas de crypto ») : à confirmer par Côme.
+- **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). Confirmé par Côme le 22/12/2026 (D34).
+- **SHA-256 :** PKForge garde l'empreinte de chaque save écrite, donc poser un Pokémon la demande (run 46). `host/empreinte.c` fournit cette seule empreinte. Comme zlib, c'est à la limite de la règle 8 (« pas de crypto ») : confirmé par Côme (D34).
 - **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
 - **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
 - **Mémoire :** le tas newlib est à 168 Mo avec `AOT=1 GPU=1` (128 avant D33, 144 aux runs 45 à 47). À 144, une modification a échoué au run 47 : 132 Mo pris à la fin du scénario. Suite possible si ça ne suffit pas : alléger les .dll, dont PKHeX.Core (19 Mo) et ses ressources.
 - **Copies de textures en arrière-plan :** coupées dans le pilote depuis le run 45, après le plantage du run 44. `PKPROBE_GL_ASYNC_TEX=1` les remet.
+
+## D34 — On porte l'UI d'origine de PKForge (R1)
+
+- **Contexte :** l'écran des boîtes tourne sur la console (runs 46 et 47), à 0,10 s du bouton à l'image, et n'a pas demandé de réécrire les vues.
+- **Options :** garder l'UI d'origine (R1), en écrire une dédiée à la Vita (R3), ou décider après un test de mémoire.
+- **Choix de Côme (22/12/2026) : l'UI d'origine.** R3 reste le repli si la mémoire ne suffit pas.
+- **`CLAUDE.md` mis à jour avec son accord :** la mission décrit le portage, et la règle 8 n'interdit plus l'UI réelle, MAUI, l'AOT, la compression ni la crypto quand PKForge en a besoin. Les autres règles ne changent pas.
+
+## D35 — Ressources dans un seul fichier, caches d'images bornés
+
+- **Contexte :** avant d'ouvrir d'autres écrans, vérifier que les sprites tiennent en mémoire (168 Mo de tas, 132 utilisés au run 47). Il manquait des sprites au run 47, et envoyer des milliers de petits fichiers avait figé le FTP de la Vita (run 44).
+- **Le pack de 600 Mo ne sert pas aux boîtes :** ses images (rendus HOME de 512x512, GIF animés) ne servent qu'à la Bank et au Poképark. Les boîtes et l'éditeur utilisent les petits sprites livrés avec l'APK.
+- **Choix :**
+  - `assets.pak` (`tools/pack-assets.py`) contient tous ces petits sprites, pour toutes les générations : 6 620 fichiers, 9 Mo.
+  - Les caches de `SpriteService` sont bornés en octets, 12 Mo d'images et 8 Mo d'animations (`patches/pkforge/0004`). Avant, 1 024 images et 160 animations, quelle que soit leur taille : un seul rendu HOME prend 1 Mo.
+  - Une image partage les pixels de son bitmap au lieu de les copier (`patches/pkforge/0005`) : 8 Mo de moins pour la planche d'icônes seule.
+  - Skia garde au plus 40 Mo de textures (256 par défaut, plus que la CDRAM).
