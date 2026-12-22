@@ -71,10 +71,15 @@ def main():
             stacks.pop(tid)
     for r in entries(notes['THREAD_REG_INFO']):
         tid, = struct.unpack_from('<I', r, 4)
-        if tid not in stacks or len(r) < 0x178:
+        if len(r) < 0x178:
             continue
         g = lambda o: struct.unpack_from('<I', r, o)[0]
         dacr = g(0x160)
+        if tid not in stacks:
+            # Runs 31 et 32 : le domaine VM (d2 = manager) était ouvert sur un
+            # autre thread que le fautif ; le DACR de chaque thread est utile.
+            print('thread %s 0x%08x : PC 0x%08x  DACR 0x%08x (d2=%s)' % (names[tid], tid, g(0x44), dacr, DOM[(dacr >> 4) & 3]))
+            continue
         print('thread %s 0x%08x : PC 0x%08x  LR 0x%08x' % (names[tid], tid, g(0x44), g(0x40)))
         print('  DFSR 0x%08x (%s)  DFAR 0x%08x' % (g(0x170), fsr(g(0x170)), g(0x174)))
         print('  IFSR 0x%08x  IFAR 0x%08x' % (g(0x168), g(0x16c)))
