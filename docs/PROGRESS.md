@@ -1,5 +1,18 @@
 # Journal
 
+## 22/12/2026 — Runs console 35b et 35c : mesures en JIT
+
+Build 3944a7d (patches 0020, 0021). Les deux runs vont au bout, code 0, sans dump. Save : copie du run 10 (sha256 5e9ee9da…), sorties en `*.out.sav`.
+
+- **35b, PkProbe** : G3, G4, G5 OK. Légalité à froid 17,7 s (interpréteur 224,9 s, ×12,7), `SaveEngine.Open` 17,7 s (174,8 s, ×9,9), à chaud 28,8 ms (897 ms, ×31), Main 65 s (548 s). Mémoire GC 24 Mo, processus 75 Mo. `arene de code : 2536 Ko occupes, pic 2536 Ko, sur 8192 Ko`.
+- **35c, SkiaProbe au GPU** (config du run 25) : peinture managée 63–70 ms par image au lieu de 760–1016 ms (×12 à ×15) ; affichage inchangé (≈ 3,6 s, envois d'atlas des chevrons) ; scène enregistrée 11,1 i/s.
+
+```
+[  40693.0]   legalite equipe 1 : legal en 17701.7 ms
+[  58934.4] PKForge : SaveEngine.Open -> Gen3, Gen 3, 420 slots, 0 occupes, en 17680.7 ms
+[  61559.7] legalite : 31 analyses, premiere (a froid) 17701.7 ms, moyenne a chaud 28.8 ms
+```
+
 ## 22/12/2026 — Runs console 33 à 35a : cause du crash du JIT trouvée et corrigée, 38 tests sur 39 en JIT
 
 - **Run 33** (patch 0019, traces copiées dans `mono_codegen`) : le second thread du JIT n'ouvre jamais le domaine. Son `write_begin` voit une profondeur de 1, celle du thread principal, et saute le verrou et `sceKernelOpenVMDomain`. Les variables `__thread` (emutls) de `mono-mmap-vita.c` sont **partagées entre threads** sur la Vita.
