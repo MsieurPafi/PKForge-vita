@@ -42,7 +42,7 @@ function(pkprobe_link_skia target skia_build nm)
     # Compteurs GL (host/gpu.c, run 18) : appels de Skia enveloppés.
     foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram glBufferData glBufferSubData
                glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish
-               glActiveTexture glPixelStorei glDeleteTextures glGetString)
+               glActiveTexture glPixelStorei glDeleteTextures glGetString glBindFramebuffer)
       target_link_options(${target} PRIVATE "-Wl,--wrap=${fn}")
     endforeach()
   endif()

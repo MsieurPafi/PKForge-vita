@@ -228,7 +228,8 @@ gpu_finish (void)
 	X (glUseProgram, (GLuint a), (a)) \
 	X (glBindTexture, (GLenum a, GLuint b), (a, b)) \
 	X (glFlush, (void), ()) \
-	X (glFinish, (void), ())
+	X (glFinish, (void), ()) \
+	X (glBindFramebuffer, (GLenum a, GLuint b), (a, b))
 
 enum {
 #define X(name, params, args) STAT_##name,
@@ -505,6 +506,38 @@ WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
 WRAP_SIMPLE (glLinkProgram, (GLuint a), (a))
 WRAP_SIMPLE (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d))
 WRAP_SIMPLE (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d))
+// ---------------------------------------------------------------------------
+// Rendu dans une texture (run 22). Run 21 : chaque glDrawArrays lent (1,2 s)
+// dessine une texture que Skia vient de rendre hors écran (masque, calque).
+// PKPROBE_FBO_SYNC=flush ou finish synchronise en quittant un FBO hors écran,
+// avant que la texture rendue ne soit lue.
+static GLuint g_fbo;
+static int g_fbo_sync = -1; // 0 rien, 1 glFlush, 2 glFinish
+static unsigned g_offscreen; // passes hors écran
+
+void
+__wrap_glBindFramebuffer (GLenum a, GLuint b)
+{
+	if (g_fbo_sync < 0) {
+		const char *v = getenv ("PKPROBE_FBO_SYNC");
+		g_fbo_sync = !v ? 0 : !strcmp (v, "finish") ? 2 : 1;
+		probe_log ("gpu : synchro en sortie de FBO (PKPROBE_FBO_SYNC) : %s", g_fbo_sync == 2 ? "glFinish" : g_fbo_sync ? "glFlush" : "aucune");
+	}
+	double t = stat_now ();
+	if (g_fbo && b != g_fbo) {
+		if (g_fbo_sync == 2)
+			__real_glFinish ();
+		else if (g_fbo_sync == 1)
+			__real_glFlush ();
+	}
+	if (b && b != g_fbo)
+		g_offscreen++;
+	__real_glBindFramebuffer (a, b);
+	g_fbo = b;
+	g_ms[STAT_glBindFramebuffer] += stat_now () - t;
+	g_calls[STAT_glBindFramebuffer]++;
+}
+
 // glDrawArrays : 4,4 ms par appel dans la vue C# (run 18) contre 0,025 ms
 // dans le banc C. Les appels de plus de 2 ms sont décrits, 30 au plus.
 void
@@ -518,8 +551,8 @@ __wrap_glDrawArrays (GLenum a, GLint b, GLsizei c)
 	g_calls[STAT_glDrawArrays]++;
 	if (dt > 2 && logged < 30) {
 		logged++;
-		probe_log ("gl : DrawArrays lent, %.2f ms : mode %u, %d sommets, textures liees %u %u, %d vivantes", dt, (unsigned) a,
-			(int) c, g_bound[0], g_bound[1], g_live);
+		probe_log ("gl : DrawArrays lent, %.2f ms : mode %u, %d sommets, textures liees %u %u, FBO %u, %d vivantes, %u passes hors ecran",
+			dt, (unsigned) a, (int) c, g_bound[0], g_bound[1], g_fbo, g_live, g_offscreen);
 	}
 }
 WRAP_SIMPLE (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d))

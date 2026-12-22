@@ -1,5 +1,30 @@
 # Journal
 
+## 22/12/2026 — Run console 21, et 20 rejoué : l'attente suit le passé de la texture
+
+Le gel du run 20 venait de l'écran verrouillé (Côme l'a trouvé sur un écran noir). 20a et 20b, rejoués en gardant l'écran allumé, finissent tous les deux. L'hôte empêche désormais la veille (5c35f6a).
+
+Run 21 (5c35f6a, eboot 0fe173e7…), fin : code 0, aucun dump, frame.png identique.
+
+```
+333 : [   6603.7] gl [premiere] par image : TexImage2D 1.0 (71.66 ms) TexSubImage2D 1.0 (0.42 ms) ... ; textures 26.6 Ko
+444 : [  14389.9] gl [premiere] par image : TexSubImage2D 1.0 (2374.27 ms) ... ; textures 26.6 Ko
+[  13185.7] gl : TexSubImage2D lent, 2374.3 ms : tex 280004 (2048x2048, 28 vivantes) fmt 0x1906 type 0x1401 rect 0,0 324x21
+[  59788.3] gl : DrawArrays lent, 961.48 ms : mode 5, 4 sommets, textures liees 8330119 0, 298 vivantes
+[  54595.3]   statique (sans icones ni fond) : flush 2456.3 ms, attente du GPU 1308.8 ms par image
+```
+
+- **K1 écarté** : l'attente de 2,38 s arrive dès 28 textures vivantes.
+- **Ce qui compte, c'est le passé de la texture.** Le même envoi de 26,6 Ko dans l'atlas coûte 0,42 ms juste après sa création (passe à 333 MHz) et 2 374 ms une fois que l'atlas a servi à dessiner (passe à 444 MHz). Le GPU, lui, a fini (0,5 ms d'attente au flush).
+- Le délai a une unité d'environ 1,2 s : un `glDrawArrays` lent en coûte une, un `glTexSubImage2D` deux, et le `glFinish` de la passe sans icônes une.
+- Les `glDrawArrays` lents dessinent une texture que Skia vient de rendre hors écran (bande de 4 sommets : masque ou calque).
+- **20b rejoué (copies actives)** : chaque mise à jour partielle devient un envoi complet en environ 110 ms au lieu de 2,39 s. Flush statique 1,35 s au lieu de 3,6 s, vue C# à 0,4 à 0,5 i/s. Restent les dessins lents.
+
+## 22/12/2026 — Run 22 préparé : synchro en sortie de FBO
+
+- `PKPROBE_FBO_SYNC=flush` ou `finish` : `glFlush` ou `glFinish` en quittant un FBO hors écran, avant que Skia ne lise la texture rendue. Les dessins lents décrivent aussi le FBO lié et le nombre de passes hors écran.
+- 22a : copies et `flush`. 22b : copies et `finish`.
+
 ## 22/12/2026 — Run console 20 : le préchauffage ne suffit pas, et la console se fige
 
 Commit cf06323. 20a (préchauffage) se fige au bout de 161,6 s pendant la passe « statique » de la vue C#, sans dump. Fermé par `quit PKFP00001`. 20b (préchauffage et copies), lancé juste après, se fige au bout de 13,2 s dans le banc CPU, ce qui n'était jamais arrivé : le processus de 20a est sans doute resté coincé dans le pilote. Hypothèse non prouvée. Console à remettre en état par Côme.
