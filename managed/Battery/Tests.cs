@@ -558,4 +558,33 @@ static class Tests
         bool done = worker.Wait(5000);
         return Check(done && ms < 5000, $"5 GC en {ms} ms, worker arrêté={done}");
     }
+
+    // Beaucoup d'arrêts des threads, avec plusieurs workers qui allouent et se
+    // disputent un verrou (runs 35a et 36 : arrêt pris pour fini trop tôt).
+    public static string? GcStress()
+    {
+        const int Workers = 3, Collections = 100;
+        using var stop = new ManualResetEventSlim(false);
+        var gate = new object();
+        long shared = 0, own = 0;
+        var workers = Enumerable.Range(0, Workers).Select(_ => Task.Run(() =>
+        {
+            long n = 0;
+            while (!stop.IsSet)
+            {
+                var data = new byte[256];
+                data[n & 255] = 1;
+                lock (gate) shared++;
+                n++;
+                if ((n & 63) == 0) Thread.Yield();
+            }
+            Interlocked.Add(ref own, n);
+        })).ToArray();
+        var sw = Stopwatch.StartNew();
+        for (int i = 0; i < Collections; i++) GC.Collect(i % 10 == 0 ? 1 : 0);
+        long ms = sw.ElapsedMilliseconds;
+        stop.Set();
+        bool done = Task.WaitAll(workers, 10000);
+        return Check(done && shared == own, $"{Collections} GC en {ms} ms, arrêtés={done}, compteur {shared}/{own}");
+    }
 }

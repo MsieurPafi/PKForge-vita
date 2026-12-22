@@ -212,3 +212,10 @@
 - **Runtime en Release, `-O2` :** toutes les mesures console jusqu'au run 35 viennent d'un runtime en Debug (`-O0`), le défaut des scripts. La comparaison AOT / JIT se fait donc avec un JIT remesuré en Release. Pas de `-O3` (défaut de CMake) : avec GCC 13 ARM (G0-ARM), il casse `read_enum_value` (assertion `icall.c:3712`), dans tous les modes ; en `-O2` les mêmes tests passent.
 - **G0-ARM (`tools/g0-arm.sh`) :** le runtime en config Vita, compilé pour Linux ARM et lancé par `qemu-arm`, avec le même compilateur AOT et les mêmes .dll que la console. G0 (x64) ne dit rien du code ARM. Il ne valide ni les relocations de `vita-elf-create`, ni la mémoire, ni les temps (règle 1).
 - **Résultat console (run 36) :** la première analyse passe de 8,5 s (JIT `-O2`) à 3,8 s, l'ouverture de la save de 8,0 s à 3,6 s, le total de PkProbe de 30 s à 15 s. Le passage de `-O0` à `-O2` avait déjà divisé par deux les temps du JIT.
+
+## D27 — `sem_post` corrigé dans vita-shim
+
+- **Contexte :** `threadpool.gc` s'arrête en JIT (run 35a) et en AOT (run 36) : Mono lit l'état d'un thread encore en train de s'arrêter. Il attend pourtant un signal par thread, sur un sémaphore.
+- **Cause (lue dans le binaire de `libpthread.a`) :** le `sem_post` de VitaSDK 2026.08 signale le sémaphore du noyau à chaque appel, alors que `sem_wait` ne le consomme que s'il doit bloquer. Quand le signal arrive avant l'attente, il en reste un de trop, et une attente suivante revient sans qu'aucun thread n'ait répondu. pthread-embedded a corrigé ce défaut en amont, après notre image.
+- **Options :** changer d'image VitaSDK (la version épinglée et celle du Mac, pour une ligne) ; passer Mono aux sémaphores Sce (ne corrige pas `pthread_cond_wait`, qui utilise `sem_post` pour son verrou interne) ; ou envelopper `sem_post` (`--wrap`), comme les autres corrections de newlib.
+- **Choix :** `--wrap=sem_post` dans `vita/shim/sem.c`, avec la correction amont. Il s'applique aussi à l'intérieur de libpthread. Sans effet si VitaSDK est mis à jour plus tard. L'hôte teste les deux versions à chaque démarrage : `semaphores (1 = ok, 0 = signal en trop) : shim 1, VitaSDK 0`.

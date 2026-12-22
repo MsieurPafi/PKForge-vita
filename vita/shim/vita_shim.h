@@ -11,3 +11,7 @@ const char *vita_path_normalize (const char *in, char *out, size_t outsize);
 
 /* Inode synthétique d'un chemin normalisé, jamais 0 (fs.c). */
 ino_t vita_path_inode (const char *normalized);
+
+/* Test de sem_post (sem.c), avec l'original de VitaSDK ou le nôtre :
+ * 1 = correct, 0 = signal en trop, -1 = le test n'a pas pu se faire. */
+int vita_sem_check (int original);

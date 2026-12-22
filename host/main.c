@@ -59,6 +59,7 @@ static void tls_probe (void);
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <vita2d.h>
+#include "vita_shim.h"
 
 #ifdef PKPROBE_HAVE_SKIA_GPU
 // U2 : le pilote GLES2 (PVR_PSP2) prend environ 76 Mo à la création de la
@@ -490,6 +491,7 @@ probe_run (int argc, char **argv)
 	// PKPROBE_JIT=1 : JIT complet, deuxième point de mesure de G4.
 #ifdef __vita__
 	tls_probe ();
+	probe_log ("semaphores (1 = ok, 0 = signal en trop) : shim %d, VitaSDK %d", vita_sem_check (0), vita_sem_check (1));
 #endif
 	// PKPROBE_AOT=1 : code compilé d'avance et lié dans l'hôte
 	// (tools/build-aot.sh), le JIT prend le reste. PKPROBE_AOT_LOG=1 logue
