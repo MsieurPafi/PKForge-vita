@@ -22,8 +22,8 @@ public static class Ecran
     private static SKSurface _ecran = null!, _scene = null!;
     private static GRContext? _gr;
     private static bool _reveil;
-    /// <summary>PKPROBE_UI_FULL=1 : tout redessiner à chaque image, pour comparer.</summary>
-    private static readonly bool ToutRedessiner = Environment.GetEnvironmentVariable("PKPROBE_UI_FULL") == "1";
+    /// <summary>Tout redessiner à chaque image, toiles comprises, pour comparer (PKPROBE_UI_FULL=1 : tout le temps).</summary>
+    public static bool ToutRedessiner { get; set; } = Environment.GetEnvironmentVariable("PKPROBE_UI_FULL") == "1";
     /// <summary>Le détail des toiles refaites, quand le scénario le demande.</summary>
     public static Action<string, double>? SurToile { get; set; }
 
@@ -112,7 +112,8 @@ public static class Ecran
         }
         foreach (var noeud in ASalir) noeud.NoterContenu();
         ASalir.Clear();
-        if (ToutRedessiner) Abimer(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+        // Seulement une image qui changerait : l'écran au repos reste au repos.
+        if (ToutRedessiner && Zones.Count > 0) Abimer(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
         double positions = Vite.Ms(t1);
         _reveil = false;
         if (Zones.Count == 0) return new Bilan(false, placement, positions, 0, 0, 0, Mesures, Placements, 0, 0, 0);

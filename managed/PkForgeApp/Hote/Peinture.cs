@@ -154,28 +154,45 @@ public sealed partial class Noeud
     private SKImage? _image;
     private IImageSource? _imageSource;
 
+    /// <summary>L'image du contrôle, ou null tant qu'elle se charge (en arrière-plan, comme Android).</summary>
     private SKImage? LireImage()
     {
         var source = ((IImage)Vue).Source;
-        if (ReferenceEquals(source, _imageSource)) return _image;
-        _imageSource = source;
-        _image = null;
+        if (!ReferenceEquals(source, _imageSource))
+        {
+            (_imageSource, _image) = (source, null);
+            if (source is not null) Charger(source);
+        }
+        return _image;
+    }
+
+    private async void Charger(IImageSource source)
+    {
+        SKImage? image = null;
         try
         {
-            Stream? flux = source switch
+            image = await Task.Run(async () =>
             {
-                IFileImageSource { File: { Length: > 0 } nom } => File.Exists(nom) ? File.OpenRead(nom) : FileSystem.OpenAppPackageFileAsync(nom).GetAwaiter().GetResult(),
-                IStreamImageSource s => s.GetStreamAsync().GetAwaiter().GetResult(),
-                _ => null,
-            };
-            if (flux is null) return null;
-            using (flux) using (var bitmap = SKBitmap.Decode(flux)) _image = bitmap is null ? null : SKImage.FromBitmap(bitmap);
+                using Stream? flux = source switch
+                {
+                    IFileImageSource { File: { Length: > 0 } nom } => File.Exists(nom) ? File.OpenRead(nom) : await FileSystem.OpenAppPackageFileAsync(nom).ConfigureAwait(false),
+                    IStreamImageSource s => await s.GetStreamAsync().ConfigureAwait(false),
+                    _ => null,
+                };
+                if (flux is null) return null;
+                using var bitmap = SKBitmap.Decode(flux);
+                return bitmap is null ? null : SKImage.FromBitmap(bitmap);
+            });
         }
-        catch (Exception erreur) when (erreur is IOException or UnauthorizedAccessException)
+        catch (Exception erreur)
         {
             PkProbe.Out.Log($"image illisible : {erreur.Message}");
         }
-        return _image;
+        if (image is null || !ReferenceEquals(source, _imageSource)) return;
+        _image = image;
+        // Une image de taille imposée ne change pas la mise en page.
+        if (Fixe(Vue.Width) && Fixe(Vue.Height)) Salir();
+        else RemesurerJusquEnHaut();
     }
 
     // ── Peinture ────────────────────────────────────────────────────────────────────────────

@@ -26,6 +26,8 @@ include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
 include("${PKPROBE_ROOT}/host/dllpack.cmake")
 pkprobe_link_dllpack(pkprobe)
+include("${PKPROBE_ROOT}/host/compression.cmake")
+pkprobe_link_compression(pkprobe "${NATIVE_BUILD}/Common")
 
 set(MONO_MINI "${MONO_BUILD}/mono/mini")
 # Les composants sont trouvés par symbole à l'init : il faut tout lier.

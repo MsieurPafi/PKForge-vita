@@ -19,9 +19,10 @@ public sealed partial class Noeud : IViewHandler
     IView? IViewHandler.VirtualView => Vue;
     IElement? IElementHandler.VirtualView => Vue;
 
-    private bool _enfantsAJour, _mesureAJour, _placementAJour;
-    private double _mesureL, _mesureH;
-    private Size _taille;
+    private bool _enfantsAJour, _placementAJour;
+    // Les mesures encore bonnes, une par contrainte (View.mMeasureCache d'Android) : un Grid
+    // mesure ses enfants avec plusieurs contraintes, et sans ce cache le coût double à chaque niveau.
+    private readonly List<(double L, double H, Size Taille)> _mesures = [];
     private Rect _cadre;
     private double _defilX, _defilY;
     private IView? _pageCourante;
@@ -118,7 +119,7 @@ public sealed partial class Noeud : IViewHandler
     private void RemesurerJusquEnHaut()
     {
         // Jusqu'à la racine : un enfant jamais mesuré peut être « à refaire » sous un parent à jour.
-        for (var n = this; n is not null; n = n.Parent) n._mesureAJour = n._placementAJour = false;
+        for (var n = this; n is not null; n = n.Parent) { n._mesures.Clear(); n._placementAJour = false; }
         Ecran.PlacementAFaire = true;
         Salir();
     }
@@ -175,18 +176,20 @@ public sealed partial class Noeud : IViewHandler
 
     public Size GetDesiredSize(double largeur, double hauteur)
     {
-        if (_mesureAJour && largeur == _mesureL && hauteur == _mesureH) return _taille;
-        (_mesureL, _mesureH) = (largeur, hauteur);
+        foreach (var m in _mesures)
+            if (m.L == largeur && m.H == hauteur) return m.Taille;
         Ecran.Mesures++;
         MajEnfants();
         var v = Vue;
         double l = Contrainte(largeur, v.Width, v.MaximumWidth), h = Contrainte(hauteur, v.Height, v.MaximumHeight);
         var t = v is ICrossPlatformLayout mise ? mise.CrossPlatformMeasure(l, h) : MesurerContenu(l, h);
         if (v is IScrollView) t = new Size(Math.Min(t.Width, l), Math.Min(t.Height, h));
-        _taille = new Size(Borner(t.Width, v.Width, v.MinimumWidth, v.MaximumWidth, largeur), Borner(t.Height, v.Height, v.MinimumHeight, v.MaximumHeight, hauteur));
-        _mesureAJour = true;
+        t = new Size(Borner(t.Width, v.Width, v.MinimumWidth, v.MaximumWidth, largeur), Borner(t.Height, v.Height, v.MinimumHeight, v.MaximumHeight, hauteur));
+        if (_mesures.Count == 16) _mesures.RemoveAt(0);
+        _mesures.Add((largeur, hauteur, t));
+        // La mise en page garde des calculs de sa dernière mesure : PlatformArrange la refait.
         _placementAJour = false;
-        return _taille;
+        return t;
     }
 
     private static bool Fixe(double d) => !double.IsNaN(d) && d >= 0;
@@ -345,6 +348,7 @@ public sealed partial class Noeud : IViewHandler
     public void RefaireToiles(SKRect zone)
     {
         if (!_montree || !_etendue.IntersectsWith(zone)) return;
+        if (Ecran.ToutRedessiner) _toileAJour = false;
         PreparerToile();
         foreach (var enfant in Enfants) enfant.RefaireToiles(zone);
     }

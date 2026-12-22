@@ -99,6 +99,9 @@ public static class Programme
         Calmer("panneau", 60_000);
         Ecran.Capturer("ui-2-editeur.png");
         Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
+        Ecran.ToutRedessiner = true;
+        Jouer("curseur, tout redessine", 6, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+        Ecran.ToutRedessiner = false;
         Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
         Calmer("boites", 30_000);
         Ecran.Capturer("ui-3-boites.png");

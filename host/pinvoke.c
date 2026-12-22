@@ -46,11 +46,48 @@ lib_is (const char *library, const char *base)
 	return !strncmp (p, base, n) && (p[n] == 0 || p[n] == '.');
 }
 
+// Le fuseau est une propriété système d'Android : ailleurs, la version de
+// dotnet/runtime arrête le programme (assert). NULL = .NET prend UTC.
+static char *
+default_time_zone (void)
+{
+	static int logged;
+	if (!logged) {
+		logged = 1;
+		probe_log ("fuseau horaire : pas lu, UTC partout");
+	}
+	return NULL;
+}
+
+// System.IO.Compression.Native, partie zlib (host/compression.cmake).
+#define ZLIB_ENTRIES(X) \
+	X (CompressionNative_Crc32) X (CompressionNative_Deflate) X (CompressionNative_DeflateEnd) \
+	X (CompressionNative_DeflateInit2_) X (CompressionNative_Inflate) X (CompressionNative_InflateEnd) \
+	X (CompressionNative_InflateInit2_) X (CompressionNative_InflateReset2_)
+#define X(name) extern void name (void);
+ZLIB_ENTRIES (X)
+#undef X
+#define X(name) { #name, (void *) &name },
+static const PinvokeEntry zlib_table[] = { ZLIB_ENTRIES (X) { 0, 0 } };
+#undef X
+
 void *
 probe_pinvoke_override (const char *library, const char *entrypoint)
 {
 	if (lib_is (library, "System.Native")) {
+		if (!strcmp (entrypoint, "SystemNative_GetDefaultTimeZone")) {
+			already_seen (library, entrypoint, 1);
+			return (void *) default_time_zone;
+		}
 		for (const PinvokeEntry *e = probe_system_native_table; e->name; e++) {
+			if (!strcmp (e->name, entrypoint)) {
+				already_seen (library, entrypoint, 1);
+				return e->fn;
+			}
+		}
+	}
+	if (lib_is (library, "System.IO.Compression.Native")) {
+		for (const PinvokeEntry *e = zlib_table; e->name; e++) {
 			if (!strcmp (e->name, entrypoint)) {
 				already_seen (library, entrypoint, 1);
 				return e->fn;

@@ -1,0 +1,23 @@
+# Ressources de PKForge pour l'écran des boîtes, rangées comme les MauiAsset du
+# csproj de PKForge.App (voir Plateforme.cs, FileSystem). Le strict nécessaire
+# pour une save de 3e génération : pas de front Showdown animé, pas de sons.
+# Un motif copie dans un dossier ; « pkhex: » = external/PKHeX du sous-module.
+Fonts/*.ttf fonts/
+Showdown/icons.png assets/showdown/icons.png
+Showdown/unknown.png assets/showdown/unknown.png
+AppIcon/pkforge.png assets/ui/logo.png
+UI/logo/*.png assets/ui/logo/
+UI/design/*.png assets/ui/design/
+UI/theme/*.png assets/ui/theme/
+UI/tools/*.png assets/ui/tools/
+UI/items/*.png assets/ui/items/
+UI/art/*.png assets/ui/art/
+UI/pksm/*.png assets/ui/pksm/
+UI/portal/*.png assets/ui/portal/
+GameArt/emerald.png assets/gameart/emerald.png
+GameLogo/emerald.png assets/gamelogo/emerald.png
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/_ball[0-9].png assets/balls/
+pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/_ball1[0-2].png assets/balls/
+pkhex:PKHeX.Drawing.Misc/Resources/img/box/e/*.png assets/wallpapers/
+# Les Pokémon de la 3e génération, forme de base : le portrait du panneau.
+fronts:386 assets/showdown/front/
