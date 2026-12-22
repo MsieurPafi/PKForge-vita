@@ -1,5 +1,13 @@
 # Journal
 
+## 22/12/2026 — `threadpool.gc` : cause trouvée, `sem_post` de VitaSDK (à confirmer sur la console)
+
+- Cause et correctif : D27. Le code machine de `sem_post` dans l'eboot du run 36 signale le noyau sans regarder s'il y a un thread en attente.
+- Nouveau test `threadpool.gc-stress` : 100 GC pendant que 3 workers allouent et se disputent un verrou. La batterie a donc 41 tests.
+- G0-ARM : 41/41 en interpréteur, 40/41 en JIT et en AOT (`exceptions.cctor`, D25). G0 x64 : tests gc, thread et threadpool OK dans les deux modes. Ces machines n'ont pas le `sem_post` de VitaSDK : elles ne prouvent pas le correctif.
+
+**Prochain run (37), Battery en AOT puis en JIT, puis PkProbe en AOT :** on attend `shim 1, VitaSDK 0` au démarrage, puis 40 PASS et 1 FAIL (`exceptions.cctor`), et PkProbe aussi rapide qu'au run 36. Échec : « Cannot read suspend state », ou `VitaSDK 1`, qui voudrait dire que la cause est ailleurs.
+
 ## 22/12/2026 — Run console 36 : l'AOT tourne sur la Vita, PkProbe en 15 s
 
 Commit c27cd25, un seul eboot (`AOT=1 CONFIG=Release`, sha256 53a03aa0…), 333 MHz, arène de 8 Mo. Un passage par mode.
