@@ -1,0 +1,95 @@
+From 177a5b6872e00d5320f4532478684e24a08d0f40 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:24:01 +0000
+Subject: [PATCH] utils : domaine VM ouvert par thread sur la Vita
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 26a : en JIT complet, arm_patch_general a fait un data abort en
+écrivant dans l'arène alors qu'un autre thread avait ouvert le domaine.
+Chaque thread ouvre maintenant le domaine à sa première écriture.
+---
+ src/mono/mono/utils/mono-mmap-vita.c | 31 +++++++++++++++++++++++-----
+ 1 file changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index f62f5bb..ebc1474 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -86,6 +86,19 @@ static size_t arena_used_pages, arena_peak_pages;
+ 
+ static int domain_depth;        /* ouvertures imbriquées, tous threads confondus */
+ static gboolean domain_always_open;
++/*
++ * Run 26a : un thread a écrit dans l'arène (arm_patch_general) alors qu'un
++ * autre avait ouvert le domaine, et a fait un data abort. Le droit d'écrire
++ * semble donc tenu par thread. Chaque thread appelle sceKernelOpenVMDomain
++ * à sa première écriture (compteur par thread) ; le domaine n'est refermé
++ * que quand plus aucun thread n'écrit (compteur global), ce qui reste juste
++ * si le droit est en fait global. Un thread peut ainsi garder son domaine
++ * ouvert : le run 3 a montré que le code de l'arène s'exécute domaine ouvert.
++ */
++static __thread int thread_depth;     /* imbrication dans ce thread */
++static __thread gboolean thread_open; /* ce thread a ouvert le domaine... */
++static __thread unsigned thread_gen;  /* ... depuis la dernière fermeture */
++static unsigned domain_gen;           /* fermetures (si le droit est global) */
+ 
+ static size_t
+ arena_size_from_env (void)
+@@ -131,10 +144,11 @@ arena_init_locked (void)
+ 		res = sceKernelOpenVMDomain ();
+ 		if (res < 0)
+ 			g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
++		thread_open = TRUE; /* les autres threads l'ouvrent à leur première écriture */
+ 	}
+ 	g_message ("vita-jit : arène de %u Ko à %p (bloc 0x%08x), domaine VM %s",
+ 		   (unsigned)(arena_size / 1024), arena_base, (unsigned)arena_block,
+-		   domain_always_open ? "ouvert en permanence" : "ouvert à chaque écriture");
++		   domain_always_open ? "ouvert en permanence (par thread)" : "ouvert à chaque écriture (par thread)");
+ }
+ 
+ gboolean
+@@ -204,13 +218,16 @@ mono_vita_jit_write_begin (void)
+ {
+ 	int res;
+ 
+-	if (domain_always_open)
++	if (thread_depth++ > 0)
+ 		return;
+ 	pthread_mutex_lock (&domain_lock);
+-	if (domain_depth++ == 0) {
++	domain_depth++;
++	if (!thread_open || thread_gen != domain_gen) {
+ 		res = sceKernelOpenVMDomain ();
+ 		if (res < 0)
+ 			g_error ("sceKernelOpenVMDomain a échoué : 0x%08x", (unsigned)res);
++		thread_open = TRUE;
++		thread_gen = domain_gen;
+ 	}
+ 	pthread_mutex_unlock (&domain_lock);
+ }
+@@ -220,14 +237,18 @@ mono_vita_jit_write_end (void)
+ {
+ 	int res;
+ 
+-	if (domain_always_open)
++	g_assert (thread_depth > 0);
++	if (--thread_depth > 0)
+ 		return;
+ 	pthread_mutex_lock (&domain_lock);
+ 	g_assert (domain_depth > 0);
+-	if (--domain_depth == 0) {
++	/* Mode « open » : jamais refermé. Sinon, refermé par le dernier écrivain. */
++	if (--domain_depth == 0 && !domain_always_open) {
+ 		res = sceKernelCloseVMDomain ();
+ 		if (res < 0)
+ 			g_error ("sceKernelCloseVMDomain a échoué : 0x%08x", (unsigned)res);
++		thread_open = FALSE;
++		domain_gen++;
+ 	}
+ 	pthread_mutex_unlock (&domain_lock);
+ }
+-- 
+2.43.0
+
