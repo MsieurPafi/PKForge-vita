@@ -1,9 +1,32 @@
 # Journal
 
+## 22/12/2026 — Run console 40 : `Main` à 2,8 s, registres d8 à d15 corrigés
+
+Commit 278529a, eboot sha256 c291bbf4…, `-O2`, 333 MHz, param.sfo à 365 Mo (run 39), un passage par test, aucun dump, aucune ligne `ERREUR`.
+
+| PkProbe en AOT | Run 37 | Run 38 (compression) | Run 40 (préchargement) |
+|---|---|---|---|
+| Début de `Main` | 4 618 ms | 3 743 ms | 2 766 ms |
+| Total | 15,3 s | 14,4 s | 13,7 s |
+
+- **40.1, PkProbe en AOT** : G3 et G5 OK, légalité à froid 4,0 s, à chaud 6,2 ms, 77 Mo. Mono n'attend plus ses .dll : 1 ms en tout, contre 2,7 s au run 38.
+- **40.2, carte et LZ4** : la boucle rapide de LZ4 ne gagne rien (372 ms contre 376 ms pour PKHeX.Core, 51 Mo/s). Elle est retirée.
+- **40.3 et 40.4, Battery en AOT puis en JIT** : 40 PASS, 1 FAIL (`exceptions.cctor`, D25) dans les deux modes. `temps total` est de nouveau cohérent et les registres d8 à d15 sont intacts après la batterie : D30 est validée.
+- **Reste** : 1,2 s passe à lister les 172 fichiers de `lib/`, pendant que le préchargement lit la même carte. `tools/build-host.sh` écrit maintenant la liste dans `lib.txt` ; sans ce fichier, l'hôte liste le dossier comme avant. Vérifié sous qemu (Battery 40/41, PkProbe G3 et G5 OK), pas encore sur la console.
+
+```
+[     53.5] getcwd = /ux0:/data/pkprobe
+[   1220.0] TPA : 172 assemblies dans lib/ + PkProbe.dll
+[   2766.4] PkProbe : debut (mono), memoire 50 Mo
+[  13684.2] .dll compressees : 34 lues, dont 34 prechargees (0 en trop), 13103 Ko -> 34658 Ko, en 1 ms
+```
+
+**Prochain run, PkProbe en AOT :** on attend `TPA : 172 assemblies dans lib/ (lib.txt)` dans les premières 100 ms et `Main` avant 2,5 s. Échec : une ligne `ERREUR`, ou un début toujours vers 2,8 s, qui voudrait dire que la lecture des .dll prend le relais.
+
 ## 22/12/2026 — Démarrage : préchargement en parallèle, registres d8 à d15 corrigés (à mesurer au run 40)
 
 - D28 complétée : un thread lit les .dll, deux les décompressent, pendant que Mono s'initialise. La liste vient de `managed/<App>/<App>.preload`, écrite par `tools/g0-arm.sh profile`. `PKPROBE_NO_PRELOAD=1` coupe le préchargement.
-- LZ4 est compilé avec sa boucle rapide (`host/lz4_fast.c`), désactivée par défaut sur ARM 32 bits. Sous qemu : 21 à 26 ms au lieu de 27 à 32 ms pour PKHeX.Core. `PKPROBE_IO_BENCH` compare les deux sur la console.
+- LZ4 est essayé avec sa boucle rapide (retirée après le run 40, aucun gain), désactivée par défaut sur ARM 32 bits. Sous qemu : 21 à 26 ms au lieu de 27 à 32 ms pour PKHeX.Core. `PKPROBE_IO_BENCH` compare les deux sur la console.
 - Registres d8 à d15 : D30, patch 0025. L'hôte vérifie ces registres après `Main` à chaque lancement.
 - G0-ARM avec les .dll compressées : Battery 40/41 en AOT et en JIT (`exceptions.cctor`, D25), PkProbe G3 et G5 OK en AOT, aucune ligne `ERREUR`. Les 34 .dll de PkProbe arrivent toutes par le préchargement. Une .dll tronquée donne toujours une ligne `ERREUR`. G0 x64 en interpréteur : 41/41.
 
