@@ -28,7 +28,7 @@ Ce n'est pas encore le port : pas d'UI réelle, pas de MAUI.
    - Le runtime est au commit exact du runtime pack `Microsoft.NETCore.App.Runtime.Mono.android-arm` choisi. CoreLib et runtime natif doivent impérativement venir du même commit.
    - PKHeX est le fork `sofianeelhor/PKForge-PKHeX`, et ALM est `santacrab2/PKHeX-Plugins`, tous deux au commit épinglé par le sous-module PKForge (`external/PKForge`). Jamais `kwsch/PKHeX`.
    - Aucune mise à jour sans une entrée dans `DECISIONS.md`.
-4. **Jamais de modification directe dans `external/`.** Chaque changement devient un patch numéroté dans `patches/runtime/` ou `patches/skia/` (`git format-patch`), et les scripts de build les appliquent sur un checkout propre.
+4. **Jamais de modification directe dans `external/`.** Chaque changement devient un patch numéroté dans `patches/runtime/`, `patches/skia/` ou `patches/pkforge/` (`git format-patch`), et les scripts de build les appliquent sur un checkout propre.
 5. **Avant de patcher le runtime**, cherche comment les cibles wasi, android et ios règlent le même problème dans le code de dotnet/runtime, puis regarde `Duro02/vita-mono-port` et la checklist de `PLAN.md` §3.1. Réutilise avant d'inventer. Attention : vita-mono-port n'a pas encore validé sa batterie sur console, ses correctifs sont des pistes, pas des preuves.
 6. **Stubs bruyants.** Une fonction native non implémentée retourne une erreur (`-1` / `ENOSYS`) et logue une fois son nom. Jamais de no-op silencieux.
 7. **Confirme les noms d'API** (embedding Mono, PKHeX) dans les sources du commit épinglé avant de les utiliser. Le plan donne des noms indicatifs, ils ont pu évoluer.

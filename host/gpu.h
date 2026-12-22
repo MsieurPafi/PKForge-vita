@@ -24,3 +24,5 @@ extern const GpuGlEntry probe_gl_table[];
 // « gl [label] par image : … » pour <frames> images, puis remet à zéro.
 void gpu_stats_log (const char *label, int frames);
 void gpu_texbench (void);
+// Coût du premier dessin après un envoi, par taille et format (D32).
+void gpu_drawbench (void);

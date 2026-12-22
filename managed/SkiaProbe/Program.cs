@@ -98,8 +98,9 @@ public static class Program
         {
             sw.Restart();
             using var glInterface = GRGlInterface.Create();
-            // Même réglage que le banc C : PKPROBE_GLYPH_ATLAS_KB (défaut de Skia : 8 Mo).
-            var options = new GRContextOptions();
+            // Même réglage que le banc C : PKPROBE_GLYPH_ATLAS_KB. Par défaut 256 Ko,
+            // soit 512x512 : le pilote relit tout l'atlas à chaque ajout de texte (D32).
+            var options = new GRContextOptions { GlyphCacheTextureMaximumBytes = 256 * 1024 };
             if (int.TryParse(Environment.GetEnvironmentVariable("PKPROBE_GLYPH_ATLAS_KB"), out int kb))
                 options.GlyphCacheTextureMaximumBytes = kb * 1024;
             Out.Log($"atlas de glyphes : {options.GlyphCacheTextureMaximumBytes / 1024} Ko max");
@@ -159,6 +160,33 @@ public static class Program
         {
             var bareCards = cards.Select(c => c with { Icons = new List<SKImage?>(), Wallpaper = null }).ToList();
             Frames("statique (sans icones ni fond)", 30, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(bareCards, 0, 0), face); }, present);
+        }
+
+        // D31 : du texte jamais vu, en défilement, avant toute autre passe : l'atlas de Skia est
+        // vide. Au run 39, chaque morceau ajouté à un atlas déjà utilisé figeait l'écran 3,6 s.
+        // Tous les 5 images, le titre et un nom de boîte prennent des caractères nouveaux.
+        if (gr != null && Environment.GetEnvironmentVariable("PKPROBE_NEW_TEXT") != null)
+        {
+            const string pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789éèàçôûïäöñ!?&@#%+=<>[]{}()/*;:,.アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンガギグゲゴザジズゼゾダデドバビブベボパピプペポ";
+            string Fresh(int k, int n) => new(Enumerable.Range(0, n).Select(j => pool[(k * n + j) % pool.Length]).ToArray());
+            Frames("texte neuf", 200, 40000, i =>
+            {
+                int k = i / 5;
+                float t = (i % 60) / 59f;
+                var changed = cards.ToList();
+                changed[k % 4] = changed[k % 4] with { Name = Fresh(k + 7, 6) };
+                canvas.Clear(SKColors.Black);
+                BankOverviewPaint.Paint(canvas, info, SceneOf(changed, 0, t * maxScroll) with { Title = Fresh(k, 8), Status = Fresh(k + 3, 10) }, face);
+            }, present);
+            // L'image doit rester juste après tous ces remplacements de texture.
+            canvas.Clear(SKColors.Black);
+            BankOverviewPaint.Paint(canvas, info, SceneOf(cards, 0, 0) with { Title = Fresh(3, 8), Status = Fresh(11, 10) }, face);
+            using var check = new SKBitmap(info);
+            if (surface.ReadPixels(info, check.GetPixels(), check.RowBytes, 0, 0))
+                using (var png = check.Encode(SKEncodedImageFormat.Png, 100))
+                    File.WriteAllBytes("texte.png", png.ToArray());
+            present();
+            if (Environment.GetEnvironmentVariable("PKPROBE_NEW_TEXT") == "only") return 0;
         }
 
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
@@ -244,6 +272,36 @@ public static class Program
                 var pic = Frames("statique (image enregistree)", 60, 20000, i => { canvas.Clear(SKColors.Black); canvas.DrawPicture(picture); }, present);
                 report["picture_fps"] = pic.Fps; report["picture_paint_ms"] = pic.Paint; report["picture_present_ms"] = pic.Present;
             }
+
+            // D29 : la vraie vue, avec les 360 icônes dans une seule texture (patch PKForge
+            // 0002). Une texture par icône oblige Ganesh à faire un dessin par icône.
+            sw.Restart();
+            const int sheetColumns = 20;
+            using var packed = SKSurface.Create(new SKImageInfo(sheetColumns * 40, (icons.Count + sheetColumns - 1) / sheetColumns * 30, SKColorType.Rgba8888, SKAlphaType.Premul));
+            SKRect Cell(int i) => SKRect.Create(i % sheetColumns * 40, i / sheetColumns * 30, 40, 30);
+            packed.Canvas.Clear(SKColors.Transparent);
+            for (int i = 0; i < icons.Count; i++) packed.Canvas.DrawImage(icons[i], Cell(i).Left, Cell(i).Top);
+            using var packedImage = packed.Snapshot();
+            using var texSheet = packedImage.ToTextureImage(gr);
+            if (texSheet == null) { Out.Log("ERREUR : planche d'icones non envoyee au GPU"); return 1; }
+            var sheetCards = texCards.Select((c, b) => c with
+            {
+                Sheet = texSheet,
+                SheetCells = Enumerable.Range(b * 30, 30).Select(i => (SKRect?)Cell(i)).ToList(),
+            }).ToList();
+            gr.Flush(true);
+            Out.Log($"planche : {icons.Count} icones dans une texture {packedImage.Width}x{packedImage.Height}, en {sw.Elapsed.TotalMilliseconds:F1} ms");
+            var sheetStat = Frames("statique (planche)", 120, 20000, i => { canvas.Clear(SKColors.Black); BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, 0, 0), face); }, present);
+            report["sheet_static_fps"] = sheetStat.Fps; report["sheet_static_paint_ms"] = sheetStat.Paint; report["sheet_present_ms"] = sheetStat.Present;
+            var sheetAnim = Frames("defilement (planche)", 240, 30000, i =>
+            {
+                float t = (i % 60) / 59f;
+                canvas.Clear(SKColors.Black);
+                BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, (int)(t * (Boxes - 1)), t * maxScroll), face);
+            }, present);
+            report["sheet_anim_fps"] = sheetAnim.Fps; report["sheet_anim_paint_ms"] = sheetAnim.Paint;
+            // Même image que la vue normale : les deux chemins doivent dessiner pareil.
+            Out.Log($"planche : {DiffPixels(surface, info, canvas, () => BankOverviewPaint.Paint(canvas, info, SceneOf(texCards, 0, 0), face), () => BankOverviewPaint.Paint(canvas, info, SceneOf(sheetCards, 0, 0), face))} pixels differents de la vue normale");
             foreach (var x in texIcons) x?.Dispose();
         }
 
@@ -273,14 +331,17 @@ public static class Program
         if (s_gpu) Native.GpuStats(0); // remise à zéro (logue ce qui précède : préparation, première image)
         var total = Stopwatch.StartNew();
         var sw = new Stopwatch();
-        double paintMs = 0, presentMs = 0;
-        int n = 0;
+        double paintMs = 0, presentMs = 0, worst = 0;
+        int n = 0, frozen = 0;
         while (n < maxFrames && total.Elapsed.TotalMilliseconds < maxMs)
         {
             sw.Restart();
             paint(n);
-            paintMs += sw.Elapsed.TotalMilliseconds;
-            presentMs += present();
+            double p = sw.Elapsed.TotalMilliseconds, d = present();
+            paintMs += p;
+            presentMs += d;
+            worst = Math.Max(worst, p + d);
+            if (p + d > 200) frozen++;
             n++;
         }
         double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;
@@ -291,8 +352,25 @@ public static class Program
         }
         s_flushMs = s_submitMs = 0;
         Out.Log($"  {name} : cache de glyphes CPU {SKGraphics.GetFontCacheUsed() / 1024} Ko sur {SKGraphics.GetFontCacheLimit() / 1024} Ko, {SKGraphics.GetFontCacheCountUsed()} entrees");
-        Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
+        Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image ; pire image {worst:F0} ms, {frozen} de plus de 200 ms)");
         return new Result(fps, paintMs / n, presentMs / n);
+    }
+
+    /// <summary>Peint les deux versions d'une image et compte les pixels différents ; -1 si la relecture échoue.</summary>
+    static int DiffPixels(SKSurface surface, SKImageInfo info, SKCanvas canvas, Action a, Action b)
+    {
+        byte[]? Grab(Action paint)
+        {
+            canvas.Clear(SKColors.Black);
+            paint();
+            using var frame = new SKBitmap(info);
+            return surface.ReadPixels(info, frame.GetPixels(), frame.RowBytes, 0, 0) ? frame.GetPixelSpan().ToArray() : null;
+        }
+        if (Grab(a) is not { } x || Grab(b) is not { } y) return -1;
+        int n = 0;
+        for (int i = 0; i < x.Length; i += 4)
+            if (x[i] != y[i] || x[i + 1] != y[i + 1] || x[i + 2] != y[i + 2]) n++;
+        return n;
     }
 
     static double Present(SKPixmap pixmap) =>

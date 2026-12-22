@@ -63,7 +63,10 @@ else()
   if(PKPROBE_SKIA_GPU)
     pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/dev/skia-gl" nm freetype png expat z stdc++ EGL GLESv2)
   else()
-    pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/dev/skia" nm freetype png expat z stdc++)
+    # G0-ARM (tools/g0-arm.sh) donne son propre build de Skia.
+    set(PKPROBE_SKIA_DIR "${PKPROBE_ROOT}/build/dev/skia" CACHE PATH "build raster de Skia")
+    set(PKPROBE_SKIA_LIBS freetype png expat z stdc++ CACHE STRING "libs dont Skia dépend")
+    pkprobe_link_skia(pkprobe "${PKPROBE_SKIA_DIR}" "${CMAKE_NM}" ${PKPROBE_SKIA_LIBS})
   endif()
   target_link_libraries(pkprobe PRIVATE
     "-Wl,--whole-archive" ${MONO_WHOLE} "-Wl,--no-whole-archive"

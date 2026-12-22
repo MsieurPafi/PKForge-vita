@@ -1,5 +1,47 @@
 # Journal
 
+## 22/12/2026 — Run console 43 : plus aucune image de plus de 200 ms en défilement
+
+Eboot a7f4d886… (D32). Deux tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz, atlas de 512x512.
+
+| Par ajout de texte | Envoi | Dessin suivant | Total |
+|---|---|---|---|
+| 43.1, texture neuve | 7,6 ms | 64 ms | 0,07 s |
+| 43.2, témoin sans texture neuve | 118 ms | 64 ms | 0,18 s |
+
+| Passe (43.1) | i/s | Pire image | Plus de 200 ms |
+|---|---|---|---|
+| Statique | 13,6 | 91 ms | 0 |
+| Défilement | 11,9 | 184 ms | 0 |
+| Défilement, icônes en textures | 13,8 | 167 ms | 0 |
+| Statique, image enregistrée | 31,7 | 55 ms | 0 |
+| Statique, planche unique | 20,8 | 77 ms | 0 |
+| Défilement, planche unique | 20,2 | 118 ms | 0 |
+
+```
+[   1866.9] gl banc dessin ALPHA      512x512  : envoi 7.0, dessin 1 1.0 + 68.2, dessin 2 0.0 + 0.1, partiel 64 118.1, dessin 3 0.2 + 67.9, dessin 4 0.0 + 0.1 ms
+[   2957.5] gl banc dessin ALPHA     1024x1024 : envoi 26.7, dessin 1 1.8 + 278.7, dessin 2 0.0 + 0.1, partiel 64 501.0, dessin 3 0.2 + 278.4, dessin 4 0.0 + 0.1 ms
+[   7883.3] gl banc dessin ALPHA      512x500  : envoi 7.1, dessin 1 1.0 + 2.9, dessin 2 0.0 + 0.1, partiel 64 9.5, dessin 3 0.2 + 3.2, dessin 4 0.0 + 0.1 ms
+[   9280.6] gl banc dessin RGBA       512x512  : envoi 20.5, dessin 1 1.8 + 0.1, dessin 2 0.0 + 0.1, partiel 64 74.5, dessin 3 0.1 + 0.1, dessin 4 0.0 + 0.1 ms
+[  88181.3] defilement (planche) : 240 images en 11920 ms, 20.2 i/s (peinture 37.4 ms, affichage 12.2 ms par image ; pire image 118 ms, 0 de plus de 200 ms)
+```
+
+- **Le coût suit bien la surface**, de 256x256 (16 ms) à 2048x2048 (1,2 s). Il ne touche que les textures à un octet par pixel dont les deux côtés sont des puissances de 2 : 68 ms en 512x512, 3 ms en 512x500, 0,1 ms en RGBA 512x512. Le banc sans Skia le reproduit seul.
+- **D31 reste utile** : 0,07 s au lieu de 0,18 s avec le même atlas. Les deux sont maintenant actifs par défaut (`PKPROBE_GL_FRESH=0` coupe D31). Ces défauts sont vérifiés en G0, le run 43 les avait mis à la main.
+- **La passe « texte neuf » garde 20 images de plus de 200 ms**, sur 200, et 8,3 i/s. Elle mêle le premier affichage de la vue (4,4 s, dont les shaders) et des noms jamais vus à chaque ajout. Non détaillé.
+- `texte.png` identique à l'octet près entre 43.1, 43.2 et 41.1.
+
+## 22/12/2026 — Run 43 préparé : un atlas de 512x512, et le banc du premier dessin
+
+Décision : D32. Le numéro 42 est au fil du démarrage. Pas de VPK à réinstaller, tout `build/vita/app/` est à envoyer.
+
+- G0 : image identique au pixel près entre l'atlas de 512x512 avec textures neuves et le rendu sans elles, en ES 2.0 simulé. Le banc va au bout sans erreur GL. Rien de tout ça ne dit les temps de la console.
+
+1. **43.1 :** `PKPROBE_GL_DRAWBENCH=1` (11 lignes « gl banc dessin » avant Mono), puis `PKPROBE_GL_FRESH=1`, `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), texte neuf et toutes les passes. Si le coût suit la surface, on attend environ 7 ms d'envoi et 70 ms de dessin par ajout, et 0 image de plus de 200 ms en défilement.
+2. **43.2, témoin :** le même atlas sans `PKPROBE_GL_FRESH`, texte neuf seulement. On attend environ 125 + 70 ms : dit si D31 reste utile.
+
+**Échec :** des « DrawArrays lent » toujours vers 275 ms (le coût ne suit pas la surface), du texte abîmé dans `texte.png`, ou un dump.
+
 ## 22/12/2026 — Run console 42 : `Main` à 2,5 s grâce à `lib.txt`
 
 Commit 6e6543a, eboot sha256 f9ad3fd6…, `-O2`, 333 MHz, un passage par test, aucun dump, aucune ligne `ERREUR`.
@@ -17,6 +59,42 @@ Commit 6e6543a, eboot sha256 f9ad3fd6…, `-O2`, 333 MHz, un passage par test, a
 ```
 
 **Suite :** le plus long est maintenant la première analyse de légalité (4,0 s) et `SaveEngine.Open` (3,6 s).
+
+## 22/12/2026 — Run console 41 : les blocages passent de 3,6 s à 0,3 s
+
+Eboot 63df7ca2… (D31). Trois tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz.
+
+| Par ajout de texte dans l'atlas | Envoi | Dessin suivant | Total |
+|---|---|---|---|
+| Run 39, atlas 2048x2048 | 2 390 ms | 1 205 ms | 3,6 s |
+| 41.2, texture neuve, 2048x2048 | 117 ms | 1 203 ms | 1,3 s |
+| 41.3, témoin sans texture neuve, 1024x1024 | 501 ms | 276 ms | 0,8 s |
+| 41.1, texture neuve, 1024x1024 | 29 à 38 ms | 276 ms | 0,3 s |
+
+```
+[  11189.7] gl : texture neuve pour 268 (1024x1024), 29.0 ms
+[  11483.2] gl : DrawArrays lent, 274.92 ms : mode 5, 4 sommets, textures liees 1879048268 0, FBO 0, 296 vivantes, 0 passes hors ecran
+[  36665.2] texte neuf : 200 images en 31481 ms, 6.4 i/s (peinture 62.4 ms, affichage 94.8 ms par image ; pire image 4701 ms, 30 de plus de 200 ms)
+[  55495.0] defilement : 120 images en 12256 ms, 9.8 i/s (peinture 51.7 ms, affichage 50.2 ms par image ; pire image 421 ms, 9 de plus de 200 ms)
+[  93681.3] defilement (planche) : 240 images en 14040 ms, 17.1 i/s (peinture 37.6 ms, affichage 20.8 ms par image ; pire image 353 ms, 9 de plus de 200 ms)
+```
+
+- **L'objectif « 0 image de plus de 200 ms » n'est pas atteint** : 9 par défilement, 0,42 s au pire. Le défilement passe quand même de 1,4 à 9,8 i/s.
+- **Correction des runs 19 à 22 :** l'attente n'est pas « fixe ». Elle est environ 4,4 fois plus longue dans une texture 4 fois plus grande, pour l'envoi comme pour le dessin. Ça ressemble à une conversion de toute la texture par le CPU, pas à un délai qui expire. Hypothèse, à vérifier avec le banc du run 43.
+- La texture nommée par « DrawArrays lent » est une icône, pas l'atlas : le pilote fait ce travail au premier dessin venu après l'envoi.
+- **La planche se fige aussi** (9 images de plus de 200 ms). Au run 39 elle passait en dernier, sur un atlas déjà rempli : ses 21,6 i/s en défilement ne comptaient pas ce coût.
+- Texte lisible dans `texte.png`, 0 pixel de différence entre les trois tests. La planche diffère toujours de la vue normale sur 356 pixels, non expliqué.
+- La pire image du texte neuf (4,7 s) comprend la compilation des shaders à la première peinture.
+
+## 22/12/2026 — Run 41 préparé : du texte neuf sans figer l'écran
+
+Décision : D31. Le numéro 40 est au fil du démarrage. Pas de VPK à réinstaller. Tout `build/vita/app/` est à envoyer.
+
+1. **41.1 :** `PKPROBE_GL_FRESH=1`, atlas de 1024x1024, texte neuf puis toutes les passes du run 39. On attend « texture neuve … », aucun « TexSubImage2D lent » de 2,4 s, et 0 image de plus de 200 ms en défilement.
+2. **41.2 :** pareil avec l'atlas par défaut (2048x2048), texte neuf seulement : le prix d'un atlas plus grand.
+3. **41.3, témoin :** sans `PKPROBE_GL_FRESH`, atlas de 1024x1024. S'il ne se fige pas non plus, c'est la taille de l'atlas qui compte.
+
+**Échec :** des « DrawArrays lent » d'environ 1,2 s après « texture neuve », un « DeleteTextures lent », du texte abîmé dans `texte.png`, ou un dump.
 
 ## 22/12/2026 — Run console 40 : `Main` à 2,8 s, registres d8 à d15 corrigés
 
@@ -49,6 +127,58 @@ Commit 278529a, eboot sha256 c291bbf4…, `-O2`, 333 MHz, param.sfo à 365 Mo (r
 - G0-ARM avec les .dll compressées : Battery 40/41 en AOT et en JIT (`exceptions.cctor`, D25), PkProbe G3 et G5 OK en AOT, aucune ligne `ERREUR`. Les 34 .dll de PkProbe arrivent toutes par le préchargement. Une .dll tronquée donne toujours une ligne `ERREUR`. G0 x64 en interpréteur : 41/41.
 
 **Run 40 (AOT, sauf 40.4) :** PkProbe, Hello avec `PKPROBE_IO_BENCH`, Battery, Battery en JIT. On attend `Main` nettement avant 3,7 s, `34 lues, dont 34 prechargees`, un `temps total` cohérent partout et 40 PASS. Échec : une ligne `ERREUR` (registres ou .dll), un blocage au démarrage, ou un début toujours vers 3,7 s.
+
+## 22/12/2026 — Run console 39 : l'AOT et le GPU ensemble, la vue des boîtes de 0,4 à 21 i/s
+
+Commit 1be3d23, eboot 12820d7a… VPK réinstallé par `promote` (`ATTRIBUTE2` 0 -> 12). Trois tests, tous au bout, aucun dump, saves inchangées.
+
+**Mémoire (D29 confirmée).** Avec tout PKForge en AOT dans l'eboot, 164 Mo libres au démarrage et 82 Mo une fois Mono et le GPU chargés. La libc de Sony prend 65 Mo (le tas de 64 Mo que fixe l'hôte), le pilote lui-même environ 8 Mo de mémoire principale et 21 Mo de CDRAM. `sceAppMgrGetBudgetInfo` échoue (0x8080201c) : le budget de 365 Mo se déduit (59 d'eboot + 128 de tas + 164 libres = 351), il n'est pas lu.
+
+**39.1, SkiaProbe, AOT, GPU, 444 MHz** (12 boîtes, 360 icônes, tout l'écran repeint à chaque image) :
+
+| Passe, dans l'ordre | i/s | Peinture C# | Affichage |
+|---|---|---|---|
+| Statique | 13,9 | 49,4 ms | 22,6 ms |
+| Défilement | 1,4 | 53,3 ms | 685,7 ms |
+| Statique, icônes en textures | 14,8 | 47,3 ms | 20,2 ms |
+| Défilement, icônes en textures | 10,3 | 44,7 ms | 52,0 ms |
+| Statique, image enregistrée | 32,3 | 12,7 ms | 18,2 ms |
+| Statique, planche unique | 21,2 | 37,3 ms | 9,8 ms |
+| Défilement, planche unique | 21,6 | 36,8 ms | 9,5 ms |
+
+```
+[  16207.1] statique : 60 images en 4332 ms, 13.9 i/s (peinture 49.4 ms, affichage 22.6 ms par image)
+[  19158.4] gl : TexSubImage2D lent, 2389.1 ms : tex 18830269 (2048x2048, 296 vivantes) fmt 0x1906 type 0x1401 rect 196,11 312x12
+[  20390.1] gl : DrawArrays lent, 1205.15 ms : mode 5, 4 sommets, textures liees 5390077 0, FBO 0, 296 vivantes, 0 passes hors ecran
+[  84320.2] defilement (planche) : 240 images en 11121 ms, 21.6 i/s (peinture 36.8 ms, affichage 9.5 ms par image)
+[  86042.2] memoire : libre principale 82.0 Mo, CDRAM 73.0 Mo, PHYCONT 26.0 Mo (fin de Main)
+```
+
+- **Chevrons corrigés :** la vue statique n'a plus aucune attente du pilote (0,4 -> 13,9 i/s). La planche fait passer `glDrawArrays` de 276 à 12 par image et divise l'affichage par deux.
+- **Restent des blocages de 3,6 s**, 8 au premier défilement et 1 au second : Skia ajoute un morceau neuf à son atlas A8 déjà utilisé, sans doute des glyphes jamais dessinés à cette position. **La planche n'y est pour rien** : ses passes viennent en dernier, l'atlas est alors déjà rempli. Dans une vraie app, chaque texte nouveau pourrait figer l'écran.
+- **Le reste du temps est au CPU :** 37 ms de peinture par image, contre 13 ms pour rejouer la même image enregistrée. L'écart, environ 25 ms, est surtout du code managé.
+- La planche diffère de la vue normale sur 356 pixels (0,07 %), contre 0 en G0. Non expliqué.
+- La première peinture prend 5,5 s, dont 2,7 s à compiler 24 shaders.
+
+**39.2, PkProbe, AOT, pilote GPU chargé, 333 MHz :** G3 et G5 OK, légalité à froid 3 870 ms, à chaud 6,0 ms, `SaveEngine.Open` 3 603 ms, 77 Mo. **39.3, Battery, AOT :** 40 PASS, 1 FAIL (`exceptions.cctor`, D25).
+
+**Piste suivante pour les blocages :** une mise à jour coûte 0,4 ms dans une texture neuve. L'hôte peut garder une copie de l'atlas et, au lieu de modifier la texture en service, en créer une neuve sous un autre nom GL. Ce n'est pas ce que fait `PKPROBE_GL_SHADOW`, qui renvoie tout dans la même texture. À combiner avec un atlas plus petit.
+
+## 22/12/2026 — Run 39 préparé : la vue des boîtes en AOT et au GPU, avec 365 Mo
+
+Décision : D29. Rien n'a tourné sur la console pour cette entrée.
+
+- Un seul eboot avec toute la BCL utile, PKHeX, PKForge, SkiaProbe, PkProbe et Battery en AOT, plus Skia Ganesh et PVR_PSP2 : 59 Mo de code et de données.
+- G0-ARM (raster, `qemu-arm`) : SkiaProbe en AOT va au bout, 1 924 méthodes prises dans l'AOT, 407 en JIT, image à 3 niveaux près de celle de G0.
+- G0 (x64, GLES2 par Mesa, JIT) : U2 OK, aucun envoi de texture par image en statique une fois la vue chargée. La planche unique fait passer `glDrawArrays` de 273 à 9 par image, avec 0 pixel différent de la vue normale. Mesa n'est pas le pilote de la Vita : ça ne dit rien des temps.
+
+**À déployer :** le VPK réinstallé une fois (`param.sfo` change), puis tout `build/vita/app/`, `lib/` comprise (le run 38 a laissé des .dll compressées).
+
+1. **39.1, SkiaProbe** en AOT, au GPU, à 444 MHz (environ 2 min). On attend `budget … principale 365 Mo`, puis aucun « TexSubImage2D lent » pendant « statique (textures) » et « statique (planche) ». Repères : 30 i/s en statique, 20 en défilement.
+2. **39.2, PkProbe** en AOT avec le pilote GPU chargé avant Mono, à 333 MHz. On attend G3 et G5 OK et les temps du run 37 (15 s).
+3. **39.3, Battery** en AOT : 40 PASS et 1 FAIL (`exceptions.cctor`).
+
+**Échec :** un budget à 256 Mo (VPK pas réinstallé : s'arrêter là), une erreur EGL, un dump, ou des envois de texture encore lents (les morceaux sont alors dans `ux0:data/pkprobe/atlas/`).
 
 ## 22/12/2026 — Run console 38 : .dll compressées, `Main` à 3,7 s au lieu de 4,6 s
 

@@ -24,6 +24,7 @@
 #   AOT=1 : lie dans l'eboot le code ARM de la BCL et des apps (tools/build-aot.sh),
 #   utilisé avec PKPROBE_AOT=1 dans app.txt. L'eboot et tout build/vita/app/
 #   (lib/ comprise) viennent du même build et s'envoient ensemble.
+#   AOT=1 GPU=1 demande le budget mémoire étendu, donc le VPK installé (D29).
 # tools/build-runtime.sh doit avoir tourné avant (Mono et System.Native).
 set -euo pipefail
 
@@ -31,10 +32,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/vita"
 APPS=("${@:-Hello}")
 CONFIG="${CONFIG:-Debug}"
-if [ "${AOT:-0}" = 1 ] && [ "${GPU:-0}" = 1 ]; then
-  echo "ERREUR : AOT=1 avec GPU=1 ne tient pas en mémoire (45 Mo de code, 73 Mo de pilote), voir D26" >&2
-  exit 1
-fi
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 
 log() { printf '[build-host] %s\n' "$*"; }

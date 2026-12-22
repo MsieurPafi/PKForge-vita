@@ -7,6 +7,8 @@
 #          Clang et pas GCC : avec GCC, le pipeline raster de Skia n'utilise
 #          jamais NEON (UI_STUDY.md §1).
 #   Dev  : DEV=1, Linux x64, clang et libs système -> build/dev/skia/ (G0)
+#   ARM=1  : Linux ARM hard-float pour G0-ARM (tools/g0-arm.sh skia), raster
+#          seul, clang et les .deb armhf d'Ubuntu -> build/g0arm/skia/
 #   GPU=1 : U2, avec Ganesh en OpenGL ES 2 par EGL -> build/<cible>/skia-gl/.
 #          Vita : en-têtes de PVR_PSP2 (tools/fetch-pvr.sh) ; G0 : Mesa (libegl-dev, libgles-dev).
 #
@@ -64,6 +66,18 @@ if [ "${DEV:-0}" = 1 ]; then
   OUT="$ROOT/build/dev/skia$SUFFIX"
   ARGS="$COMMON target_os=\"linux\" target_cpu=\"x64\" cc=\"$CLANG\" cxx=\"${CLANG}++\"
 extra_cflags=[\"-I/usr/include/freetype2\"]"
+elif [ "${ARM:-0}" = 1 ]; then
+  # Même génération de code que la Vita (cortex-a9, NEON, Thumb-2, enums de 4 octets).
+  OUT="$ROOT/build/g0arm/skia"
+  TC="$ROOT/build/g0arm/skia-tc"
+  LIBS="$ROOT/build/g0arm/armhf-libs"
+  mkdir -p "$TC"
+  FLAGS="--target=arm-linux-gnueabihf -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb"
+  printf '#!/bin/sh\nexec %s %s "$@"\n' "$CLANG" "$FLAGS" > "$TC/vclang"
+  printf '#!/bin/sh\nexec %s++ %s "$@"\n' "$CLANG" "$FLAGS" > "$TC/vclang++"
+  chmod +x "$TC/vclang" "$TC/vclang++"
+  ARGS="$COMMON target_os=\"linux\" target_cpu=\"arm\" cc=\"$TC/vclang\" cxx=\"$TC/vclang++\" ar=\"arm-linux-gnueabihf-ar\"
+extra_cflags=[\"-I$LIBS/usr/include\", \"-I$LIBS/usr/include/freetype2\", \"-I$LIBS/usr/include/arm-linux-gnueabihf\"]"
 else
   [ -n "${VITASDK:-}" ] && [ -x "$VITASDK/bin/arm-vita-eabi-gcc" ] || { echo "ERREUR : VITASDK n'est pas défini" >&2; exit 1; }
   OUT="$ROOT/build/vita/skia$SUFFIX"
@@ -105,6 +119,7 @@ ar=\"$VITASDK/bin/arm-vita-eabi-ar\"
 extra_cflags=[\"-DSK_BUILD_FOR_UNIX\", \"-I$ROOT/vita/skia/compat\", \"-I$ROOT/vita/native/compat\", \"-I$VITASDK/arm-vita-eabi/include/freetype2\"$GPU_INC]"
 fi
 
+mkdir -p "$(dirname "$OUT")"
 log "gn gen ${OUT#$ROOT/}"
 "$GN" gen "$OUT" --root="$SKIA" --args="$(echo $ARGS)" > "$OUT.gn.log" 2>&1 || { cat "$OUT.gn.log"; exit 1; }
 log "ninja SkiaSharp (log : ${OUT#$ROOT/}.log)"
@@ -112,8 +127,9 @@ ninja -C "$OUT" SkiaSharp > "$OUT.log" 2>&1 || { grep -E "error|FAILED" "$OUT.lo
 
 # Stubs bruyants (vita/skia/stubs.cpp : GPU, JPEG, WebP), pour les deux cibles.
 log "stubs bruyants : vita/skia/stubs.cpp"
-if [ "${DEV:-0}" = 1 ]; then CXX="${CLANG}++"; AR=ar; else CXX="$TC/vclang++"; AR="$VITASDK/bin/arm-vita-eabi-ar"; fi
-"$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -DSK_RELEASE $([ "${DEV:-0}" = 1 ] || echo -DSK_BUILD_FOR_UNIX) \
+if [ "${DEV:-0}" = 1 ]; then CXX="${CLANG}++"; AR=ar
+elif [ "${ARM:-0}" = 1 ]; then CXX="$TC/vclang++"; AR=arm-linux-gnueabihf-ar; else CXX="$TC/vclang++"; AR="$VITASDK/bin/arm-vita-eabi-ar"; fi
+"$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -DSK_RELEASE $([ "${DEV:-0}${ARM:-0}" != 00 ] || echo -DSK_BUILD_FOR_UNIX) \
   $([ "${GPU:-0}" = 1 ] && echo -DPKPROBE_SKIA_GPU=1) -I"$SKIA" \
   -c "$ROOT/vita/skia/stubs.cpp" -o "$OUT/stubs.o"
 rm -f "$OUT/libSkiaSharp-stubs.a"

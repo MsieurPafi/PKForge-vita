@@ -86,10 +86,28 @@ if [ ! -d "$PKF/.git" ]; then
   git init -q "$PKF"
   git -C "$PKF" remote add origin https://github.com/sofianeelhor/PKForge
 fi
-if [ "$(git -C "$PKF" rev-parse -q --verify HEAD || true)" != "$PKFORGE_COMMIT" ]; then
+if [ "$(git -C "$PKF" rev-parse -q --verify refs/tags/base || true)" != "$PKFORGE_COMMIT" ]; then
   log "fetch de PKForge @ $PKFORGE_COMMIT"
   git -C "$PKF" fetch -q --depth 1 origin "$PKFORGE_COMMIT"
   git -C "$PKF" checkout -q FETCH_HEAD
+  git -C "$PKF" tag -f base FETCH_HEAD > /dev/null
+fi
+# Nos correctifs de PKForge (règle 4, D29), réappliqués seulement s'ils ont
+# changé, pour ne pas recompiler les apps à chaque appel.
+pkf_stamp="$( { echo "$PKFORGE_COMMIT"; cat "$ROOT"/patches/pkforge/*.patch 2>/dev/null || true; } | cksum)"
+if [ "$(cat "$PKF/.git/pkforge-vita-stamp" 2>/dev/null || true)" != "$pkf_stamp" ]; then
+  if [ -n "$(git -C "$PKF" status --porcelain --untracked-files=no)" ]; then
+    echo "ERREUR : $PKF contient des modifications non commitées ; en faire un patch (patches/pkforge) ou les jeter" >&2
+    exit 1
+  fi
+  git -C "$PKF" checkout -q -f --detach base
+  for p in "$ROOT"/patches/pkforge/*.patch; do
+    [ -f "$p" ] || continue
+    log "PKForge : $(basename "$p")"
+    git -C "$PKF" -c user.name=pkforge-vita -c user.email=pkforge-vita@invalid am -q --keep-cr "$p" \
+      || { git -C "$PKF" am --abort || true; echo "ERREUR : $(basename "$p") ne s'applique pas" >&2; exit 1; }
+  done
+  echo "$pkf_stamp" > "$PKF/.git/pkforge-vita-stamp"
 fi
 log "sous-modules de PKForge (PKHeX, PKHeX-Plugins)"
 git -C "$PKF" submodule update -q --init --depth 1 external/PKHeX external/PKHeX-Plugins

@@ -236,10 +236,35 @@
 - « Compression » dans la règle 8 vise celle des fonctions de l'app ; ici c'est un format de déploiement, demandé pour réduire le démarrage.
 - **Complément (préchargement) :** au run 38, `Main` commence à 3,7 s au lieu de 4,6 s, mais Mono attend encore 2,7 s ses .dll. L'hôte les charge donc d'avance (`host/dllpreload.c`) : un thread lit, deux décompressent, sur les cœurs que le thread principal n'occupe pas. Mono ouvre les .dll toujours dans le même ordre, noté par `tools/g0-arm.sh profile` dans `managed/<App>/<App>.preload`. Une liste périmée ne casse rien : la .dll absente de la liste est lue comme avant. Au run 40, `Main` commence à 2,8 s. La liste des .dll de `lib/` est lue dans `lib.txt`, car lister le dossier prenait 1,2 s. Au run 42, `Main` commence à 2,5 s.
 
+## D29 — Budget mémoire étendu, AOT et pilote GPU ensemble, patchs de PKForge
+
+- **Contexte :** l'AOT (45 Mo de code) et le pilote PVR_PSP2 (73 Mo) ne tenaient pas ensemble (D26). Côme a remarqué qu'on n'utilisait pas toute la RAM. C'est exact : sans rien demander, une app reçoit 256 Mo de mémoire principale. `ATTRIBUTE2=12` dans `param.sfo` porte ce budget à 365 Mo ([livre Rust Vita](https://vita-rust.github.io/book/dev/mem.html)), et `param.sfo` ne le demandait pas.
+- **Options :** `AOT_PROFILE_ONLY=1` (eboot plus petit, mais du JIT pour tout ce que le profil n'a pas vu) ; réduire les tas ; ou demander le budget étendu.
+- **Choix : `-d ATTRIBUTE2=12`** (`vita/host/CMakeLists.txt`). Une ligne, et rien à perdre côté AOT. En contrepartie, la Vita ferme les autres apps au lancement. Le budget se lit dans le `param.sfo` installé : il faut réinstaller le VPK une fois, remplacer `eboot.bin` ne suffit pas.
+- **Compte prévu avec tout PKForge en AOT et le GPU :** eboot 59 Mo, tas newlib 128, tas de la libc de Sony 64, piles et arène 16, soit 267 Mo, plus ce que le pilote prend lui-même.
+- **Les « 73 Mo du pilote » (U2) :** la mesure entourait aussi le chargement de la libc de Sony, dont notre hôte fixe le tas à 64 Mo (`sceLibcHeapSize`). Le pilote lui-même n'en prendrait qu'une dizaine. Hypothèse : l'hôte logue maintenant la mémoire libre à chaque étape. Si c'est confirmé, ce tas pourra baisser.
+- **PKForge :** ses corrections deviennent des patchs numérotés dans `patches/pkforge/`, appliqués par `tools/fetch.sh` sur le commit épinglé. 0001 : les chevrons « << >> » sont construits une fois (image identique au pixel près sur CPU, à quatre échelles). 0002 : `BankOverviewPaint` peut prendre ses icônes dans une planche unique, au choix de l'appelant.
+- **Résultat console (run 39) :** confirmé. 82 Mo libres avec tout PKForge en AOT, Mono et le pilote. La libc de Sony prend 65 Mo, le pilote environ 8 Mo de mémoire principale et 21 Mo de CDRAM : `sceLibcHeapSize` est la prochaine réserve à réduire si la mémoire manque.
+
 ## D30 — Registres d8 à d15 restaurés faux après une exception (patch 0025)
 
 - **Contexte :** au run 38, l'hôte loguait un `temps total` absurde après une batterie. Reproduit sous qemu en JIT et en AOT, pas en interpréteur : après toute exception managée attrapée, les registres d8 à d15 sont faux au retour dans le code C, alors que l'ABI ARM impose de les préserver.
 - **Cause :** dans `get_throw_trampoline` (`exceptions-arm.c`), l'adresse de la zone où sont sauvés d0 à d15 est `sp + 8`, mais la zone de paramètres réservée au-dessous est alignée et plus grande. Mono relit donc les registres décalés.
 - **Options :** sauver d8 à d15 dans l'hôte autour de chaque appel managé (à refaire dans chaque callback) ; corriger l'adresse.
 - **Choix :** corriger l'adresse, `sp + param_size`. L'hôte place un motif dans d8 à d15 avant `Main` et logue une `ERREUR` s'il a changé.
-- D29 est réservée par le chantier mémoire et GPU.
+
+## D31 — Atlas de texte : une texture neuve au lieu d'une modification
+
+- **Contexte :** au run 39, l'écran se fige 3,6 s chaque fois que Skia ajoute un morceau à son atlas A8 déjà utilisé : 2,4 s dans `glTexSubImage2D`, 1,2 s dans le dessin suivant. Une vraie app affiche sans cesse du texte nouveau.
+- **Options :** remplir l'atlas au chargement (impossible pour des noms saisis ou d'autres tailles) ; `PKPROBE_GL_SHADOW=1`, qui renvoie tout dans la même texture (l'attente de 1,2 s reste, runs 20 à 22) ; ou remplacer la texture par une neuve.
+- **Choix, `PKPROBE_GL_FRESH=1` (`host/gpu.c`) :** l'hôte garde une copie des textures à un octet par pixel d'au moins 256x256. Si Skia en modifie une qui a servi, il envoie la copie dans une texture neuve et rend l'ancienne 4 images plus tard. Skia ne voit que des noms donnés par l'hôte. Les petites textures, que le pilote modifie sans attendre, ne sont pas touchées.
+- **Coût :** un envoi complet de l'atlas à chaque ajout, d'où un atlas de 1024x1024 (`PKPROBE_GLYPH_ATLAS_KB=1024`) au lieu de 2048x2048.
+- **État :** en G0, image identique au pixel près après 56 remplacements. Run console 41 : le blocage passe de 3,6 à 0,3 s avec un atlas de 1024x1024 (0,8 s sans texture neuve). Actif par défaut depuis le run 43 (`PKPROBE_GL_FRESH=0` le coupe).
+
+## D32 — Un atlas de texte de 512x512
+
+- **Contexte :** au run 41, il reste 0,3 s de blocage par ajout de texte. Le dessin qui suit l'envoi coûte 276 ms en 1024x1024 et 1 203 ms en 2048x2048 : le coût suit la surface de la texture.
+- **Options :** un atlas plus petit, sans toucher à Skia (512x512 est le minimum de `GrDrawOpAtlasConfig` en A8, avec jusqu'à 4 pages) ; une texture dont la taille n'est pas une puissance de 2, que le pilote range peut-être autrement ; un patch de Skia pour des pages de 256x256.
+- **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
+- **État :** validé au run console 43. Un ajout de texte coûte 0,07 s, et le défilement n'a plus d'image de plus de 200 ms. C'est le réglage par défaut.
+- **Marge restante, non codée :** le banc montre que l'attente disparaît presque si l'atlas passe en RGBA (envoi 20 ms, dessin 0,1 ms) ou si un côté n'est pas une puissance de 2 (7 + 3 ms). La première option se fait dans l'hôte, la seconde demande un patch de Skia.

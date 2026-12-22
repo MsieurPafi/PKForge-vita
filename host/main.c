@@ -56,9 +56,11 @@ static void tls_probe (void);
 #include <malloc.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <vita2d.h>
@@ -71,7 +73,8 @@ static void tls_probe (void);
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 #elif defined(PKPROBE_HAVE_AOT)
-// Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout. PkProbe tient en
+// Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout (365 avec le
+// budget étendu, D29). PkProbe tient en
 // 75 Mo de processus (run 35b), le tas peut donc baisser (D26).
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #else
@@ -118,6 +121,38 @@ probe_log (const char *fmt, ...)
 		fprintf (g_log_file, "[%9.1f] %s\n", t, buf);
 		fflush (g_log_file); // un crash ne doit pas emporter les dernières lignes
 	}
+}
+
+// Mémoire libre à une étape du démarrage (D29). La Vita compte à part la
+// mémoire principale (code, tas, piles), la CDRAM et le PHYCONT, et le budget
+// d'une app dépend de l'ATTRIBUTE2 de son param.sfo. En G0 : rien.
+void
+probe_mem_log (const char *step)
+{
+#ifdef __vita__
+	static int budget_logged;
+	if (!budget_logged) {
+		budget_logged = 1;
+		SceAppMgrBudgetInfo b;
+		memset (&b, 0, sizeof (b));
+		b.size = sizeof (b);
+		int rv = sceAppMgrGetBudgetInfo (&b);
+		probe_log ("memoire : budget (0x%x) principale %u Mo, supplement %s %u Mo, CDRAM %u Mo, PHYCONT %u Mo", (unsigned) rv,
+			b.total_user_rw_mem >> 20, b.extra_mem_allowed ? "oui" : "non", b.total_extra_mem >> 20,
+			b.total_cdram_mem >> 20, b.total_phycont_mem >> 20);
+	}
+	SceKernelFreeMemorySizeInfo info;
+	memset (&info, 0, sizeof (info));
+	info.size = sizeof (info);
+	int rv = sceKernelGetFreeMemorySize (&info);
+	if (rv != 0)
+		probe_log ("memoire : ERREUR, sceKernelGetFreeMemorySize -> 0x%x (%s)", (unsigned) rv, step);
+	else
+		probe_log ("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo (%s)", info.size_user / 1048576.0,
+			info.size_cdram / 1048576.0, info.size_phycont / 1048576.0, step);
+#else
+	(void) step;
+#endif
 }
 
 static void
@@ -543,6 +578,7 @@ probe_run (int argc, char **argv)
 		if (n > 0)
 			probe_log ("prechargement : %d .dll (%s)", n, list);
 	}
+	probe_mem_log ("demarrage");
 #ifdef __vita__
 	{
 		char cwd[256];
@@ -581,6 +617,18 @@ probe_run (int argc, char **argv)
 	}
 #endif
 	cpu_apply ();
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	// PKPROBE_GL_DRAWBENCH=1 : coût du premier dessin d'une texture, avant Mono (D32).
+	if (getenv ("PKPROBE_GL_DRAWBENCH")) {
+		if (gpu_init () != 0)
+			return 1;
+		gpu_drawbench ();
+	}
+	// PKPROBE_GPU_EARLY=1 : charge le pilote avant Mono, pour une app qui ne
+	// dessine pas (PkProbe) : le code de PKForge et le pilote ensemble (D29).
+	if (getenv ("PKPROBE_GPU_EARLY") && gpu_init () != 0)
+		return 1;
+#endif
 
 	// D5 : pas d'ICU, heure en UTC.
 	setenv ("TZ", "UTC", 1);
@@ -711,6 +759,7 @@ probe_run (int argc, char **argv)
 	}
 	probe_log ("G1a: mono_jit_init_version ok en %.1f ms", now_ms () - t_init);
 	log_unpacked ();
+	probe_mem_log ("apres l'init de Mono");
 
 #ifndef __vita__
 	if (!getenv ("PKPROBE_ALLOW_SIGNALS"))
@@ -737,6 +786,7 @@ probe_run (int argc, char **argv)
 	rv = exec_checked (domain, assembly, margc, margv);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
+	probe_mem_log ("fin de Main");
 	{
 		// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot,
 		// deux gint32 en tête. En AOT, zéro méthode AOT voudrait dire que les
