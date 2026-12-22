@@ -61,10 +61,13 @@ public sealed partial class Noeud : IViewHandler
             case "AutomationId" or "Semantics" or "ToolTip" or "InputTransparent" or "FlowDirection" or "IsFocused" or "ContainerView":
                 return;
             case "Content" or "PresentedContent":
+                Creer((Vue as IContentView)?.PresentedContent);
                 EnfantsChanges();
                 return;
             case "Visibility" or "Opacity" or "TranslationX" or "TranslationY" or "Scale" or "ScaleX" or "ScaleY"
                 or "Rotation" or "AnchorX" or "AnchorY" or "Clip" or "Shadow":
+                if (property is "Opacity" or "Scale" && PasInvisible(property)) return;
+                if (property is "Clip" or "Shadow") Perimer();
                 TransformationChangee();
                 return;
             default:
@@ -87,6 +90,7 @@ public sealed partial class Noeud : IViewHandler
                 Salir();
                 break;
             case "Add" or "Remove" or "Clear" or "Insert" or "Update" or "UpdateZIndex" or "ZIndex":
+                Creer((args as Microsoft.Maui.Handlers.LayoutHandlerUpdate)?.View);
                 (command == "ZIndex" ? Parent : this)?.EnfantsChanges();
                 break;
             case "RequestScrollTo" when args is ScrollToRequest vers:
@@ -99,10 +103,12 @@ public sealed partial class Noeud : IViewHandler
                 ((IStackNavigation)Vue).NavigationFinished(demande.NavigationStack);
                 break;
             case "Focus" when args is FocusRequest focus:
-                Absent.Dire("saisie de texte (clavier de la Vita)");
-                focus.TrySetResult(false);
+                focus.TrySetResult(Vue is ITextInput champ && Clavier.Ouvrir(champ));
                 break;
-            case "Frame" or "Unfocus":
+            case "Unfocus":
+                if (Vue is ITextInput quitte) Clavier.Fermer(quitte);
+                break;
+            case "Frame":
                 break;
             default:
                 Absent.Dire($"commande MAUI {command}");
@@ -165,12 +171,88 @@ public sealed partial class Noeud : IViewHandler
             if (!apres.Contains(ancien)) ancien.Retirer();
     }
 
+    /// <summary>
+    /// Les handlers d'une vue ajoutée, tout de suite comme sur Android : PKForge demande le
+    /// clavier (Focus) avant la mise en page, et sans handler la demande se perdrait.
+    /// </summary>
+    private void Creer(IView? vue)
+    {
+        if (vue is null || MauiContext is null) return;
+        var noeud = De(vue, MauiContext);
+        noeud.Parent ??= this;
+        noeud.Creer();
+    }
+
+    private void Creer()
+    {
+        MajEnfants();
+        foreach (var enfant in Enfants) enfant.Creer();
+    }
+
     private void Retirer()
     {
         Parent = null;
+        LacherClavier();
         EffacerSousArbre();
         Relacher();
     }
+
+    private void LacherClavier()
+    {
+        if (Clavier.Champ is null) return;
+        if (Vue is ITextInput champ) Clavier.Fermer(champ);
+        foreach (var enfant in Enfants) enfant.LacherClavier();
+    }
+
+    // ── Toucher ─────────────────────────────────────────────────────────────────────────────
+
+    public bool EstToile => _genre == Genre.Toile;
+
+    /// <summary>La vue la plus haute sous le doigt qui accepte l'appui, comme dispatchTouchEvent d'Android.</summary>
+    public Noeud? Toucher(SKPoint p, Func<Noeud, bool> prendre)
+    {
+        if (!_montree || !Contient(p)) return null;
+        bool transparent = Vue.InputTransparent;
+        if (transparent && Vue is not Layout { CascadeInputTransparent: false }) return null;
+        for (int i = Enfants.Count - 1; i >= 0; i--)
+            if (Enfants[i].Toucher(p, prendre) is { } pris) return pris;
+        return !transparent && prendre(this) ? this : null;
+    }
+
+    /// <summary>Un point de l'écran, avant les transformations de la vue et de ses parents.</summary>
+    public SKPoint? Dans(SKPoint p) => _monde.IsIdentity ? p : _monde.TryInvert(out var inverse) ? inverse.MapPoint(p) : null;
+
+    public bool Contient(SKPoint p) => Dans(p) is { } q && ((SKRect)Pixels).Contains(q);
+
+    public bool EnvoyerToucher(int doigt, SKTouchAction action, SKPoint p)
+    {
+        var toile = (ISKCanvasView)Vue;
+        if (!toile.EnableTouchEvents || Dans(p) is not { } q) return false;
+        var e = new SKTouchEventArgs(doigt, action, new SKPoint(q.X - Pixels.Left, q.Y - Pixels.Top), action is SKTouchAction.Pressed or SKTouchAction.Moved);
+        toile.OnTouch(e);
+        return e.Handled;
+    }
+
+    /// <summary>Le contenu dépasse-t-il dans le sens du geste ?</summary>
+    public bool PeutDefiler(float dx, float dy)
+    {
+        var vue = (IScrollView)Vue;
+        bool vertical = Math.Abs(dy) >= Math.Abs(dx);
+        return vertical
+            ? vue.Orientation is not ScrollOrientation.Horizontal && vue.ContentSize.Height > _cadre.Height + 0.5
+            : vue.Orientation is ScrollOrientation.Horizontal or ScrollOrientation.Both && vue.ContentSize.Width > _cadre.Width + 0.5;
+    }
+
+    public bool DefilerDe(float dx, float dy)
+    {
+        var (x, y) = (_defilX, _defilY);
+        double d = DeviceDisplay.Densite;
+        bool horizontal = ((IScrollView)Vue).Orientation is ScrollOrientation.Horizontal or ScrollOrientation.Both;
+        Defiler(_defilX + (horizontal ? dx / d : 0), _defilY + dy / d);
+        return x != _defilX || y != _defilY;
+    }
+
+    public void Rafraichir() => Salir();
 
     // ── Mesure et placement : la partie que fait le système de vues d'Android ───────────────
 
@@ -241,6 +323,8 @@ public sealed partial class Noeud : IViewHandler
     private SKRect _etendue;
     private SKRect _propre;
     private SKMatrix? _transformation;
+    private SKMatrix _monde = SKMatrix.Identity;
+    private double _opacite = 1;
     private bool _montree, _sale;
 
     private void Salir()
@@ -273,9 +357,17 @@ public sealed partial class Noeud : IViewHandler
         }
         double d = DeviceDisplay.Densite;
         double x0 = x + _cadre.X, y0 = y + _cadre.Y;
+        var avant = Pixels;
         Pixels = new SKRectI((int)Math.Round(x0 * d), (int)Math.Round(y0 * d), (int)Math.Round((x0 + _cadre.Width) * d), (int)Math.Round((y0 + _cadre.Height) * d));
+        var transforme = _transformation;
         _transformation = Transformation(Pixels, d);
         if (_transformation is { } m) monde = SKMatrix.Concat(monde, m);
+        if (avant != Pixels || !_montree) Perimer();
+        // La garde est sans la transformation du nœud : seuls ses parents la contiennent.
+        else if (transforme != _transformation || Vue.Opacity != _opacite) Parent?.Perimer();
+        // Un aplat est en pixels de l'écran.
+        if (Vue.Opacity < 1 && monde != _monde) Perimer();
+        (_monde, _opacite) = (monde, Vue.Opacity);
 
         var propre = monde.MapRect(Deborder(Pixels));
         if (sale || !_montree || propre != _propre)
@@ -301,16 +393,18 @@ public sealed partial class Noeud : IViewHandler
     private SKMatrix? Transformation(SKRectI r, double d)
     {
         var v = Vue;
-        if (v.TranslationX == 0 && v.TranslationY == 0 && v.Scale == 1 && v.ScaleX == 1 && v.ScaleY == 1 && v.Rotation == 0) return null;
+        double taille = v.Scale;
+        if (taille != 1 && Grandit) { taille = 1; Ecran.Animes.Add(this); }
+        if (v.TranslationX == 0 && v.TranslationY == 0 && taille == 1 && v.ScaleX == 1 && v.ScaleY == 1 && v.Rotation == 0) return null;
         float cx = r.Left + (float)(r.Width * v.AnchorX), cy = r.Top + (float)(r.Height * v.AnchorY);
-        var m = SKMatrix.CreateScale((float)(v.Scale * v.ScaleX), (float)(v.Scale * v.ScaleY), cx, cy);
+        var m = SKMatrix.CreateScale((float)(taille * v.ScaleX), (float)(taille * v.ScaleY), cx, cy);
         if (v.Rotation != 0) m = SKMatrix.Concat(SKMatrix.CreateRotationDegrees((float)v.Rotation, cx, cy), m);
         return SKMatrix.Concat(SKMatrix.CreateTranslation((float)(v.TranslationX * d), (float)(v.TranslationY * d)), m);
     }
 
     private void EffacerSousArbre()
     {
-        if (_montree) Ecran.Abimer(_propre);
+        if (_montree) { Ecran.Abimer(_propre); Perimer(); }
         _montree = false;
         foreach (var enfant in Enfants) enfant.EffacerSousArbre();
     }
@@ -319,6 +413,7 @@ public sealed partial class Noeud : IViewHandler
     public void NoterContenu()
     {
         _sale = false;
+        Perimer();
         if (_montree) Ecran.Abimer(_propre);
     }
 
@@ -329,6 +424,7 @@ public sealed partial class Noeud : IViewHandler
     {
         if (!_montree || !_etendue.IntersectsWith(zone)) return;
         double opacite = Vue.Opacity;
+        if (opacite < 1 && Fondu) { opacite = 1; Ecran.Animes.Add(this); }
         if (opacite < 1 && !Ecran.AvecTextures)
         {
             DessinerVoile(canvas, opacite);
@@ -339,18 +435,15 @@ public sealed partial class Noeud : IViewHandler
 
     private void DessinerDedans(SKCanvas canvas, SKRect zone, double opacite = 1)
     {
-        Ecran.Dessins++;
         int etat = canvas.SaveCount;
         if (opacite < 1)
         {
             using var voile = new SKPaint { Color = SKColors.White.WithAlpha((byte)(opacite * 255)) };
             canvas.SaveLayer(voile);
         }
-        else if (_transformation is not null || Rogne) canvas.Save();
+        else if (_transformation is not null) canvas.Save();
         if (_transformation is { } m) canvas.Concat(m);
-        Peindre(canvas);
-        if (Rogne) canvas.ClipRect(Pixels);
-        foreach (var enfant in Enfants) enfant.Dessiner(canvas, zone);
+        Rejouer(canvas, zone);
         canvas.RestoreToCount(etat);
     }
 
@@ -359,8 +452,6 @@ public sealed partial class Noeud : IViewHandler
     {
         if (!_montree || !_etendue.IntersectsWith(zone)) return;
         if (Ecran.ToutRedessiner) _toileAJour = false;
-        _voile?.Dispose();
-        _voile = null;
         PreparerToile();
         foreach (var enfant in Enfants) enfant.RefaireToiles(zone);
     }

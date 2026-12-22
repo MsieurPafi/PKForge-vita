@@ -69,3 +69,4 @@ lib/System.Threading.ThreadPool.dll
 lib/System.Text.Encoding.Extensions.dll
 lib/System.Runtime.Loader.dll
 lib/System.Reflection.Emit.Lightweight.dll
+lib/System.Numerics.Vectors.dll

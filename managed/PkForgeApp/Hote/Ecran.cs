@@ -15,9 +15,13 @@ public static class Ecran
     public static bool PlacementAFaire { get; set; } = true;
     public static bool PositionsAFaire { get; set; } = true;
     public static readonly List<Noeud> ASalir = [];
+    /// <summary>Les vues dessinées opaques ou à leur taille le temps d'une animation (Economie.cs).</summary>
+    public static readonly HashSet<Noeud> Animes = [];
+    /// <summary>La hauteur donnée à la page, en pixels : moins que l'écran quand le clavier est ouvert.</summary>
+    public static int HauteurUtile { get; set; } = DeviceDisplay.Hauteur;
 
     // Compteurs d'une image, remis à zéro par Image().
-    public static int Mesures, Placements, Dessins, Toiles, AuCpu;
+    public static int Mesures, Placements, Dessins, Rejoues, Toiles, AuCpu;
     public static double ToilesMs;
 
     private static readonly List<SKRect> Zones = [];
@@ -97,7 +101,8 @@ public static class Ecran
 
     public static Bilan Image()
     {
-        (Mesures, Placements, Dessins, Toiles, ToilesMs) = (0, 0, 0, 0, 0);
+        (Mesures, Placements, Dessins, Rejoues, Toiles, ToilesMs) = (0, 0, 0, 0, 0, 0);
+        if (Animes.Count > 0) Animes.RemoveWhere(n => n.FinirAnimation());
         long t0 = Stopwatch.GetTimestamp();
         double d = DeviceDisplay.Densite;
         // Une mise en page peut en demander une autre (SizeChanged) : quelques tours au plus.
@@ -105,7 +110,7 @@ public static class Ecran
         {
             PlacementAFaire = false;
             PositionsAFaire = true;
-            double l = DeviceDisplay.Largeur / d, h = DeviceDisplay.Hauteur / d;
+            double l = DeviceDisplay.Largeur / d, h = HauteurUtile / d;
             Racine.Vue.Measure(l, h);
             Racine.Vue.Arrange(new Rect(0, 0, l, h));
         }
@@ -135,6 +140,7 @@ public static class Ecran
 
         long t3 = Stopwatch.GetTimestamp();
         var canvas = _scene.Canvas;
+        canvas.RestoreToCount(1); // une erreur a pu couper l'image d'avant
         float surface = 0;
         foreach (var zone in zones)
         {

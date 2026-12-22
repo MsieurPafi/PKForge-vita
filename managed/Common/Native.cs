@@ -46,7 +46,24 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern int Record(System.IntPtr surface, System.IntPtr canvas);
 
-    /// <summary>Boutons enfoncés de la Vita (SceCtrlButtons) ; 0 en G0.</summary>
+    /// <summary>
+    /// Le prochain changement de la manette ou du tactile (host/entrees.c), dans quatre int :
+    /// genre (1 boutons, 2 doigt posé, 3 déplacé, 4 levé), boutons ou doigt, x, y. 0 si la file est vide.
+    /// </summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
-    public static extern uint PadButtons();
+    public static extern int InputNext(System.IntPtr evenement);
+
+    /// <summary>Ouvre le clavier du système. Négatif en cas d'échec.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int KeyboardOpen(string initial, int numeric, int multiline, int maxLength);
+
+    /// <summary>À appeler à chaque image, clavier ouvert : 1 texte changé, 2 Entrée, 4 fermé, 8 taille ; bits 16 et plus, le haut du clavier.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int KeyboardPoll();
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern string KeyboardText();
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void KeyboardClose();
 }

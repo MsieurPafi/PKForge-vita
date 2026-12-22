@@ -137,8 +137,26 @@ public static class Programme
         bool change = modele.Status == "Trainer switched.";
         PkProbe.Out.Log($"fiche du dresseur : {(change ? "modifiee" : "ECHEC")} ({modele.Status})");
         Ecran.Capturer("ui-9-dresseur.png");
+        // Run 48 : cette fenêtre plantait en se fermant. Sur la Vita le clavier s'ouvre pour de
+        // vrai ; en G0, PKPROBE_CLAVIER tape un nom et le valide.
+        Jouer("ouvrir la saisie du nom", 2, PadButton.Up, PadButton.A);
+        Calmer("saisie", 30_000);
+        PkProbe.Out.Log($"saisie du nom : {(Clavier.Champ is null ? "clavier ferme" : "clavier ouvert")}, page haute de {Ecran.HauteurUtile} ({modele.Status})");
+        Ecran.Capturer("ui-11-saisie.png");
+        if (Clavier.Champ is not null) Jouer("annuler la saisie", 1, PadButton.B);
+        Calmer("saisie fermee", 30_000);
+        bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
+        PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
         Jouer("fermer la fiche", 2, PadButton.B);
         Calmer("fin", 30_000);
+
+        // Le tactile : un appui sur une case, puis un glissement dans le panneau d'édition.
+        Glisser("toucher une case", new SKPoint(200, 230), new SKPoint(200, 230));
+        Calmer("toucher", 30_000);
+        Ecran.Capturer("ui-12-toucher.png");
+        Glisser("glisser dans le panneau", new SKPoint(720, 400), new SKPoint(720, 200));
+        Calmer("glisser", 30_000);
+        Ecran.Capturer("ui-13-glisser.png");
 
         // Toutes les boîtes, puis un second tour : la mémoire doit monter une fois, pas deux.
         for (int tour = 1; tour <= 2; tour++)
@@ -155,7 +173,7 @@ public static class Programme
         Rapport["repos_images_dessinees"] = dessinees;
         PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
         PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
-        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
         // --boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.
@@ -221,6 +239,8 @@ public static class Programme
         DispatcherVita.Instance.Echeances();
         Horloge.Instance.Image();
         VsyncLoop.Image();
+        Clavier.Image();
+        Tactile.Image();
         return Ecran.Image();
     }
 
@@ -273,6 +293,8 @@ public static class Programme
             double ms = Vite.Ms(t);
             Ecran.Bilan b = Tour();
             action.Add(ms + b.TotalMs);
+            // Run 48 : un appui à 6 s dans un tour de boîtes, sans moyen de savoir où il est passé.
+            if (ms + b.TotalMs > 500) Decrire($"  appui {i + 1} ({bouton}) : code de PKForge {ms:F0} ms, puis image", b);
             if (b.Dessinee) reponse.Add(b);
             s_manette.DispatchRelease(bouton);
             long apres = Stopwatch.GetTimestamp();
@@ -294,46 +316,40 @@ public static class Programme
         foreach (var (vue, c) in toiles.OrderByDescending(x => x.Value.Ms).Take(4)) PkProbe.Out.Log($"    toile {vue} : {c.N} fois, {c.Ms / c.N:F1} ms");
     }
 
+    /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>
+    private static void Glisser(string nom, SKPoint de, SKPoint vers)
+    {
+        long t = Stopwatch.GetTimestamp();
+        Tactile.Poser(0, de.X, de.Y);
+        for (int i = 1; i <= 5 && de != vers; i++)
+        {
+            Tour();
+            Tactile.Deplacer(0, de.X + (vers.X - de.X) * i / 5, de.Y + (vers.Y - de.Y) * i / 5);
+        }
+        Tactile.Lever(0, vers.X, vers.Y);
+        Tour();
+        PkProbe.Out.Log($"{nom} : {Vite.Ms(t):F1} ms");
+    }
+
     private static Ecran.Bilan Moyenne(List<Ecran.Bilan> l) => new(true, l.Average(b => b.PlacementMs), l.Average(b => b.PositionsMs), l.Average(b => b.ToilesMs),
         l.Average(b => b.DessinMs), l.Average(b => b.AffichageMs), (int)l.Average(b => b.Mesures), (int)l.Average(b => b.Placements), (int)l.Average(b => b.Dessins),
         (int)Math.Round(l.Average(b => b.Toiles)), l.Average(b => b.Surface));
-
-    // SceCtrlButtons -> boutons de PKForge (croix = A, rond = B, comme la confirmation en Europe).
-    private static readonly (uint Masque, PadButton Bouton)[] Boutons =
-    [
-        (0x4000, PadButton.A), (0x2000, PadButton.B), (0x8000, PadButton.X), (0x1000, PadButton.Y),
-        (0x0008, PadButton.Start), (0x0001, PadButton.Select), (0x0100, PadButton.L), (0x0200, PadButton.R),
-        (0x0010, PadButton.Up), (0x0040, PadButton.Down), (0x0080, PadButton.Left), (0x0020, PadButton.Right),
-    ];
-    private const uint Repetables = 0x0010 | 0x0040 | 0x0080 | 0x0020;
 
     /// <summary>L'écran piloté à la main, dix minutes au plus. START + SELECT pour finir.</summary>
     private static void Libre()
     {
         PkProbe.Out.Log("a toi : croix = A, rond = B, carre = X, triangle = Y ; START + SELECT pour finir");
-        long t = Stopwatch.GetTimestamp(), repete = 0;
-        uint avant = 0;
+        long t = Stopwatch.GetTimestamp();
         while (Vite.Ms(t) < 600_000)
         {
-            uint tenus = PkProbe.Out.OnMono ? PkProbe.Native.PadButtons() : 0;
-            if ((tenus & 0x9) == 0x9) return;
-            uint nouveaux = tenus & ~avant, relaches = avant & ~tenus;
-            avant = tenus;
-            // Une direction (ou L/R sur un écran qui tourne ses pages) tenue se répète, comme sur Android.
-            uint repetables = Repetables | (s_manette.TopPagesWithShoulders ? 0x0300u : 0);
-            if (nouveaux != 0) repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2 / 5;
-            else if ((tenus & repetables) != 0 && Stopwatch.GetTimestamp() > repete)
-            {
-                nouveaux = tenus & repetables;
-                repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 12;
-            }
-            foreach (var (masque, bouton) in Boutons)
-            {
-                if ((nouveaux & masque) != 0) s_manette.Dispatch(bouton);
-                if ((relaches & masque) != 0) s_manette.DispatchRelease(bouton);
-            }
-            if (!Tour().Dessinee) Thread.Sleep(4);
+            if (!Entrees.Traiter(s_manette)) { Bilan(); return; }
+            bool dessinee = false;
+            Garde.Essayer("image", () => dessinee = Tour().Dessinee);
+            if (!dessinee) Thread.Sleep(4);
         }
+        Bilan();
         PkProbe.Out.Log("dix minutes ecoulees : fin");
     }
+
+    private static void Bilan() => PkProbe.Out.Log($"a la main : {Entrees.Appuis} appuis, {Garde.Erreurs} erreurs d'ecran");
 }

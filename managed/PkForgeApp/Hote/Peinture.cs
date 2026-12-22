@@ -8,7 +8,7 @@ namespace PKForge.App.Hote;
 
 public sealed partial class Noeud
 {
-    private enum Genre { Cadre, Texte, Bouton, Champ, Image, Boite, Toile, Forme }
+    private enum Genre { Cadre, Texte, Bouton, Champ, Image, Boite, Toile, Forme, Progres }
     private Genre _genre;
 
     private void Choisir() => _genre = Vue switch
@@ -19,6 +19,7 @@ public sealed partial class Noeud
         ITextButton => Genre.Bouton,
         IEntry or IEditor or IPicker => Genre.Champ,
         IImage => Genre.Image,
+        IProgress => Genre.Progres,
         IShapeView => Genre.Forme,
         ICrossPlatformLayout or IStackNavigationView or ILayout => Genre.Cadre,
         _ => Inconnu(Vue),
@@ -45,6 +46,7 @@ public sealed partial class Noeud
     private void EnregistrerToile(SKImageInfo info)
     {
         _toileAJour = true;
+        Perimer();
         LacherToile();
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var vue = (ISKCanvasView)Vue;
@@ -91,20 +93,22 @@ public sealed partial class Noeud
 
     private void DessinerVoile(SKCanvas canvas, double opacite)
     {
+        // Pas canvas.TotalMatrix : dans l'enregistrement d'un parent, elle ignore les siens.
+        var parents = Parent?._monde ?? SKMatrix.Identity;
         if (_voile is null)
         {
             _voileBords = SKRectI.Intersect(SKRectI.Ceiling(_etendue, true), new SKRectI(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
             if (_voileBords.Width <= 0 || _voileBords.Height <= 0) return;
             using var enregistreur = new SKPictureRecorder();
             var dedans = enregistreur.BeginRecording(_voileBords);
-            dedans.Concat(canvas.TotalMatrix); // _etendue compte les transformations des parents
+            dedans.Concat(parents); // _etendue compte les transformations des parents
             DessinerDedans(dedans, _voileBords);
             using var peinture = enregistreur.EndRecording();
             _voile = AuCpu(peinture, _voileBords.Width, _voileBords.Height, _voileBords.Left, _voileBords.Top);
         }
         using var pinceau = new SKPaint { Color = SKColors.White.WithAlpha((byte)(opacite * 255)) };
         int etat = canvas.Save();
-        canvas.ResetMatrix();
+        if (!parents.IsIdentity && parents.TryInvert(out var inverse)) canvas.Concat(inverse);
         canvas.DrawImage(_voile, _voileBords.Left, _voileBords.Top, pinceau);
         canvas.RestoreToCount(etat);
     }
@@ -141,7 +145,8 @@ public sealed partial class Noeud
     {
         LacherToile();
         _voile?.Dispose();
-        (_voile, _toileAJour) = (null, false);
+        _garde?.Dispose();
+        (_voile, _garde, _stable, _toileAJour) = (null, null, 0, false);
         foreach (var enfant in Enfants) enfant.Relacher();
     }
 
@@ -164,6 +169,8 @@ public sealed partial class Noeud
                 return new Size(image.Width * k, image.Height * k);
             case Genre.Boite:
                 return new Size(double.IsInfinity(largeur) ? 40 : Math.Min(40, largeur), double.IsInfinity(hauteur) ? 40 : Math.Min(40, hauteur));
+            case Genre.Progres:
+                return new Size(double.IsInfinity(largeur) ? 40 : largeur, 4);
             default:
                 return Size.Zero;
         }
@@ -309,6 +316,13 @@ public sealed partial class Noeud
                 Fond(canvas, r, new Coins(coin.TopLeft, coin.TopRight, coin.BottomRight, coin.BottomLeft), Vue.Background);
                 if (boite.Color is { } plein) Fond(canvas, r, new Coins(coin.TopLeft, coin.TopRight, coin.BottomRight, coin.BottomLeft), new SolidPaint(plein));
                 break;
+            case Genre.Progres:
+                var progres = (IProgress)Vue;
+                Fond(canvas, r, default, Vue.Background ?? new SolidPaint(Colors.White.WithAlpha(0.2f)));
+                float fait = r.Width * (float)Math.Clamp(progres.Progress, 0, 1);
+                using (var rempli = new SKPaint { Color = (progres.ProgressColor ?? Colors.White).ToSKColor() })
+                    canvas.DrawRect(r.Left, r.Top, fait, r.Height, rempli);
+                break;
             case Genre.Forme:
                 var forme = (IShapeView)Vue;
                 Bordure(canvas, r, forme.Shape, forme.Fill, forme.Stroke, forme.StrokeThickness);
@@ -329,7 +343,10 @@ public sealed partial class Noeud
                 var texte = (ITextStyle)Vue;
                 var vide = Vue is InputView { Text: null or "" } saisie ? saisie.PlaceholderColor ?? texte.TextColor?.WithAlpha(0.5f) : texte.TextColor;
                 var alignement = Vue is ITextAlignment a ? a.HorizontalTextAlignment : TextAlignment.Start;
+                bool saisi = Vue is ITextInput ouvert && ReferenceEquals(Clavier.Champ, ouvert);
+                if (saisi && Clavier.Remplace) SurlignerTexte(canvas, r);
                 PeindreTexte(canvas, vide, alignement, Vue is Editor ? TextAlignment.Start : TextAlignment.Center);
+                if (saisi && !Clavier.Remplace && Vue is Entry && alignement == TextAlignment.Start) PeindreCurseur(canvas, r, texte.TextColor);
                 // Le trait sous le champ, comme EditText.
                 using (var souligne = new SKPaint { Color = (texte.TextColor ?? Colors.White).WithAlpha(0.45f).ToSKColor() })
                     canvas.DrawRect(r.Left, r.Bottom - (float)DeviceDisplay.Densite * 3, r.Width, Math.Max(1, (float)DeviceDisplay.Densite), souligne);
@@ -343,6 +360,21 @@ public sealed partial class Noeud
                 else Fond(canvas, r, default, Vue.Background);
                 break;
         }
+    }
+
+    // Le texte entier sélectionné : la prochaine touche le remplace.
+    private void SurlignerTexte(SKCanvas canvas, SKRect r)
+    {
+        float x = r.Left + (float)(Marge.Left * DeviceDisplay.Densite);
+        using var fond = new SKPaint { Color = new SKColor(0x4a, 0x90, 0xe2, 0xa0) };
+        canvas.DrawRect(x, r.Top + 4, Math.Min(Texte(r.Width).Largeur, r.Right - x), r.Height - 8, fond);
+    }
+
+    private void PeindreCurseur(SKCanvas canvas, SKRect r, Color? couleur)
+    {
+        float largeur = Vue is InputView { Text: null or "" } ? 0 : Texte(r.Width).Largeur;
+        using var trait = new SKPaint { Color = (couleur ?? Colors.White).ToSKColor() };
+        canvas.DrawRect(Math.Min(r.Right - 3, r.Left + (float)(Marge.Left * DeviceDisplay.Densite) + largeur + 1), r.Top + 6, 2, r.Height - 12, trait);
     }
 
     private static readonly SKSamplingOptions Lisse = new(SKFilterMode.Linear, SKMipmapMode.None);

@@ -16,7 +16,7 @@ add_custom_command(
   DEPENDS "${SYSTEM_NATIVE_A}" "${PKPROBE_ROOT}/tools/gen-pinvoke-table.sh"
   COMMENT "table P/Invoke statique")
 
-add_executable(pkprobe main.c pinvoke.c empreinte.c dlopen_guard.c "${PINVOKE_TABLE}")
+add_executable(pkprobe main.c pinvoke.c empreinte.c entrees.c dlopen_guard.c "${PINVOKE_TABLE}")
 target_include_directories(pkprobe PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${RUNTIME_SRC}/native/public")
