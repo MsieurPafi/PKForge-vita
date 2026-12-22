@@ -114,7 +114,17 @@ public static class Program
         // Fin d'image. GPU : envoi des commandes (compté dans la peinture) puis swap EGL.
         Func<double> present = gr == null
             ? () => Present(pixmap!)
-            : () => { var t = Stopwatch.StartNew(); gr.Flush(); Native.GpuSwap(); return t.Elapsed.TotalMilliseconds; };
+            : () =>
+            {
+                var t = Stopwatch.StartNew();
+                gr.Flush();
+                double flush = t.Elapsed.TotalMilliseconds;
+                gr.Submit(true); // attendre le GPU : le reste est le travail du GPU lui-même
+                double submit = t.Elapsed.TotalMilliseconds - flush;
+                Native.GpuSwap();
+                s_flushMs += flush; s_submitMs += submit;
+                return t.Elapsed.TotalMilliseconds;
+            };
 
         // 4. Première peinture, à froid (JIT/interpréteur, caches de glyphes de Skia).
         sw.Restart();
@@ -203,6 +213,10 @@ public static class Program
 
     record struct Result(double Fps, double Paint, double Present);
 
+    // U2 : découpe de l'affichage au GPU, flush (préparation des commandes par Ganesh,
+    // côté CPU) et attente du GPU (submit synchrone).
+    static double s_flushMs, s_submitMs;
+
     static Result Frames(string name, int maxFrames, double maxMs, Action<int> paint, Func<double> present)
     {
         var total = Stopwatch.StartNew();
@@ -218,6 +232,9 @@ public static class Program
             n++;
         }
         double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;
+        if (s_flushMs + s_submitMs > 0)
+            Out.Log($"  {name} : flush {s_flushMs / n:F1} ms, attente du GPU {s_submitMs / n:F1} ms par image");
+        s_flushMs = s_submitMs = 0;
         Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
         return new Result(fps, paintMs / n, presentMs / n);
     }

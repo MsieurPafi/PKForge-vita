@@ -1,5 +1,42 @@
 # Journal
 
+## 22/12/2026 — Run console 16 : la scène en C tient en 19 ms au GPU, le C# reste à 0,2 i/s
+
+**Commit** `7186413`, eboot sha256 `32525b21…`. Pas de crash, aucun nouveau dump, `frame.png` identique au run 15 (juste). Le run a duré 10 min 48 (voir plus bas).
+
+```
+gpu : memoire utilisateur libre 104 Mo avant le pilote, 31 Mo apres le contexte
+skia GPU : fond et planche (2 moities) en textures en 381.2 ms
+skia GPU : 360 icones en textures separees en 14694.7 ms
+statique (textures) : 5 images en 21934 ms, 0.2 i/s (peinture 773.4 ms, affichage 3611.7 ms par image)
+defilement (textures) : 7 images en 30669 ms, 0.2 i/s (peinture 772.1 ms, affichage 3608.1 ms par image)
+memoire : GC 4 Mo, processus 60 Mo
+U2: LENT
+```
+
+| ms par image | 333 CPU | 333 GPU | 444 CPU | 444 GPU |
+|---|---|---|---|---|
+| clear | 2,44 | 2,02 | 1,81 | 1,49 |
+| dégradé | 95,8 | 3,95 | 70,5 | 2,12 |
+| image bilinéaire | 225,9 | 2,29 | 166,7 | 1,65 |
+| image plus proche voisin | 58,0 | 2,29 | 43,0 | 1,65 |
+| 360 icônes (planche en 2 textures) | 155,0 | 16,8 | 120,3 | 12,4 |
+| 360 icônes en textures séparées | 148,6 | 53,7 | 114,6 | 38,1 |
+| 30 lignes de texte | 36,3 | 8,3 | 26,8 | 6,6 |
+| **scène** | 552,2 | 25,2 | 416,7 | **19,2** |
+
+- **En C, le GPU tient le repère** : la scène complète (fond, voile, 360 icônes, texte) en 19,2 ms à 444 MHz, environ 52 i/s, et 25 ms à 333 MHz.
+- Un atlas (une planche) vaut trois fois mieux que des textures séparées : 12 ms contre 38 ms.
+- **Mémoire** : le pilote prend 73 Mo (104 Mo libres avant, 31 Mo après), comme dans love-vita (K9).
+- **En C#, l'« affichage » (flush et swap) reste à 3,6 s par image**, même avec les icônes en textures : l'hypothèse du run 15 est réfutée. Quelque chose dans ce que dessinent `BankOverviewPaint` et `StoragePaint` coûte très cher au GPU. Suspects : clip arrondi antialiasé, chemins courbes, pointillés, rectangles arrondis à dégradé.
+- 388 s sans log au démarrage du banc : chaque sous-image de la planche redécodait le PNG entier (`sk_image_new_from_encoded` décode à la demande). Corrigé.
+
+## 22/12/2026 — Run 17 préparé : quelle primitive coûte au GPU
+
+- Banc C : six mesures de plus, avec les primitives des peintres, pour 12 cartes : `rrect` (60 rectangles arrondis antialiasés), `rrect-grad` (dégradé à 3 arrêts), `clip` (clip arrondi antialiasé et image), `chemin` (bannière courbe), `pointilles` et `contour`. Le premier passage de chaque mesure est chronométré à part, pour voir la compilation des shaders (K13 de love-vita).
+- La planche est décodée une seule fois.
+- SkiaProbe découpe l'affichage GPU en flush (travail de Ganesh au CPU) et attente du GPU (submit synchrone).
+
 ## 22/12/2026 — Run console 15 : Skia dessine au GPU sur la Vita
 
 **Commit** `87b742d`, eboot sha256 `a80553c5…` (5 676 585 octets). Pas de crash, aucun nouveau dump. Avec l'accord de Côme, `skia.json` et `frame.png` (périmés, du run 12) ont été effacés avant le run.

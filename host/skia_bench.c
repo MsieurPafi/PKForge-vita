@@ -15,6 +15,9 @@
 #include "include/c/sk_font.h"
 #include "include/c/sk_image.h"
 #include "include/c/sk_paint.h"
+#include "include/c/sk_path.h"
+#include "include/c/sk_patheffect.h"
+#include "include/c/sk_rrect.h"
 #include "include/c/sk_shader.h"
 #include "include/c/sk_surface.h"
 #include "include/c/sk_typeface.h"
@@ -32,6 +35,9 @@
 typedef void (*BenchFn) (sk_canvas_t *canvas, int frame);
 
 static sk_paint_t *g_grad, *g_veil, *g_plain, *g_text;
+// Primitives des peintres de PKForge.Chrome (run 17).
+static sk_paint_t *g_fill, *g_rgrad, *g_dash, *g_stroke;
+static sk_path_t *g_banner;
 static sk_image_t *g_wall, *g_sheet;
 // GPU : la planche (480×4110) dépasse la texture maximale du SGX (4096, run
 // 15) ; elle est coupée en deux textures à la ligne d'icônes 68 (y = 2040).
@@ -215,6 +221,124 @@ bench_scene (sk_canvas_t *c, int f)
 	bench_text (c, f);
 }
 
+// Les primitives que BankOverviewPaint et StoragePaint emploient, pour 12
+// cartes de boîte (run 16 : au GPU, la vue en C# passe 3,6 s par image dans
+// le flush, alors que les mesures ci-dessus tiennent en 19 ms).
+static void
+card_rect (int i, sk_rect_t *r)
+{
+	float x = 12.0f + (float) (i % 4) * 236.0f, y = 96.0f + (float) (i / 4) * 150.0f;
+	r->left = x;
+	r->top = y;
+	r->right = x + 224.0f;
+	r->bottom = y + 140.0f;
+}
+
+static void
+rrect_of (sk_rrect_t *rr, const sk_rect_t *r, float rad)
+{
+	sk_rrect_set_rect_xy (rr, r, rad, rad);
+}
+
+// 5 rectangles arrondis antialiasés par carte (cadre, puits, teinte, plaque, puce).
+static void
+bench_rrect (sk_canvas_t *c, int f)
+{
+	static const float rad[5] = { 18, 12, 10, 8, 3 };
+	sk_rrect_t *rr = sk_rrect_new ();
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		for (int k = 0; k < 5; k++) {
+			sk_rect_t q = { r.left + k * 6 + (f & 1), r.top + k * 6, r.right - k * 6, r.bottom - k * 6 };
+			rrect_of (rr, &q, rad[k]);
+			sk_paint_set_color (g_fill, 0xC0204060u + (unsigned) (k * 0x101010));
+			sk_canvas_draw_rrect (c, rr, g_fill);
+		}
+	}
+	sk_rrect_delete (rr);
+}
+
+// Un rectangle arrondi rempli d'un dégradé à 3 arrêts par carte (StoragePaint).
+static void
+bench_rrect_gradient (sk_canvas_t *c, int f)
+{
+	sk_rrect_t *rr = sk_rrect_new ();
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		r.left += (float) (f & 1);
+		rrect_of (rr, &r, 18);
+		sk_canvas_draw_rrect (c, rr, g_rgrad);
+	}
+	sk_rrect_delete (rr);
+}
+
+// Clip arrondi antialiasé puis le fond de la carte dedans (StoragePaint l. 73).
+static void
+bench_clip (sk_canvas_t *c, int f)
+{
+	sk_rrect_t *rr = sk_rrect_new ();
+	sk_sampling_options_t s;
+	memset (&s, 0, sizeof (s));
+	s.fFilter = LINEAR_SK_FILTER_MODE;
+	sk_rect_t src = { 0, 0, 256, 256 };
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		r.left += (float) (f & 1);
+		rrect_of (rr, &r, 25);
+		sk_canvas_save (c);
+		sk_canvas_clip_rrect_with_operation (c, rr, INTERSECT_SK_CLIPOP, true);
+		sk_canvas_draw_image_rect (c, g_wall, &src, &r, &s, g_plain);
+		sk_canvas_restore (c);
+	}
+	sk_rrect_delete (rr);
+}
+
+// Un chemin courbe antialiasé rempli par carte (bannière, l. 244 et 280).
+static void
+bench_path (sk_canvas_t *c, int f)
+{
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		sk_canvas_save (c);
+		sk_canvas_translate (c, r.left + (float) (f & 1), r.top);
+		sk_canvas_draw_path (c, g_banner, g_fill);
+		sk_canvas_restore (c);
+	}
+}
+
+// Un contour pointillé arrondi par carte (l. 187), et un contour plein.
+static void
+bench_dash (sk_canvas_t *c, int f)
+{
+	sk_rrect_t *rr = sk_rrect_new ();
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		r.left += (float) (f & 1);
+		rrect_of (rr, &r, 18);
+		sk_canvas_draw_rrect (c, rr, g_dash);
+	}
+	sk_rrect_delete (rr);
+}
+
+static void
+bench_stroke (sk_canvas_t *c, int f)
+{
+	sk_rrect_t *rr = sk_rrect_new ();
+	for (int i = 0; i < 12; i++) {
+		sk_rect_t r;
+		card_rect (i, &r);
+		r.left += (float) (f & 1);
+		rrect_of (rr, &r, 18);
+		sk_canvas_draw_rrect (c, rr, g_stroke);
+	}
+	sk_rrect_delete (rr);
+}
+
 // Fin d'image : rien en raster ; au GPU, envoi des commandes et swap EGL.
 typedef void (*EndFn) (void);
 static EndFn g_end;
@@ -228,10 +352,16 @@ static void
 run (const char *name, sk_surface_t *surface, BenchFn fn, double (*now) (void), const char *tag)
 {
 	sk_canvas_t *c = sk_surface_get_canvas (surface);
-	fn (c, 0); // premier passage : caches de glyphes, pipelines, textures
+	// Premier passage, mesuré à part : caches de glyphes, pipelines, textures,
+	// et au GPU la compilation des shaders (150 à 200 ms chacun, love-vita K13).
+	double t = now ();
+	fn (c, 0);
 	if (g_end)
 		g_end ();
-	double t = now ();
+	if (g_end)
+		gpu_wait ();
+	double first = now () - t;
+	t = now ();
 	for (int f = 0; f < FRAMES; f++) {
 		fn (c, f);
 		if (g_end)
@@ -240,7 +370,19 @@ run (const char *name, sk_surface_t *surface, BenchFn fn, double (*now) (void), 
 	if (g_end)
 		gpu_wait (); // le GPU a fini les images comptées
 	double ms = (now () - t) / FRAMES;
-	probe_log ("skia natif [%s] %-10s : %7.2f ms par image", tag, name, ms);
+	probe_log ("skia natif [%s] %-10s : %7.2f ms par image (premiere %.1f ms)", tag, name, ms, first);
+}
+
+// sk_image_new_from_encoded décode à la demande : sans copie décodée, chaque
+// sous-image redécode toute la planche (run 16 : 388 s pour 360 icônes).
+static sk_image_t *
+decoded (sk_image_t *img)
+{
+	if (!img)
+		return NULL;
+	sk_image_t *r = sk_image_make_raster_image (img);
+	sk_image_unref (img);
+	return r;
 }
 
 // Charge les données une fois. 0 si tout est là.
@@ -260,11 +402,43 @@ load_data (void)
 		sk_paint_set_shader (g_veil, shader);
 		sk_shader_unref (shader);
 		g_plain = sk_paint_new ();
+		g_fill = sk_paint_new ();
+		sk_paint_set_antialias (g_fill, true);
+		sk_paint_set_color (g_fill, 0xC0306090u);
+		g_rgrad = sk_paint_new ();
+		sk_paint_set_antialias (g_rgrad, true);
+		sk_point_t gp[2] = { { 0, 0 }, { 0, 140 } };
+		sk_color_t gc[3] = { 0xFF203040u, 0xEB203040u, 0x78203040u };
+		float gpos[3] = { 0, 0.55f, 1 };
+		shader = sk_shader_new_linear_gradient (gp, gc, gpos, 3, CLAMP_SK_SHADER_TILEMODE, NULL);
+		sk_paint_set_shader (g_rgrad, shader);
+		sk_shader_unref (shader);
+		g_dash = sk_paint_new ();
+		sk_paint_set_antialias (g_dash, true);
+		sk_paint_set_style (g_dash, STROKE_SK_PAINT_STYLE);
+		sk_paint_set_stroke_width (g_dash, 2.5f);
+		sk_paint_set_color (g_dash, 0xFFF0C040u);
+		float iv[2] = { 18, 12 };
+		sk_path_effect_t *pe = sk_path_effect_create_dash (iv, 2, 0);
+		sk_paint_set_path_effect (g_dash, pe);
+		sk_path_effect_unref (pe);
+		g_stroke = sk_paint_new ();
+		sk_paint_set_antialias (g_stroke, true);
+		sk_paint_set_style (g_stroke, STROKE_SK_PAINT_STYLE);
+		sk_paint_set_stroke_width (g_stroke, 1.5f);
+		sk_paint_set_color (g_stroke, 0xFF80C0FFu);
+		g_banner = sk_path_new ();
+		sk_path_move_to (g_banner, 0, 0);
+		sk_path_line_to (g_banner, 180, 0);
+		sk_path_cubic_to (g_banner, 200, 0, 210, 12, 224, 24);
+		sk_path_line_to (g_banner, 224, 30);
+		sk_path_cubic_to (g_banner, 160, 34, 60, 34, 0, 30);
+		sk_path_close (g_banner);
 		g_text = sk_paint_new ();
 		sk_paint_set_antialias (g_text, true);
 		sk_paint_set_color (g_text, 0xFFFFFFFFu);
-		g_raster.wall = load_image ("ui/wallpaper.png");
-		g_raster.sheet = load_image ("ui/icons.png");
+		g_raster.wall = decoded (load_image ("ui/wallpaper.png"));
+		g_raster.sheet = decoded (load_image ("ui/icons.png"));
 		sk_typeface_t *face = sk_typeface_create_from_file ("fonts/MPLUSRounded1c-Bold.ttf", 0);
 		g_font = sk_font_new_with_values (face, 26.0f, 1.0f, 0.0f);
 		if (!face)
@@ -289,6 +463,12 @@ run_all (sk_surface_t *surface, double (*now) (void), const char *tag)
 	run ("icones-sep", surface, bench_icons_separate, now, tag);
 	run ("texte", surface, bench_text, now, tag);
 	run ("scene", surface, bench_scene, now, tag);
+	run ("rrect", surface, bench_rrect, now, tag);
+	run ("rrect-grad", surface, bench_rrect_gradient, now, tag);
+	run ("clip", surface, bench_clip, now, tag);
+	run ("chemin", surface, bench_path, now, tag);
+	run ("pointilles", surface, bench_dash, now, tag);
+	run ("contour", surface, bench_stroke, now, tag);
 }
 
 int
