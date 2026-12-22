@@ -129,6 +129,15 @@ public static class Programme
         Calmer("Save data", 30_000);
         Ecran.Capturer("ui-8-save-data.png");
         Jouer("fermer Save data", 1, PadButton.B);
+        // Run 47 : la fiche du dresseur (Name puis Trainer) ne s'enregistrait plus, faute de mémoire.
+        Jouer("ouvrir la fiche du dresseur", 1, PadButton.Y);
+        Jouer("fiche du dresseur", 2, PadButton.A, PadButton.Down);
+        Jouer("changer le dresseur", 1, PadButton.A);
+        Calmer("dresseur", 60_000);
+        bool change = modele.Status == "Trainer switched.";
+        PkProbe.Out.Log($"fiche du dresseur : {(change ? "modifiee" : "ECHEC")} ({modele.Status})");
+        Ecran.Capturer("ui-9-dresseur.png");
+        Jouer("fermer la fiche", 2, PadButton.B);
         Calmer("fin", 30_000);
 
         // L'écran au repos ne doit rien redessiner.
@@ -137,7 +146,7 @@ public static class Programme
         Rapport["repos_images_dessinees"] = dessinees;
         PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
         PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
-        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : posee ? "R1: OK" : "R1: ECHEC, Pokemon non pose");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
         // --boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.
@@ -149,6 +158,7 @@ public static class Programme
                 Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
                 Calmer(nom, 30_000);
                 Ecran.Capturer($"bouton-{nom}.png");
+                Memoire(nom);
             }
         if (args.Contains("--libre")) Libre();
         return 0;
@@ -172,6 +182,17 @@ public static class Programme
         File.Delete(Path.Combine("data", "boites.out.sav")); // celle du lancement d'avant : le scénario vérifie la sienne
         File.WriteAllBytes(copie, sav.Write().ToArray());
         return copie;
+    }
+
+    /// <summary>
+    /// Ce qui reste en mémoire une fois les déchets ramassés : un chiffre qui monte d'un bouton
+    /// à l'autre est une fuite (run 47). En G0, avec PKPROBE_MALLOC_STATS=1.
+    /// </summary>
+    private static void Memoire(string quand)
+    {
+        long avant = PkProbe.Out.ProcessMemory();
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        PkProbe.Out.Log($"memoire apres {quand} : {avant / 1048576} Mo, {PkProbe.Out.ProcessMemory() / 1048576} Mo sans les dechets, dont GC {GC.GetTotalMemory(false) / 1048576} Mo");
     }
 
     /// <summary>Un tour de boucle : ce que ferait l'app en continu.</summary>

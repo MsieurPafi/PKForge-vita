@@ -1,5 +1,41 @@
 # Journal
 
+## 22/12/2026 — Run console 47 : prise, pose et sauvegarde marchent, une modification échoue faute de mémoire
+
+Un seul lancement, code 0, aucun nouveau dump, `emerald.sav` inchangée (sha256). Scénario complet : `R1: OK`, huit captures allumées, `save de travail ecrite (Moved.)`, 0 P/Invoke refusé. Puis environ 77 s à la main. Avis de Côme : « pour une première mouture sans trop de polish c'est très bien ». Validés sur la console : SHA-256 et l'aplatissement du fantôme (`patches/pkforge/0003`). Le patch `runtime/0026` n'a pas eu à servir (aucun P/Invoke absent), il n'est donc pas prouvé.
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur (24) | 99 ms | 321 ms |
+| Images d'animation | 36 ms (28 i/s) | |
+| Changement de boîte (8) | 124 ms | 296 ms |
+| Prendre un Pokémon, puis le déplacer | 293 ms, puis 181 ms | 217 ms |
+| Images avec un Pokémon pris | 41 ms, contre environ 165 au run 46 | |
+| Poser (écrit la save) | 256 ms | |
+| Tools, 1re ouverture comprise | 567 ms | 1 754 ms |
+| Menu du Pokémon, 1re ouverture | 701 ms, puis une image à 1,9 s | |
+| Save data, 1re ouverture | 993 ms, puis une image à 0,75 s | |
+| Tout premier curseur | 3 122 ms, dont 1,5 s de shaders par image | |
+| De `Main` à la première image | 17,5 s | |
+
+**Une modification de la fiche du dresseur a échoué** (Côme : « une erreur comme quoi je manquais de mémoire »). Elle n'est que dans `data/logs/pkforge.log` :
+
+```
+ERROR [edit] Edit aborted (EditTrainer)
+System.OutOfMemoryException … at PKForge.Engine.Expansion.ExpansionFormat.ReadBlock(…) … at PKForge.Engine.WriteSafety.CheckWriteSafety(…)
+```
+
+- PKForge a refusé l'écriture et l'app a continué.
+- **Cause : le tas de 144 Mo est presque plein.** Il est à 132 Mo à la fin du scénario, dont 48 de .dll décompressées et 37 de tas managé. L'écriture demande un tableau de quelques dizaines de Ko ; sgen réclame alors une section de 1 Mo alignée sur 1 Mo (`LOS_SECTION_SIZE`), introuvable dans ce qui reste. Déduit du code et des chiffres, pas observé directement.
+- **Pas de fuite trouvée :** sous qemu-arm, ouvrir la fiche, la modifier et la fermer trois fois laisse la mémoire à 82 Mo (sans les .dll, projetées du disque).
+- **Correction :** le tas passe à 168 Mo. La console gardait 42 Mo libres hors du tas pendant tout le run, il en resterait 18. Le scénario modifie maintenant la fiche du dresseur. OK en G0 et sous qemu-arm, **pas encore vérifié sur la console**.
+
+À la main, le log signale aussi des sprites absents (le pack n'est pas installé) et « dessin de ProgressBar » non fait. Les textures vivantes montent de 106 à 262 et la CDRAM libre descend à 60 Mo : à surveiller sur une longue partie.
+
+### Run 48 préparé
+
+7 fichiers à remplacer par rapport au run 47 (eboot, six .dll). Un seul lancement, scénario puis écran à la main. Attendu : `fiche du dresseur : modifiee (Trainer switched.)`, neuf captures, `R1: OK`, au moins 10 Mo libres en mémoire principale. **Échec :** `ERREUR` à l'ouverture du GPU, un dump, `OutOfMemoryException` dans `pkforge.log`.
+
 ## 22/12/2026 — Run console 46 : l'écran des boîtes s'affiche sur la Vita
 
 Eboot d232d60c…, commit 035806d. **Côme voit l'écran et le pilote.** 46.1 : scénario complet, `R1: OK`, cinq captures à 100 % de pixels allumés, 0 passe hors écran, des `DrawArrays` dans tous les compteurs. Save inchangée (sha256). Côme trouve le scénario rapide.

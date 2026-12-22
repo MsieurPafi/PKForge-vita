@@ -45,6 +45,9 @@ int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.s
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
 #endif
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #ifdef __vita__
 static void tls_probe (void);
 #endif
@@ -72,8 +75,10 @@ static void tls_probe (void);
 // love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
 #ifdef PKPROBE_HAVE_AOT
 // AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
-// 96 Mo sur la console (run 44, D33). Le reste va au pilote et aux textures.
-int _newlib_heap_size_user = 144 * 1024 * 1024;
+// environ 130 Mo une fois ses écrans ouverts, dont 48 de .dll décompressées
+// (run 47, D33). À 144 Mo, sgen ne trouvait plus de bloc de 1 Mo aligné et une
+// modification a échoué, avec 42 Mo libres hors du tas.
+int _newlib_heap_size_user = 168 * 1024 * 1024;
 #else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
@@ -310,7 +315,8 @@ icall_log (MonoString *msg)
 	mono_free (s);
 }
 
-// Mémoire utilisée par le processus, en octets (RSS en G0).
+// Mémoire utilisée par le processus, en octets. En G0, RSS, ou avec
+// PKPROBE_MALLOC_STATS=1 ce que la Vita compterait : malloc et tas managé.
 static int64_t
 icall_system_memory_used (void)
 {
@@ -320,6 +326,13 @@ icall_system_memory_used (void)
 	struct mallinfo mi = mallinfo ();
 	return (int64_t) mi.uordblks;
 #else
+#ifdef __GLIBC__
+	if (getenv ("PKPROBE_MALLOC_STATS")) {
+		struct mallinfo2 mi = mallinfo2 ();
+		extern int64_t mono_gc_get_heap_size (void);
+		return (int64_t) (mi.uordblks + mi.hblkhd) + mono_gc_get_heap_size ();
+	}
+#endif
 	long pages = 0, resident = 0;
 	FILE *f = fopen ("/proc/self/statm", "r");
 	if (!f)

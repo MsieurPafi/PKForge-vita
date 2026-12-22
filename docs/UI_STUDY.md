@@ -211,9 +211,13 @@ La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (2
 
 ## 4. Après le portage d'un écran complet (D33)
 
-La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`). Elle est validée en G0 et sous qemu-arm ; **La vitesse est mesurée sur la console**, le reste de l'estimation est à compléter. Les runs 44 et 45 ont donné un écran noir (aucun dessin envoyé), leurs temps ne comptent pas ; **le run 46 affiche l'écran** : 0,10 s du bouton à l'image pour le curseur, 0,12 s pour changer de boîte, 0,67 s pour ouvrir le menu d'un Pokémon.
+La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`) : boîtes, panneau d'édition, Tools, menu d'un Pokémon, Save data, fiche du dresseur, prise et pose, écriture d'une copie de la save. Côme l'a pilotée aux runs 46 et 47.
 
-**Ce que ça a coûté :** moins d'une heure de travail de ma part jusqu'au paquet prêt pour la console, runtime et Skia à recompiler compris, et environ 1 900 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle.
+**Vitesse (run 47, 444 MHz) :** 0,10 s du bouton à l'image pour le curseur, 0,12 s pour changer de boîte, animations à 28 i/s. Le défaut visible est la première fois : 1 à 3 s à la première ouverture d'un écran, en partie des shaders à compiler, et 17,5 s de `Main` à la première image. Pour un curseur, MAUI compte pour environ 40 ms (mise en page et positions), le dessin et l'affichage pour 55.
+
+**Mémoire :** 132 Mo de tas à la fin du scénario, dont 48 de .dll. C'est la limite la plus proche : une écriture a échoué au run 47 avec 144 Mo de tas (corrigé à 168, à vérifier).
+
+**Ce que ça a coûté :** environ deux heures de travail de ma part, cinq runs console compris (44 à 47, dont 46 en deux lancements), et environ 2 000 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle. Les estimations de R2 et R3 datent du même calcul et sont sans doute trop hautes aussi.
 
 **Ce qui manque pour le reste de l'app en R1 :**
 
@@ -226,6 +230,17 @@ La vue des boîtes de PKForge tourne avec le vrai MAUI et ses sources d'origine 
 | Images | pack de sprites d'environ 600 Mo | faible : le préinstaller |
 | Sons, cris | `GameSound`, `CryService` | faible |
 | Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
-| Mémoire | 160 Mo de tas, environ 30 Mo libres attendus | **le vrai risque**, avec la vitesse |
+| Mémoire | 132 Mo utilisés sur 168, environ 18 Mo libres hors du tas | **le vrai risque** : grosses saves, pack de sprites, longues sessions |
+| Premières ouvertures et démarrage | shaders, JIT restant, 17,5 s de démarrage | moyenne : garder les shaders compilés, élargir le profil AOT |
 
-**Ce qui décidera entre R1 et R3 :** le temps entre un bouton et l'image, le temps du premier affichage, et la mémoire libre, tous à mesurer avec une image vraiment affichée (run 46). L'effort n'est plus l'argument contre l'UI d'origine.
+### Recommandation après le run 47 : R1, l'UI d'origine
+
+Elle remplace celle du §3, écrite avant l'AOT, le GPU et cet écran.
+
+- **Ce qui écartait R1 est tombé :** elle s'affiche au GPU, répond en 0,1 s et n'a pas demandé de réécrire les vues.
+- **R3 coûterait plus maintenant :** il faudrait concevoir et écrire une UI, et perdre ce qui n'est pas dans le cœur. Elle serait plus rapide et plus légère, et resterait le repli si la mémoire ne suffit pas.
+- **R1 suit les versions de PKForge**, puisque les vues sont reprises telles quelles.
+- **Estimation du reste :** cinq à dix séances comme celle-ci, avec un ou deux runs console chacune. C'est une extrapolation d'un seul écran, pas une mesure : les autres écrans se compilent, mais la plupart n'ont jamais été ouverts.
+- **À faire en premier**, parce que ça peut encore faire changer d'avis : la mémoire avec le pack de sprites et une grosse save.
+
+Le choix reste celui de Côme.

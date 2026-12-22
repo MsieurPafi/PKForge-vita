@@ -289,5 +289,5 @@
 - **SHA-256 :** PKForge garde l'empreinte de chaque save écrite, donc poser un Pokémon la demande (run 46). `host/empreinte.c` fournit cette seule empreinte. Comme zlib, c'est à la limite de la règle 8 (« pas de crypto ») : à confirmer par Côme.
 - **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
 - **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
-- **Mémoire :** le tas newlib est à 144 Mo avec `AOT=1 GPU=1` (128 avant). Sous qemu-arm, j'avais estimé le besoin à 130 Mo et mis 160 ; la console en utilise 96 (run 44).
+- **Mémoire :** le tas newlib est à 168 Mo avec `AOT=1 GPU=1` (128 avant D33, 144 aux runs 45 à 47). À 144, une modification a échoué au run 47 : 132 Mo pris à la fin du scénario. Suite possible si ça ne suffit pas : alléger les .dll, dont PKHeX.Core (19 Mo) et ses ressources.
 - **Copies de textures en arrière-plan :** coupées dans le pilote depuis le run 45, après le plantage du run 44. `PKPROBE_GL_ASYNC_TEX=1` les remet.
