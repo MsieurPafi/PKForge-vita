@@ -39,6 +39,11 @@ function(pkprobe_link_skia target skia_build nm)
     target_sources(${target} PRIVATE "${gpu}")
     target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA_GPU=1)
     set_property(SOURCE "${bench}" APPEND PROPERTY COMPILE_DEFINITIONS PKPROBE_HAVE_SKIA_GPU=1)
+    # Compteurs GL (host/gpu.c, run 18) : appels de Skia enveloppés.
+    foreach(fn glTexImage2D glTexSubImage2D glCompileShader glLinkProgram glBufferData glBufferSubData
+               glDrawArrays glDrawElements glReadPixels glUseProgram glBindTexture glFlush glFinish)
+      target_link_options(${target} PRIVATE "-Wl,--wrap=${fn}")
+    endforeach()
   endif()
   target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_SKIA=1)
   # L'API C (dans libskia) appelle skottie, sksg… qui rappellent libskia : un groupe.

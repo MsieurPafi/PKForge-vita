@@ -99,6 +99,7 @@ public static class Program
             surface = SKSurface.Create(gr, rt, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888);
             if (surface == null) { Out.Log("U2: ECHEC, SKSurface.Create sur le framebuffer 0 a echoue"); return 1; }
             report["gpu"] = 1;
+            s_gpu = true;
             report["gpu_context_ms"] = sw.Elapsed.TotalMilliseconds;
             Out.Log($"rendu : GPU (Ganesh GLES2), contexte en {sw.Elapsed.TotalMilliseconds:F1} ms");
         }
@@ -216,9 +217,11 @@ public static class Program
     // U2 : découpe de l'affichage au GPU, flush (préparation des commandes par Ganesh,
     // côté CPU) et attente du GPU (submit synchrone).
     static double s_flushMs, s_submitMs;
+    static bool s_gpu;
 
     static Result Frames(string name, int maxFrames, double maxMs, Action<int> paint, Func<double> present)
     {
+        if (s_gpu) Native.GpuStats(0); // remise à zéro (logue ce qui précède : préparation, première image)
         var total = Stopwatch.StartNew();
         var sw = new Stopwatch();
         double paintMs = 0, presentMs = 0;
@@ -233,7 +236,10 @@ public static class Program
         }
         double fps = n * 1000.0 / total.Elapsed.TotalMilliseconds;
         if (s_flushMs + s_submitMs > 0)
+        {
             Out.Log($"  {name} : flush {s_flushMs / n:F1} ms, attente du GPU {s_submitMs / n:F1} ms par image");
+            Native.GpuStats(n);
+        }
         s_flushMs = s_submitMs = 0;
         Out.Log($"{name} : {n} images en {total.Elapsed.TotalMilliseconds:F0} ms, {fps:F1} i/s (peinture {paintMs / n:F1} ms, affichage {presentMs / n:F1} ms par image)");
         return new Result(fps, paintMs / n, presentMs / n);

@@ -168,6 +168,17 @@ icall_gpu_init (void)
 	return -1;
 }
 
+// Logue les compteurs GL pour <frames> images et les remet à zéro (run 18).
+static void
+icall_gpu_stats (int32_t frames)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_stats_log ("managé", frames);
+#else
+	(void) frames;
+#endif
+}
+
 // Affiche l'image GPU et rend le temps du swap en ms.
 static double
 icall_gpu_swap (void)
@@ -487,6 +498,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
+	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {

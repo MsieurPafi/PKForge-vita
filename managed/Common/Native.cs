@@ -34,4 +34,8 @@ public static class Native
     /// <summary>U2 : affiche l'image GPU (eglSwapBuffers). Renvoie la durée en ms.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern double GpuSwap();
+
+    /// <summary>U2 : logue les compteurs des appels GL de Skia (« gl [managé] par image »), pour frames images, puis les remet à zéro.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void GpuStats(int frames);
 }

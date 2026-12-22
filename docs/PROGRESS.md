@@ -1,5 +1,35 @@
 # Journal
 
+## 22/12/2026 — Run console 17 : les 3,6 s sont dans gr.Flush(), au CPU
+
+**Commit** `dcf816f`, eboot sha256 `b4b21c43…`. Lancé sans nouvel accord : Côme a dit que la console était libre « pour le moment ». Pas de crash, aucun nouveau dump, `frame.png` identique aux runs 15 et 16. Le démarrage du banc ne prend plus 388 s.
+
+| ms par image (première image) | 444 CPU | 444 GPU |
+|---|---|---|
+| texte | 26,7 (31) | 6,6 (**3 582**) |
+| scène | 413,8 | 19,5 (19,8) |
+| rrect (60 rectangles arrondis) | 86,7 | 6,1 |
+| rrect-grad | 96,8 | 4,6 |
+| clip arrondi + image | 144,1 | 3,1 |
+| chemin courbe | 9,0 | 4,0 |
+| pointillés | 16,4 | 7,3 |
+| contour | 13,9 | 1,8 |
+
+```
+statique : flush 3619.2 ms, attente du GPU 1.1 ms par image
+defilement : flush 4133.6 ms, attente du GPU 0.5 ms par image
+raster seul : flush 2.4 ms, attente du GPU 0.5 ms par image
+```
+
+- **Le GPU attend 1 ms par image : les 3,6 s sont du CPU, dans `gr.Flush()`**, donc pendant que Ganesh prépare et envoie ses commandes au pilote.
+- Chaque primitive des peintres, seule, est rapide au GPU (moins de 8 ms pour 12 cartes).
+- La première image de texte au GPU coûte 3,6 s à 444 MHz (contre 1,7 s à 333 MHz, où d'autres shaders ont été compilés avant). Les premières images coûtent 50 à 300 ms à 333 MHz, le temps de compiler les shaders (K13).
+
+## 22/12/2026 — Run 18 préparé : compteurs des appels GL
+
+- `host/gpu.c` enveloppe (`--wrap`) les appels GL de Skia : `glTexImage2D`, `glTexSubImage2D`, `glCompileShader`, `glLinkProgram`, `glBufferData`, `glBufferSubData`, `glDrawArrays`, `glDrawElements`, `glReadPixels`, `glUseProgram`, `glBindTexture`, `glFlush` et `glFinish`. Pour chacun, le nombre d'appels et le temps CPU. Une ligne `gl [mesure] par image : …` suit chaque mesure du banc, et chaque passe de SkiaProbe (`Native.GpuStats`).
+- En G0 (Mesa), la vue de PKForge fait 273 `glDrawArrays` et 69 changements de programme par image, et 13 programmes à la première image. Le run 18 dira lequel de ces appels coûte sur le pilote de la Vita.
+
 ## 22/12/2026 — Run console 16 : la scène en C tient en 19 ms au GPU, le C# reste à 0,2 i/s
 
 **Commit** `7186413`, eboot sha256 `32525b21…`. Pas de crash, aucun nouveau dump, `frame.png` identique au run 15 (juste). Le run a duré 10 min 48 (voir plus bas).

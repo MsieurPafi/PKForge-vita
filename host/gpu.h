@@ -19,3 +19,7 @@ typedef struct {
 	void *fn;
 } GpuGlEntry;
 extern const GpuGlEntry probe_gl_table[];
+
+// Compteurs des appels GL enveloppés (--wrap, run 18) : logue une ligne
+// « gl [label] par image : … » pour <frames> images, puis remet à zéro.
+void gpu_stats_log (const char *label, int frames);

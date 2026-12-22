@@ -10,6 +10,7 @@
 // G0 : Mesa, plateforme « surfaceless » et un pbuffer de la même taille.
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef __vita__
 #define __psp2__ 1 // eglplatform.h de PVR : types natifs de la Vita
@@ -202,4 +203,117 @@ gpu_finish (void)
 {
 	if (g_state > 0)
 		glFinish ();
+}
+
+// ---------------------------------------------------------------------------
+// Compteurs GL (run 18). Les appels de Skia aux fonctions GL de base sont des
+// liens directs : on les enveloppe (--wrap) pour compter les appels et leur
+// durée côté CPU. Le run 17 a montré 3,6 s par image dans gr.Flush(), au CPU,
+// pour la vue de PKForge en C#, alors que le GPU n'attendait que 1 ms.
+
+#define GL_STATS(X) \
+	X (glTexImage2D, (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, GLenum g, GLenum h, const void *i), (a, b, c, d, e, f, g, h, i)) \
+	X (glTexSubImage2D, (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void *i), (a, b, c, d, e, f, g, h, i)) \
+	X (glCompileShader, (GLuint a), (a)) \
+	X (glLinkProgram, (GLuint a), (a)) \
+	X (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d)) \
+	X (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d)) \
+	X (glDrawArrays, (GLenum a, GLint b, GLsizei c), (a, b, c)) \
+	X (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d)) \
+	X (glReadPixels, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void *g), (a, b, c, d, e, f, g)) \
+	X (glUseProgram, (GLuint a), (a)) \
+	X (glBindTexture, (GLenum a, GLuint b), (a, b)) \
+	X (glFlush, (void), ()) \
+	X (glFinish, (void), ())
+
+enum {
+#define X(name, params, args) STAT_##name,
+	GL_STATS (X)
+#undef X
+	STAT_COUNT
+};
+
+static const char *stat_names[STAT_COUNT] = {
+#define X(name, params, args) #name,
+	GL_STATS (X)
+#undef X
+};
+
+static unsigned g_calls[STAT_COUNT];
+static double g_ms[STAT_COUNT];
+static unsigned long long g_tex_bytes; // pixels envoyés par TexImage/TexSubImage (4 octets supposés)
+
+static double
+stat_now (void)
+{
+	struct timespec ts;
+	clock_gettime (CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+#define X(name, params, args) \
+	void __real_##name params;
+GL_STATS (X)
+#undef X
+
+#define WRAP_SIMPLE(name, params, args) \
+	void __wrap_##name params \
+	{ \
+		double t = stat_now (); \
+		__real_##name args; \
+		g_ms[STAT_##name] += stat_now () - t; \
+		g_calls[STAT_##name]++; \
+	}
+
+void
+__wrap_glTexImage2D (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLint f, GLenum g, GLenum h, const void *i)
+{
+	double t = stat_now ();
+	__real_glTexImage2D (a, b, c, d, e, f, g, h, i);
+	g_ms[STAT_glTexImage2D] += stat_now () - t;
+	g_calls[STAT_glTexImage2D]++;
+	if (i)
+		g_tex_bytes += (unsigned long long) d * e * 4;
+}
+
+void
+__wrap_glTexSubImage2D (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void *i)
+{
+	double t = stat_now ();
+	__real_glTexSubImage2D (a, b, c, d, e, f, g, h, i);
+	g_ms[STAT_glTexSubImage2D] += stat_now () - t;
+	g_calls[STAT_glTexSubImage2D]++;
+	g_tex_bytes += (unsigned long long) e * f * 4;
+}
+
+WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
+WRAP_SIMPLE (glLinkProgram, (GLuint a), (a))
+WRAP_SIMPLE (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d))
+WRAP_SIMPLE (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d))
+WRAP_SIMPLE (glDrawArrays, (GLenum a, GLint b, GLsizei c), (a, b, c))
+WRAP_SIMPLE (glDrawElements, (GLenum a, GLsizei b, GLenum c, const void *d), (a, b, c, d))
+WRAP_SIMPLE (glReadPixels, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void *g), (a, b, c, d, e, f, g))
+WRAP_SIMPLE (glUseProgram, (GLuint a), (a))
+WRAP_SIMPLE (glBindTexture, (GLenum a, GLuint b), (a, b))
+WRAP_SIMPLE (glFlush, (void), ())
+WRAP_SIMPLE (glFinish, (void), ())
+
+void
+gpu_stats_log (const char *label, int frames)
+{
+	char line[1024];
+	int n = snprintf (line, sizeof (line), "gl [%s] par image :", label);
+	if (frames < 1)
+		frames = 1;
+	for (int i = 0; i < STAT_COUNT && n < (int) sizeof (line) - 64; i++) {
+		if (!g_calls[i])
+			continue;
+		n += snprintf (line + n, sizeof (line) - n, " %s %.1f (%.2f ms)", stat_names[i] + 2,
+			(double) g_calls[i] / frames, g_ms[i] / frames);
+	}
+	snprintf (line + n, sizeof (line) - n, " ; textures %.1f Ko", (double) g_tex_bytes / 1024.0 / frames);
+	probe_log ("%s", line);
+	memset (g_calls, 0, sizeof (g_calls));
+	memset (g_ms, 0, sizeof (g_ms));
+	g_tex_bytes = 0;
 }

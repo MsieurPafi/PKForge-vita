@@ -361,6 +361,10 @@ run (const char *name, sk_surface_t *surface, BenchFn fn, double (*now) (void), 
 	if (g_end)
 		gpu_wait ();
 	double first = now () - t;
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	if (g_end)
+		gpu_stats_log ("premiere", 1); // remise à zéro, la première image à part
+#endif
 	t = now ();
 	for (int f = 0; f < FRAMES; f++) {
 		fn (c, f);
@@ -371,6 +375,10 @@ run (const char *name, sk_surface_t *surface, BenchFn fn, double (*now) (void), 
 		gpu_wait (); // le GPU a fini les images comptées
 	double ms = (now () - t) / FRAMES;
 	probe_log ("skia natif [%s] %-10s : %7.2f ms par image (premiere %.1f ms)", tag, name, ms, first);
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	if (g_end)
+		gpu_stats_log (name, FRAMES);
+#endif
 }
 
 // sk_image_new_from_encoded décode à la demande : sans copie décodée, chaque
