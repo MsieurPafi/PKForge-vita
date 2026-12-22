@@ -8,7 +8,8 @@
 # sans la console et ne valide rien (CLAUDE.md, règle 1) : ni les relocations de
 # vita-elf-create, ni l'arène VM, ni la mémoire, ni les temps.
 #
-# Usage : tools/g0-arm.sh build
+# Usage : tools/g0-arm.sh skia     (facultatif, avant build : ajoute SkiaProbe, en raster)
+#         tools/g0-arm.sh build
 #         tools/g0-arm.sh run interp|jit|aot <App> [args managés...]
 #         tools/g0-arm.sh profile <App> [args managés...]
 #            -> managed/<App>/<App>.aotprofile, repris par tools/build-aot.sh
@@ -21,11 +22,38 @@ SRC="$ROOT/build/vita/runtime-src"
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 SYSROOT=/usr/arm-linux-gnueabihf
 APPS="Hello Battery PkProbe"
+SKIA="$OUT/skia"
+LIBS="$OUT/armhf-libs"
+if [ -f "$SKIA/libSkiaSharp-stubs.a" ]; then APPS="$APPS SkiaProbe"; fi
+# shellcheck source=tools/appdata.sh
+. "$ROOT/tools/appdata.sh"
 log() { printf '[g0-arm] %s\n' "$*"; }
 # step <journal> <commande...> : sortie dans un journal, montrée en cas d'échec
 step() {
   local l="$OUT/$1.log"; shift
   "$@" > "$l" 2>&1 || { grep -E 'error|FAILED|undefined' "$l" | cut -c1-300 | head -20; tail -5 "$l" | cut -c1-300; exit 1; }
+}
+
+# Skia raster pour ARM, avec les bibliothèques armhf d'Ubuntu (rien n'est
+# installé sur le système : les .deb sont extraits dans build/).
+skia() {
+  local mirror=http://ports.ubuntu.com/ubuntu-ports suite idx pkg path sum
+  # shellcheck disable=SC1091
+  suite="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+  if [ ! -f "$LIBS/.done" ]; then
+    log "bibliothèques armhf ($suite)"
+    rm -rf "$LIBS"; mkdir -p "$LIBS/deb"
+    idx="$LIBS/deb/Packages"
+    curl -fsSL "$mirror/dists/$suite/main/binary-armhf/Packages.gz" | gunzip > "$idx"
+    for pkg in libfreetype-dev libpng-dev libexpat1-dev zlib1g-dev libbz2-dev libbrotli-dev; do
+      read -r path sum < <(awk -v p="$pkg" '$1=="Package:"{ok=($2==p)} ok&&$1=="Filename:"{f=$2} ok&&$1=="SHA256:"{print f, $2; exit}' "$idx")
+      curl -fsSL -o "$LIBS/deb/$pkg.deb" "$mirror/$path"
+      echo "$sum  $LIBS/deb/$pkg.deb" | sha256sum -c --quiet
+      dpkg-deb -x "$LIBS/deb/$pkg.deb" "$LIBS"
+    done
+    touch "$LIBS/.done"
+  fi
+  ARM=1 "$ROOT/tools/build-skia.sh"
 }
 
 build() {
@@ -62,13 +90,15 @@ build() {
     cp "$ROOT/managed/$a/bin/Release/net10.0/"*.dll "$OUT/app/"
   done
   cp "$ROOT"/managed/PkProbe/*.pk3 "$OUT/app/"
+  for a in $APPS; do copy_appdata "$a" "$OUT/app"; done
 
   AOT_CROSS="$OUT/aot/cross/mono/mini/mono-aot-cross" AOT_PREFIX=/usr/bin/arm-linux-gnueabihf- \
     "$ROOT/tools/build-aot.sh" "$OUT/app" "$OUT/aotobj"
 
   log "hôte"
   step host-configure cmake -S "$ROOT/host" -B "$OUT/host" "${tc[@]}" \
-    -DMONO_BUILD="$OUT/mono" -DNATIVE_BUILD="$OUT/native" -DPKPROBE_AOT_DIR="$OUT/aotobj" -DPKPROBE_AOT_PROFILER=ON
+    -DMONO_BUILD="$OUT/mono" -DNATIVE_BUILD="$OUT/native" -DPKPROBE_AOT_DIR="$OUT/aotobj" -DPKPROBE_AOT_PROFILER=ON \
+    -DPKPROBE_SKIA_DIR="$SKIA" "-DPKPROBE_SKIA_LIBS=$(printf '%s;' "$LIBS"/usr/lib/arm-linux-gnueabihf/lib{freetype,png,expat,z,bz2,brotlidec,brotlicommon}.a)stdc++"
   step host-build ninja -C "$OUT/host"
   log "terminé"
 }
@@ -102,7 +132,8 @@ profile() {
 
 case "${1:-}" in
   profile) shift; profile "$@" ;;
+  skia) skia ;;
   build) build ;;
   run) shift; run "$@" ;;
-  *) echo "usage : tools/g0-arm.sh build | run interp|jit|aot <App> [args] | profile <App> [args]" >&2; exit 1 ;;
+  *) echo "usage : tools/g0-arm.sh skia | build | run interp|jit|aot <App> [args] | profile <App> [args]" >&2; exit 1 ;;
 esac
