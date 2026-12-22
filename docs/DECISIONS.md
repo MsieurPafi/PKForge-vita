@@ -287,4 +287,5 @@
 - **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). À confirmer par Côme ; la règle elle-même n'est pas modifiée.
 - **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
 - **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
-- **Mémoire :** le tas newlib passe de 128 à 160 Mo avec `AOT=1 GPU=1`. Sous qemu-arm, le scénario demande 145 Mo (46 de malloc, 46 de mmap anonyme, 54 de fichiers), dont environ 15 que la Vita range ailleurs (arène du JIT, surfaces). L'eboot pèse 80 Mo une fois chargé, au lieu de 59 : on attend environ 30 Mo libres en fin de run.
+- **Mémoire :** le tas newlib est à 144 Mo avec `AOT=1 GPU=1` (128 avant). Sous qemu-arm, j'avais estimé le besoin à 130 Mo et mis 160 ; la console en utilise 96 (run 44).
+- **Copies de textures en arrière-plan :** coupées dans le pilote depuis le run 45, après le plantage du run 44. `PKPROBE_GL_ASYNC_TEX=1` les remet.

@@ -1,5 +1,41 @@
 # Journal
 
+## 22/12/2026 — Run console 44 : l'écran de PKForge tourne sur la Vita, puis le pilote plante
+
+Eboot 5f37806b…, AOT, GPU, 444 MHz, `PkForgeApp`. Le premier envoi s'était figé (FTP de la Vita, arrêt forcé de la console). Un seul lancement. Save inchangée (sha256).
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur (24) | 101 ms | 439 ms |
+| Curseur, tout redessiné (6) | 120 ms | 122 ms |
+| Changement de boîte (8) | 71 ms | 278 ms |
+| Ouvrir et fermer Tools (4) | 114 ms | 1 569 ms |
+| Premier Pokémon choisi | 2 266 ms | |
+
+```
+[  15931.8 ms depuis Main] maui_build 3461, app 303, ecran 2410, save_ouverte 3765, page_construite 3373, noeuds 518, premiere_image 2332
+[  32040.6]   1re image, moyenne : 124.7 ms = mise en page 37.3 + positions 11.2 + toiles 34.9 + dessin 19.2 + affichage 22.2 ; 24 mesures, 19 placements, 4 toiles, 85 noeuds dessines, 68 % de l'ecran
+[  32045.9]   99 images ensuite, moyenne : 46.7 ms = mise en page 0.0 + positions 0.0 + toiles 13.6 + dessin 1.4 + affichage 31.6 ; 1 toiles, 10 noeuds dessines, 39 % de l'ecran
+[  33962.8]   18 images ensuite, moyenne : 60.4 ms = mise en page 0.0 + positions 0.0 + toiles 34.7 + dessin 14.4 + affichage 11.3 ; 16 toiles, 119 noeuds dessines, 100 % de l'ecran
+```
+
+- **Les animations tournent à 21 i/s** (46,7 ms par image), contre 16,6 i/s en redessinant tout.
+- **Le coût de MAUI est mesuré** : 37 ms de mise en page par déplacement du curseur, quand le panneau change de Pokémon.
+- **16 s entre `Main` et la première image**, répartis sur presque toutes les étapes. Les premières fois (Tools, premier Pokémon) coûtent 1,5 à 2,3 s ; la part des shaders et celle du JIT ne sont pas séparées.
+- **Mémoire :** 26 Mo libres après le contexte GLES2 ; le tas utilise 96 Mo sur 160 à la première image.
+- **Plantage à 38,8 s**, après Tools : thread `OGLES2UltRuntime` du pilote, dans une copie de la libc de Sony, en écriture sur une adresse de CDRAM non mappée (DFAR 0x628fdf30). Le dump est incomplet, sans la pile de ce thread. Hypothèse, pas prouvée : une copie de texture en arrière-plan vers une texture déjà supprimée.
+- **Aucune capture** : le pilote refuse de relire une texture (`ReadPixels` de la scène).
+- Le menu du Pokémon, le repos et le pilotage à la main n'ont pas été atteints.
+
+### Run 45 préparé
+
+6 fichiers à remplacer par rapport au run 44. Tas à 144 Mo, capture par le tampon de l'écran, appels GL et mémoire libre logués à chaque étape.
+
+1. **45.1 :** copies de textures en arrière-plan coupées (`bDisableAsyncTextureOp`). Attendu : « copies de textures en arriere-plan coupees », `R1: OK`, cinq captures, puis l'écran à la main.
+2. **45.2, seulement si 45.1 plante :** la même chose avec `PKPROBE_GL_DEFER_DELETE=1`, les textures supprimées quatre images plus tard.
+
+**Échec :** un dump, un blocage, ou des étapes nettement plus lentes qu'au run 44.
+
 ## 22/12/2026 — L'écran des boîtes de PKForge en G0, et le run 44 préparé
 
 Décision : D33. Demande de Côme : porter un écran complet pour mesurer l'effort avant de choisir l'UI. App : `managed/PkForgeApp`.

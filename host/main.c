@@ -72,8 +72,8 @@ static void tls_probe (void);
 // love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
 #ifdef PKPROBE_HAVE_AOT
 // AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
-// environ 130 Mo (D33, mesuré sous qemu-arm), dont 45 Mo de .dll.
-int _newlib_heap_size_user = 160 * 1024 * 1024;
+// 96 Mo sur la console (run 44, D33). Le reste va au pilote et aux textures.
+int _newlib_heap_size_user = 144 * 1024 * 1024;
 #else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
@@ -363,6 +363,7 @@ icall_gpu_stats (int32_t frames)
 #else
 	(void) frames;
 #endif
+	probe_mem_log ("mesure");
 }
 
 // Affiche l'image GPU et rend le temps du swap en ms.

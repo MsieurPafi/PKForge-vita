@@ -221,6 +221,7 @@ public static class Programme
         }
         Ecran.SurToile = null;
         action.Sort();
+        if (PkProbe.Out.OnMono) PkProbe.Native.GpuStats(reponse.Count + suite.Count); // appels GL et mémoire libre
         PkProbe.Out.Log($"{nom} x{fois} : bouton a l'ecran {action[action.Count / 2]:F1} ms (pire {action[^1]:F1})");
         Rapport[nom] = new Dictionary<string, object> { ["median_ms"] = action[action.Count / 2], ["pire_ms"] = action[^1], ["suite_images"] = suite.Count };
         if (reponse.Count > 0) Decrire("  1re image, moyenne", Moyenne(reponse));

@@ -160,7 +160,11 @@ public static class Ecran
     {
         var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var image = new SKBitmap(info);
-        if (!_scene.ReadPixels(info, image.GetPixels(), image.RowBytes, 0, 0)) { PkProbe.Out.Log("ERREUR : relecture de l'ecran impossible"); return; }
+        // Run 44 : le pilote de la Vita refuse de relire une texture. On relit donc le tampon de
+        // l'écran, où la scène est recopiée, sans l'afficher.
+        _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        _gr?.Flush();
+        if (!_ecran.ReadPixels(info, image.GetPixels(), image.RowBytes, 0, 0)) { PkProbe.Out.Log("ERREUR : relecture de l'ecran impossible"); return; }
         using var png = image.Encode(SKEncodedImageFormat.Png, 100);
         File.WriteAllBytes(chemin, png.ToArray());
     }

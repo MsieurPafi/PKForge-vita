@@ -108,6 +108,13 @@ load_driver (void)
 	snprintf (hint.szGLES1, sizeof (hint.szGLES1), "%s/libGLESv1_CM.suprx", dir);
 	snprintf (hint.szGLES2, sizeof (hint.szGLES2), "%s/libGLESv2.suprx", dir);
 	snprintf (hint.szWindowSystem, sizeof (hint.szWindowSystem), "%s/libpvrPSP2_WSEGL.suprx", dir);
+	// Run 44 (D33) : plantage dans le thread « OGLES2UltRuntime » du pilote, qui
+	// copie les textures en arrière-plan, sur une adresse de CDRAM plus mappée.
+	// Skia supprime des textures peu après les avoir envoyées : on demande des
+	// copies synchrones. PKPROBE_GL_ASYNC_TEX=1 remet le comportement d'origine.
+	const char *async_tex = getenv ("PKPROBE_GL_ASYNC_TEX");
+	hint.bDisableAsyncTextureOp = !(async_tex && !strcmp (async_tex, "1"));
+	probe_log ("gpu : copies de textures en arriere-plan %s", hint.bDisableAsyncTextureOp ? "coupees" : "actives");
 	unsigned rv = PVRSRVCreateVirtualAppHint (&hint);
 	probe_log ("gpu : reglages du pilote, memoire %u Ko, parametres %u Ko, textures %u Ko en RAM et %u Ko en CDRAM (extension auto %d et %d)",
 		hint.ui32DriverMemorySize / 1024, hint.ui32ParamBufferSize / 1024, hint.ui32UNCTexHeapSize / 1024,
@@ -330,7 +337,7 @@ tex_find (GLuint id, int create)
 static GLuint g_next_id = FRESH_ID0;
 static unsigned g_draws, g_frame, g_swaps_fresh;
 static double g_ms_fresh;
-static struct { GLuint real; unsigned frame; } g_retired[64];
+static struct { GLuint real; unsigned frame; } g_retired[256];
 static unsigned g_nretired;
 static const GLenum fresh_params[4] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T };
 static const GLint fresh_defaults[4] = { GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR, GL_REPEAT, GL_REPEAT };
@@ -467,7 +474,15 @@ __wrap_glDeleteTextures (GLsizei n, const GLuint *t)
 		for (int u = 0; u < 16; u++)
 			if (g_bound[u] == t[i])
 				g_bound[u] = 0;
-		__real_glDeleteTextures (1, &real);
+		// PKPROBE_GL_DEFER_DELETE=1 (run 45) : rendue au pilote quelques images plus tard.
+		static int defer = -1;
+		if (defer < 0)
+			defer = getenv ("PKPROBE_GL_DEFER_DELETE") != NULL;
+		if (defer && real && g_nretired < sizeof (g_retired) / sizeof (g_retired[0])) {
+			g_retired[g_nretired].real = real;
+			g_retired[g_nretired++].frame = g_frame;
+		} else
+			__real_glDeleteTextures (1, &real);
 	}
 	double dt = stat_now () - start;
 	static int logged;
