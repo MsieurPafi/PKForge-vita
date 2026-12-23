@@ -208,3 +208,40 @@ Leviers Skia non mesurés, notés pour mémoire (`PLAN.md` §9) : surface au for
 **Après U2 (GPU par PVR_PSP2) :** R3 reste la recommandation, avec une précision. Sa couche de dessin peut être GLES2 sur PVR_PSP2, et Skia Ganesh peut y servir (scène en 19,5 ms), si l'UI garde ses textures fixes : planche d'icônes, atlas de texte rempli au chargement. Une « R1 tronquée » (les peintres de PKForge sans certains effets) demanderait l'AOT, plus de trouver et supprimer ce qui fait réécrire l'atlas de Skia à chaque image. C'est à tester, pas acquis.
 
 La condition sur l'AOT reste, pour toutes les options : la logique de PKForge (225 s pour la première analyse de légalité) en a besoin.
+
+## 4. Après le portage d'un écran complet (D33)
+
+La vue des boîtes de PKForge tourne sur la console avec le vrai MAUI et ses sources d'origine (`managed/PkForgeApp`) : boîtes, panneau d'édition, Tools, menu d'un Pokémon, Save data, fiche du dresseur, prise et pose, écriture d'une copie de la save. Côme l'a pilotée aux runs 46 et 47.
+
+**Vitesse (run 47, 444 MHz) :** 0,10 s du bouton à l'image pour le curseur, 0,12 s pour changer de boîte, animations à 28 i/s. Le défaut visible est la première fois : 1 à 3 s à la première ouverture d'un écran, en partie des shaders à compiler, et 17,5 s de `Main` à la première image. Pour un curseur, MAUI compte pour environ 40 ms (mise en page et positions), le dessin et l'affichage pour 55.
+
+**Mémoire :** 132 Mo de tas à la fin du scénario, dont 48 de .dll. C'est la limite la plus proche : une écriture a échoué au run 47 avec 144 Mo de tas (corrigé à 168, confirmé au run 48).
+
+**Ce que ça a coûté :** environ deux heures de travail de ma part, cinq runs console compris (44 à 47, dont 46 en deux lancements), et environ 2 000 lignes. La plus grande partie sert à toute l'app, pas à cet écran : les 223 fichiers de vues et de services se compilent déjà tous. Les 25 à 40 jours de R1 plus haut étaient donc très surestimés, parce qu'ils supposaient des handlers à écrire contrôle par contrôle. Les estimations de R2 et R3 datent du même calcul et sont sans doute trop hautes aussi.
+
+**Ce qui manque pour le reste de l'app en R1 :**
+
+| Chantier | Ampleur dans PKForge | Difficulté |
+|---|---|---|
+| Tactile | 38 `TapGestureRecognizer`, 44 fichiers avec toucher sur une toile | écrit (D36), vrai doigt à confirmer sur la console |
+| Saisie de texte | 15 `Entry`, 1 `Editor` | faite avec `sceImeOpen` (D36), validée au run 49 |
+| Listes et contrôles restants | 3 `CollectionView`, 2 `Switch`, 1 `RefreshView`, 3 `FlexLayout` | faible à moyenne, la virtualisation des listes surtout |
+| Ouvrir et enregistrer des fichiers | 5 `FilePicker`, 12 partages | faible : un explorateur de `ux0:` |
+| Images | petits sprites : faits (`assets.pak`, D35) ; pack de 600 Mo pour la Bank et le Poképark | faible : le préinstaller |
+| Réseau : images des objets, communauté, météo | coupé (D39) | images à livrer avec l'app, le reste demande les sockets de la Vita |
+| Sons, cris | `GameSound`, `CryService` | faible |
+| Libellés des boutons, tailles en 5 pouces | tous les écrans | faible, mais demande l'œil de Côme |
+| Mémoire | 132 Mo utilisés sur 168, environ 18 Mo libres hors du tas | **le vrai risque** : grosses saves, pack de sprites, longues sessions |
+| Premières ouvertures et démarrage | shaders, JIT restant, 17,5 s de démarrage | moyenne : garder les shaders compilés, élargir le profil AOT |
+
+### Recommandation après le run 47 : R1, l'UI d'origine
+
+Elle remplace celle du §3, écrite avant l'AOT, le GPU et cet écran.
+
+- **Ce qui écartait R1 est tombé :** elle s'affiche au GPU, répond en 0,1 s et n'a pas demandé de réécrire les vues.
+- **R3 coûterait plus maintenant :** il faudrait concevoir et écrire une UI, et perdre ce qui n'est pas dans le cœur. Elle serait plus rapide et plus légère, et resterait le repli si la mémoire ne suffit pas.
+- **R1 suit les versions de PKForge**, puisque les vues sont reprises telles quelles.
+- **Estimation du reste :** cinq à dix séances comme celle-ci, avec un ou deux runs console chacune. C'est une extrapolation d'un seul écran, pas une mesure : les autres écrans se compilent, mais la plupart n'ont jamais été ouverts.
+- **À faire en premier**, parce que ça peut encore faire changer d'avis : la mémoire avec le pack de sprites et une grosse save.
+
+**Côme a choisi R1 le 22/12/2026 (D34).**

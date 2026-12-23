@@ -22,10 +22,11 @@ OUT="$ROOT/build/g0arm"
 SRC="$ROOT/build/vita/runtime-src"
 PACK="$ROOT/external/packs/android-arm/runtimes/android-arm"
 SYSROOT=/usr/arm-linux-gnueabihf
-APPS="Hello Battery PkProbe"
+# APPS="PkForgeApp" pour ne builder qu'une app.
+APPS="${APPS:-Hello Battery PkProbe}"
 SKIA="$OUT/skia"
 LIBS="$OUT/armhf-libs"
-if [ -f "$SKIA/libSkiaSharp-stubs.a" ]; then APPS="$APPS SkiaProbe"; fi
+if [ -f "$SKIA/libSkiaSharp-stubs.a" ] && [ "$APPS" = "Hello Battery PkProbe" ]; then APPS="$APPS SkiaProbe"; fi
 # shellcheck source=tools/appdata.sh
 . "$ROOT/tools/appdata.sh"
 log() { printf '[g0-arm] %s\n' "$*"; }

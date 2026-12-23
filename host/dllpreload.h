@@ -10,9 +10,17 @@
 // Rend leur nombre, 0 si la liste n'existe pas.
 int dllpreload_start (const char *list);
 
-// Contenu de <path> (malloc, à libérer par l'appelant) s'il est ou va être
+// Contenu de <path> (à libérer avec dllpreload_release) s'il est ou va être
 // préchargé, NULL sinon : l'appelant lit alors le fichier lui-même.
 void *dllpreload_take (const char *path, size_t *length);
 
 // Fichiers préchargés mais jamais demandés (liste périmée).
 int dllpreload_unused (void);
+
+// Libère un contenu rendu par dllpreload_take ou alloué par malloc.
+void dllpreload_release (void *p);
+
+// Octets rangés dans la mémoire contiguë de la Vita, hors du tas.
+size_t dllpreload_arena_used (void);
+
+void probe_log (const char *fmt, ...);

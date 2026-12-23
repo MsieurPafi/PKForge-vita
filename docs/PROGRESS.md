@@ -1,5 +1,329 @@
 # Journal
 
+## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
+
+Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.
+
+| | Run 51 | Run 53 |
+|---|---|---|
+| Déplacement du curseur (médiane) | 99 ms | 73 ms |
+| Déplacement dans le menu | 130 ms | 67 ms |
+| Ouvrir le menu du Pokémon | 1 132 ms | 941 ms |
+| Ouvrir le Pokédex pour créer | 13 219 ms | 907 ms |
+| Démarrage (`total_depuis_main`) | 14,5 s | 14,2 s |
+
+- **D41 et `patches/skia/0003`, validés.** Pendant la partie, l'image médiane est entre 31 et 57 ms.
+- **D37, validé :** 100 à 490 ms de préparation, puis 6 à 10 images en 160 à 180 ms.
+- **Mémoire :** 12 Mo libres au plus bas.
+- **Ce qui reste lent :** 81 tours de plus de 200 ms. Souvent le premier dessin d'une fenêtre (400 à 770 ms), parfois le code de PKForge (jusqu'à 2,3 s) ou le JIT (165 méthodes dans un tour de 1,6 s ; 2 102 en tout).
+- **Côme :** « C'est pas parfait mais c'est déjà énormément mieux !!!! »
+
+```
+[ 115028.7] R1: OK
+[  29783.7] curseur x24 : bouton a l'ecran 73.2 ms (pire 250.3)
+[  88808.7] creer un Pokemon x1 : bouton a l'ecran 906.7 ms (pire 906.7)
+```
+
+## 23/12/2026 — Run console 52 : création et Pokédex réparés, mais Mono en -O0 par erreur
+
+Un lancement de 9 min 30 (153 appuis), sans plantage, dump ni erreur, `emerald.sav` inchangée. `R1: ECHEC, Pokemon non pose` : faux échec, la save de travail est écrite 340 ms après la vérification du scénario. Côme a bien déplacé un Pokémon à la main.
+
+- **Erreur de build :** `tools/build-runtime.sh`, relancé pour le patch 0027, compile en Debug par défaut. Le runtime du run 52 est en `-O0` (`mono_method_to_ir` fait 0x4b0b8 octets au lieu de 0x17438). Le démarrage passe de 14,5 à 22,8 s, et une toile identique de 4,5 à 7,0 ms. **Les durées de ce run ne se comparent pas à celles du run 51.** `tools/build-host.sh` refuse maintenant un Mono d'une autre configuration.
+- **Patch 0027, validé :** `creer un Pokemon` 13 219 -> 1 452 ms, espèce choisie après 3,2 s, création et évolution faites.
+- **D41, validé pour l'affichage** (Côme ne voit rien de mal placé) : positions 14 -> 1,5 ms, 9 mesures au lieu de 24. Curseur 99 -> 87 ms malgré le `-O0`.
+- **D37 :** redessiner la fenêtre à chaque taille refait tous ses textes : 2 images en 160 à 660 ms. À refaire.
+- **Mémoire :** 121 Mo au plus, 11 Mo libres au plus bas.
+- **Côme :** « Tout semble un peu plus rapide mais y a encore quand même un ralentissement général. »
+
+### Run 53 préparé
+
+- Mono de nouveau en Release.
+- Entrée des fenêtres : la fenêtre est peinte et copiée une fois, puis posée sur la page redessinée.
+- `patches/skia/0003` : pages de 512x768 pour le texte et les petits chemins, que le pilote ne réarrange pas (D32). Chaque texte nouveau coûtait environ 70 ms.
+- Le scénario attend jusqu'à 30 s l'écriture de la save de travail.
+
+**Attendu :** `texture neuve pour … (512x768)`, `curseur dans le menu` avec un affichage sous 15 ms (57 au run 52), `total_depuis_main` vers 14 s, `R1: OK`, `curseur x24` vers 60 ms, `entree d'une fenetre` avec au moins 4 images en 160 à 200 ms.
+
+**Échec :** fenêtre transparente ou absente, erreur de mémoire, dump.
+
+## 23/12/2026 — Run console 51 : plus d'erreur de mémoire, mais l'app est lente partout
+
+Un lancement de 12 minutes, dont 10 de jeu (179 appuis), sans plantage ni dump, `emerald.sav` inchangée. `R1: ECHEC, creation`.
+
+- **D40, validé :** 24 572 Ko de .dll hors du tas, aucune erreur de mémoire, de 103 à 133 Mo pendant la partie.
+- **Fiche « Summary », validée :** Côme la voit complète. Aucune ligne `texture(s) de rendu`.
+- **Première ouverture du Pokédex : 13,2 s, puis 6,6 s pour le menu suivant.** Tout est 10 à 30 fois plus lent pendant 27 s, même le dessin et l'affichage, puis redevient normal. Le GPU n'y est pour rien (0,1 s d'appels GL). C'est la durée du listage des 900 icônes en cache. newlib ne donne pas le type d'une entrée de dossier, donc .NET interroge chaque fichier. Déduit du log et du code. La création a raté parce que l'appui est arrivé avant la liste.
+- **Un simple déplacement du curseur : 99 ms** (médiane), dont 30 de mise en page, 14 de positions, 16 de toiles, 28 de dessin et 27 d'affichage.
+- 2 328 méthodes compilées par le JIT pendant ce lancement.
+- **Côme :** « En fait elle est lente tout le temps ahaha ».
+
+### Run 52 préparé
+
+- `patches/runtime/0027` : `readdir` donne le type des entrées, lu dans le `SceIoStat` de `sceIoDread`.
+- Mise en page partielle : un texte qui change ne fait plus remesurer que les parents dont la taille bouge (9 mesures au lieu de 24 par appui, 6 placements au lieu de 19), et `Positionner` saute les branches qui n'ont pas bougé. `PKPROBE_UI_VERIFIER=n` compare avec la mise en page complète : aucune différence sur le scénario et trois suites de 70 boutons au hasard. Une erreur introduite exprès est bien vue.
+- Entrée des fenêtres : une seule copie de la page au lieu de deux, et la fenêtre se voit dès la première image.
+- Trois profils AOT de plus, relevés sur des boutons au hasard (`managed/PkForgeApp/parcours*.aotprofile`).
+- Pendant la partie, le log détaille chaque tour de plus de 200 ms (300 lignes au plus), et résume les images toutes les 30 s.
+- Le scénario attend que la liste du Pokédex soit remplie.
+
+**Attendu :** `R1: OK`, `Pokedex : espece choisie apres` quelques secondes au plus, `creer un Pokemon` sous 2 s, `curseur x24` vers 60 ms, mises en page du curseur sous 15 ms, moins de 1 000 méthodes compilées, des lignes `entree d'une fenetre : copie de la page …`.
+
+**Échec :** un texte ou un bouton mal placé ou coupé (mise en page partielle), une fenêtre transparente, `texture(s) de rendu demandee(s)`, une erreur de mémoire, un dump.
+
+## 23/12/2026 — Run console 50 : le sac marche, le cache des effets aussi ; le Pokédex et la mémoire non
+
+Deux lancements, sans plantage ni dump, `emerald.sav` inchangée. Le premier rend `R1: OK`. Le second rend `R1: ECHEC, creation`, puis Côme a joué 6 minutes (200 appuis).
+
+- **D38 (programmes GL), validé :** 25 programmes relus au second lancement, aucune compilation dans le scénario. Le pire appui du tour 1 des boîtes passe de 5 792 à 413 ms, le menu du Pokémon de 2 197 à 135 ms.
+- **D39 (réseau), validé :** l'ajout d'un objet s'ouvre.
+- **D37 (entrée des fenêtres) :** `glCopyTexImage2D` marche, mais la première préparation (650 et 1 010 ms) a coupé l'animation pour le reste du lancement.
+- **Tactile, validé** avec un vrai doigt.
+- **Création ratée au second lancement :** le log se tait 50 s à l'ouverture du Pokédex, puis sa liste reste vide. `PokedexPicker` fait un `File.Exists` par espèce, deux fois, dans le dossier d'icônes que le premier lancement avait rempli (869 fichiers). Cela fait environ 49 ms par question. Déduit du log et du code.
+- **Mémoire :** `OutOfMemoryException` à l'enregistrement d'une modification, à 131 Mo utilisés sur 168. Côme ne pouvait plus rien faire ensuite.
+- **Lenteur :** 117 ms par nouvelle forme dessinée (`TexSubImage2D`, atlas 2048x2048 des petits chemins de Skia, renvoyé en entier). 2 137 méthodes compilées par le JIT pendant la partie.
+- **Côme :** « tout s'accumule et ça devient de plus en plus lent ». En G0, 11 tours des mêmes gestes ne font monter ni la mémoire ni les durées. Pas de mesure sur la console pendant la partie : le run 51 en a une.
+
+### Run 51 préparé (D40)
+
+- `patches/pkforge/0007` : la vérification de la save sort du thread d'interface. `0008` : les icônes du Pokédex sont listées une fois.
+- `patches/skia/0001` : atlas des petits chemins en 512x512. `0002` : sans texture de rendu, les flous passent par le CPU. La fiche « Summary » s'affichait vide en G0 sans FBO ; elle est complète maintenant.
+- Jusqu'à 24 Mo de .dll décompressées vont en mémoire contiguë, hors du tas. L'app ramasse aussi ses déchets au-dessus de 135 Mo.
+- Les minuteries décoratives laissent les deux tiers du temps aux boutons. Le curseur de l'équipe redessinait l'écran toutes les 45 ms.
+- L'entrée des fenêtres ne se coupe qu'après trois préparations de plus de 400 ms de suite.
+- `shaders.bin` du run 50 reste sur la console et sert encore.
+
+**Attendu :** `.dll compressees : … (environ 24000 Ko hors du tas)`, `R1: OK` même avec les icônes déjà en cache, `case vide` suivi de moins de 5 s, plusieurs `entree d'une fenetre` sans `coupee`, une ligne `suivi :` toutes les 30 s pendant la partie, dont la mémoire et la durée d'image ne montent pas.
+
+**Échec :** `ERREUR : memoire contigue refusee`, `texture(s) de rendu demandee(s)`, une erreur de mémoire, un dump.
+
+## 22/12/2026 — Run console 49 : clavier et tactile marchent, l'app se bloque à l'ajout d'un objet
+
+Un seul lancement. Scénario complet : `R1: OK`, 0 peinture au CPU, 129 Mo après le second tour des boîtes, au moins 13 Mo libres en mémoire principale, `emerald.sav` inchangée (sha256). Puis l'app s'est figée pendant que Côme jouait (315 s) et a été fermée à distance. Aucun dump, aucune erreur au log.
+
+- **Clavier (D36), validé sur la console :** `sceImeOpen` s'ouvre à côté de PVR_PSP2, zone 0,297 960x247. Côme a changé son nom, accent compris.
+- **Tactile :** le toucher simulé du scénario marche. Pas de trace d'un vrai doigt dans le log.
+- **Blocage :** dernière ligne au démarrage d'un thread, juste après Triangle dans le sac. PKForge y télécharge les images des objets (PokéAPI). En G0, le même geste plante dans `System.Net.Sockets`. Les fonctions réseau de la Vita ne sont pas compilées. Lien déduit de la reproduction, pas d'un dump.
+- **Gels de plusieurs secondes**, vus par Côme à la création et à l'évolution. Deux causes trouvées :
+  - `glCompileShader` : 112 ms par image en moyenne sur le tour 1, et l'appui de 6 011 ms (5 978 au run 48) passe 5 753 ms à l'affichage. Le tour 2, sans compilation, ne dépasse pas 253 ms.
+  - `SKBitmap.SetPixel` ouvre un canevas par point, et `EvolutionMon` en écrit des dizaines de milliers : 3,2 s de gel sous qemu-arm.
+- **Popups :** plus rapides, mais « l'animation a globalement disparu » (Côme). C'était le choix de D36.
+
+### Run 50 préparé (D37, D38, D39)
+
+Le scénario crée maintenant un Pokémon, le fait évoluer et ouvre l'ajout d'objet. G0 (Mesa) et qemu-arm en AOT : `R1: OK`. Sous qemu-arm, plus aucun gel de plus de 300 ms à la création (1 567 avant) ni à l'évolution (3 162 avant). Méthodes compilées par le JIT : 1 459, contre 1 937 avec l'ancien profil.
+
+Deux lancements : le premier (scénario seul) remplit `shaders.bin`, le second (scénario puis écran à la main) doit le relire.
+
+Attendu au premier : `shaders : relecture d'un programme … OK`, `entree d'une fenetre : … ms de preparation, … images`, `creation : faite`, `evolution : faite`, `non disponible sur la Vita : reseau`, dix-sept captures, `R1: OK`. Au second : `shaders : N programmes dans shaders.bin` avec N > 0, et l'appui de 6 s du tour 1 disparu.
+
+**Échec :** `ERREUR : glGetProgramBinaryOES`, `programme du cache refuse`, `ERREUR : glCopyTexImage2D`, `trop lente, coupee`, un dump. En cas de plantage, un lancement de secours avec `PKPROBE_GL_NO_SHADER_CACHE=1 PKPROBE_UI_TRANSITION=0`.
+
+## 22/12/2026 — Run console 48 : mémoire stable, trois défauts vus à la main
+
+Un seul lancement. Scénario complet : `R1: OK`, dix captures allumées, aucune ressource absente, aucun P/Invoke refusé, aucun dump, `emerald.sav` inchangée (sha256).
+
+- **Mémoire (D35), confirmée sur la console :** 134 Mo après le premier tour des 14 boîtes, 132 après le second. Pas d'`OutOfMemoryException`. Au moins 14 Mo libres en mémoire principale, 50 Mo en CDRAM.
+- **Fiche du dresseur :** modifiée (`Trainer switched.`), l'échec du run 47 est corrigé.
+- **À la main**, deux écritures : l'évolution de Poussifeu et la fiche du dresseur.
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur | 101 ms | 321 ms |
+| Changement de boîte | 142 ms | |
+| Menu du Pokémon | 681 ms | |
+| Prendre, poser | 296 ms, 253 ms | |
+| Save data | 916 ms | |
+| Tour 1 des boîtes | 220 ms | **5 977 ms, non expliqué** |
+| Tour 2 des boîtes | 130 ms | 272 ms |
+
+Ce que Côme a vu à la main, et la cause trouvée dans le code :
+
+1. **Des boutons sans effet.** La manette était lue une fois par image : un appui plus court qu'une image lente se perdait.
+2. **Des lenteurs sur les animations** (popup de validation, sprite). Un fondu demande un calque, donc un aplat de toute la fenêtre au CPU à chaque image, 200 à 450 ms.
+3. **Un écran de saisie sans retour.** `TextPopup` demande `IsSoftInputShowing`, que MAUI ne connaît pas sans plateforme : `NotSupportedException`, et l'app s'est fermée (code 1).
+
+### Run 49 préparé : manette, clavier, tactile, animations (D36)
+
+G0 (Mesa) et qemu-arm en AOT : `R1: OK`, 0 peinture au CPU. Huit des dix captures d'avant sont identiques au pixel près ; les deux autres diffèrent par l'animation du curseur et par le panneau, que le scénario fait maintenant défiler. Nom changé avec un clavier simulé, appui et glissement du doigt vérifiés sur captures. **Rien de tout ça n'est encore prouvé sur la console**, surtout `sceImeOpen` à côté de PVR_PSP2.
+
+Un seul lancement, scénario puis écran à la main. Le clavier s'ouvre et se referme tout seul pendant le scénario.
+
+Attendu : `clavier : evenement 0` avec sa zone, `saisie du nom : clavier ouvert, page haute de …` (moins de 544), `saisie du nom : fermee`, treize captures, `entrees : thread demarre`, `R1: OK`, `peintures au CPU (calques) : 0`. Les appuis de plus de 500 ms sont détaillés.
+
+**Échec :** `ERREUR : sceImeOpen`, `ERREUR (…)` suivie d'une exception (l'app continue maintenant), un dump, moins de 10 Mo libres.
+
+## 22/12/2026 — Run console 47 : prise, pose et sauvegarde marchent, une modification échoue faute de mémoire
+
+Un seul lancement, code 0, aucun nouveau dump, `emerald.sav` inchangée (sha256). Scénario complet : `R1: OK`, huit captures allumées, `save de travail ecrite (Moved.)`, 0 P/Invoke refusé. Puis environ 77 s à la main. Avis de Côme : « pour une première mouture sans trop de polish c'est très bien ». Validés sur la console : SHA-256 et l'aplatissement du fantôme (`patches/pkforge/0003`). Le patch `runtime/0026` n'a pas eu à servir (aucun P/Invoke absent), il n'est donc pas prouvé.
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur (24) | 99 ms | 321 ms |
+| Images d'animation | 36 ms (28 i/s) | |
+| Changement de boîte (8) | 124 ms | 296 ms |
+| Prendre un Pokémon, puis le déplacer | 293 ms, puis 181 ms | 217 ms |
+| Images avec un Pokémon pris | 41 ms, contre environ 165 au run 46 | |
+| Poser (écrit la save) | 256 ms | |
+| Tools, 1re ouverture comprise | 567 ms | 1 754 ms |
+| Menu du Pokémon, 1re ouverture | 701 ms, puis une image à 1,9 s | |
+| Save data, 1re ouverture | 993 ms, puis une image à 0,75 s | |
+| Tout premier curseur | 3 122 ms, dont 1,5 s de shaders par image | |
+| De `Main` à la première image | 17,5 s | |
+
+**Une modification de la fiche du dresseur a échoué** (Côme : « une erreur comme quoi je manquais de mémoire »). Elle n'est que dans `data/logs/pkforge.log` :
+
+```
+ERROR [edit] Edit aborted (EditTrainer)
+System.OutOfMemoryException … at PKForge.Engine.Expansion.ExpansionFormat.ReadBlock(…) … at PKForge.Engine.WriteSafety.CheckWriteSafety(…)
+```
+
+- PKForge a refusé l'écriture et l'app a continué.
+- **Cause : le tas de 144 Mo est presque plein.** Il est à 132 Mo à la fin du scénario, dont 48 de .dll décompressées et 37 de tas managé. L'écriture demande un tableau de quelques dizaines de Ko ; sgen réclame alors une section de 1 Mo alignée sur 1 Mo (`LOS_SECTION_SIZE`), introuvable dans ce qui reste. Déduit du code et des chiffres, pas observé directement.
+- **Pas de fuite trouvée :** sous qemu-arm, ouvrir la fiche, la modifier et la fermer trois fois laisse la mémoire à 82 Mo (sans les .dll, projetées du disque).
+- **Correction :** le tas passe à 168 Mo. La console gardait 42 Mo libres hors du tas pendant tout le run, il en resterait 18. Le scénario modifie maintenant la fiche du dresseur. OK en G0 et sous qemu-arm, **pas encore vérifié sur la console**.
+
+À la main, le log signale aussi des sprites absents (le pack n'est pas installé) et « dessin de ProgressBar » non fait. Les textures vivantes montent de 106 à 262 et la CDRAM libre descend à 60 Mo : à surveiller sur une longue partie.
+
+## 22/12/2026 — UI d'origine choisie ; mémoire bornée avec tous les sprites (hors console)
+
+Côme choisit l'UI d'origine (D34) et accepte la mise à jour de `CLAUDE.md`. Première étape : la mémoire (D35).
+
+Le scénario remplit maintenant 12 boîtes avec 360 espèces différentes et fait deux fois le tour des 14 boîtes. Sous qemu-arm (AOT, dessin au CPU, .dll non comptées) : 84 Mo après le premier tour, 84 après le second, donc rien ne s'accumule. Aucune ressource absente dans tout le scénario. G0 (Mesa) et qemu-arm : `R1: OK`.
+
+**Pas mesuré :** une grosse save (Écarlate et Violet font plus de 4 Mo, contre 128 Ko). Une save vide fabriquée avec PKHeX ne s'ouvre pas dans PKForge ; il en faudra une vraie.
+
+### Run 48 préparé
+
+Fichiers à remplacer ou ajouter : voir `SHA256` dans le paquet (eboot, des .dll, et `assets.pak`, nouveau). L'ancien dossier `assets/` de la console n'est plus lu. Un seul lancement, scénario puis écran à la main.
+
+Attendu : `assets.pak : 6620 fichiers`, `fiche du dresseur : modifiee (Trainer switched.)`, deux lignes `memoire apres le tour … des boites` presque égales et sous 150 Mo, dix captures, `R1: OK`, au moins 10 Mo libres en mémoire principale et en CDRAM. **Échec :** `ERREUR` à l'ouverture du GPU, `ressource absente`, un dump, `OutOfMemoryException` dans `data/logs/pkforge.log`.
+
+## 22/12/2026 — Run console 46 : l'écran des boîtes s'affiche sur la Vita
+
+Eboot d232d60c…, commit 035806d. **Côme voit l'écran et le pilote.** 46.1 : scénario complet, `R1: OK`, cinq captures à 100 % de pixels allumés, 0 passe hors écran, des `DrawArrays` dans tous les compteurs. Save inchangée (sha256). Côme trouve le scénario rapide.
+
+| Étape | Du bouton à l'image |
+|---|---|
+| Curseur | 101,5 ms (pire 321) ; images d'animation à 36 ms en moyenne |
+| Changement de boîte | 116 ms |
+| Menu du Pokémon, ouverture | 674 ms |
+| Tout premier curseur | 3,2 s, avec environ 1,5 s de shaders compilés par image |
+| Pokémon pris (Croix), à la main | environ 165 ms par image |
+
+**Ralentissement avec un Pokémon pris :** son fantôme demande un calque (`SaveLayer`), et la toile entière était alors peinte au CPU à chaque image. `patches/pkforge/0003` aplatit seulement le fantôme et le contour de sélection. En G0, la toile passe de 1,8 à 0,3 ms.
+
+**Plantage pendant l'essai à la main** (Côme : en appuyant sur Triangle). Dernière ligne : `PINVOKE REFUSE : libSystem.Security.Cryptography.Native.Android!CryptoNative_GetMaxMdSize`. Dump : lecture à l'adresse 8, dans `native_handle_lookup_wrapper` de Mono.
+- `internal_module` est nul sur la Vita (pas de `dlopen` de soi-même) et Mono le lisait. Tout P/Invoke absent aurait donc planté au lieu de lever une exception. Corrigé : `patches/runtime/0026`.
+- En G0, cette empreinte SHA-256 est demandée quand on **pose** un Pokémon (écriture de la save de travail), pas quand on ouvre Save data. Elle est maintenant fournie par `host/empreinte.c`, vérifiée contre `sha256sum` sur 203 longueurs.
+
+**46.2, textures de rendu :** acceptées avec 0, 8, 16 et 24 textures chargées ; refusées à partir de 32 (état 0x8cdd, erreur 0x505), et toujours refusées après suppression de textures. C'est ce que prévoyait l'hypothèse du stock de synchros. Le dessin direct est donc le bon choix : l'app a jusqu'à 85 textures vivantes.
+
+### Run 47 préparé
+
+10 fichiers à remplacer par rapport au run 46 (eboot, huit fichiers de l'app, app.txt). Un seul lancement : le scénario joue en plus la prise, le déplacement et la pose d'un Pokémon, puis Save data ; ensuite l'écran à la main.
+
+Attendu : `apres la pose : save de travail ecrite (Moved.)`, huit captures, `R1: OK`, « curseur, Pokemon pris » proche du curseur simple. **Échec :** un dump, `R1: ECHEC`, ou `PINVOKE REFUSE`.
+
+## 22/12/2026 — Run console 45 : le scénario va au bout, mais l'écran est noir
+
+Eboot b7b97ed1…, un seul lancement (45.1), code 0, aucun nouveau dump, save inchangée (sha256). Le plantage du run 44 n'est pas revenu, ce qui ne prouve pas encore que sa cause est corrigée.
+
+**Côme a vu un écran noir du début à la fin.** Les cinq captures sont vides (tous les octets à 0), et les compteurs disent pourquoi :
+
+```
+[  39690.5] gl [managé] par image : TexImage2D 1.0 (27.23 ms) BindTexture 2.0 (0.02 ms) BindFramebuffer 1.0 (0.01 ms) ; textures 0.0 Ko
+```
+
+- **Pas un `glDrawArrays`, pas un shader compilé de tout le run.** À chaque image, Skia crée une texture, essaie d'en faire une cible de rendu, échoue, et jette toute l'image sans le dire. Cette app est la première à demander des textures de rendu sur la console (« 0 passes hors ecran » aux runs précédents).
+- **Reproduit en G0** en refusant toute cible de rendu (`PKPROBE_GL_NO_FBO=1`) : mêmes symptômes, écran noir et code 0.
+- **Les temps des runs 44 et 45 ne comptent aucun dessin.** Seules restent valables les parts faites au CPU : mise en page (32 à 37 ms par déplacement du curseur) et démarrage.
+- Pourquoi le pilote refuse n'est pas prouvé. Hypothèse, lue dans la source de PVR_PSP2 : `KEGL_SGXCreateRenderSurface` échoue si `PVRSRVAllocSyncInfo` échoue, et chaque texture chargée prend une synchro d'un stock d'une trentaine (K1 de love-vita). Le test 46.2 la vérifie.
+
+**Correction :** plus aucune texture de rendu. La peinture de chaque toile est enregistrée (`SKPicture`, `host/enregistre.c`) et rejouée droit sur l'écran, redessiné en entier à chaque image. Ce qui demande un calque (`SaveLayer`, opacité) est peint au CPU puis envoyé comme une image. `PKPROBE_UI_FBO=1` garde l'ancien chemin.
+
+**Contrôles ajoutés :** chaque capture compte ses pixels allumés et le scénario finit sur `R1: ECHEC, ecran noir` si l'une est vide ; une cible de rendu refusée est loguée ; les passes hors écran sont comptées.
+
+**En G0 :** Mesa avec les cibles refusées, JIT, CPU, et AOT sous qemu-arm, tous à code 0, captures allumées, 0 passe hors écran. Les captures des deux chemins diffèrent de moins de 0,2 % des pixels.
+
+### Run 46 préparé
+
+6 fichiers à remplacer par rapport au run 45 (eboot, quatre .dll, app.txt).
+
+1. **46.1 :** le scénario, puis l'écran à la main. Attendu : la boîte visible, « sans textures de rendu », cinq lignes « … % de pixels allumes », des `DrawArrays` et « passes hors ecran 0.0 » dans les compteurs, `R1: OK`.
+2. **46.2 :** `PKPROBE_GL_FBOTEST=1`, quelques secondes, sans Mono, écran noir normal. Attendu : « gl test cible : OK, fini », et l'état de la cible après 0, 8, 16… 64 textures.
+
+**Échec :** écran noir, « cible de rendu refusee » en 46.1, `R1: ECHEC`, ou un dump.
+
+## 22/12/2026 — Run console 44 : le code de l'écran tourne sur la Vita, puis le pilote plante
+
+> **Corrigé après le run 45 :** rien ne s'est affiché à ce run non plus, très probablement. `ReadPixels` y échouait déjà et les compteurs du run 45 montrent qu'aucun dessin ne part. Les temps ci-dessous ne comptent pas le dessin et ne valent rien pour comparer des UI, « 21 i/s » compris.
+
+Eboot 5f37806b…, AOT, GPU, 444 MHz, `PkForgeApp`. Le premier envoi s'était figé (FTP de la Vita, arrêt forcé de la console). Un seul lancement. Save inchangée (sha256).
+
+| Étape | Du bouton à l'image, médiane | Pire |
+|---|---|---|
+| Curseur (24) | 101 ms | 439 ms |
+| Curseur, tout redessiné (6) | 120 ms | 122 ms |
+| Changement de boîte (8) | 71 ms | 278 ms |
+| Ouvrir et fermer Tools (4) | 114 ms | 1 569 ms |
+| Premier Pokémon choisi | 2 266 ms | |
+
+```
+[  15931.8 ms depuis Main] maui_build 3461, app 303, ecran 2410, save_ouverte 3765, page_construite 3373, noeuds 518, premiere_image 2332
+[  32040.6]   1re image, moyenne : 124.7 ms = mise en page 37.3 + positions 11.2 + toiles 34.9 + dessin 19.2 + affichage 22.2 ; 24 mesures, 19 placements, 4 toiles, 85 noeuds dessines, 68 % de l'ecran
+[  32045.9]   99 images ensuite, moyenne : 46.7 ms = mise en page 0.0 + positions 0.0 + toiles 13.6 + dessin 1.4 + affichage 31.6 ; 1 toiles, 10 noeuds dessines, 39 % de l'ecran
+[  33962.8]   18 images ensuite, moyenne : 60.4 ms = mise en page 0.0 + positions 0.0 + toiles 34.7 + dessin 14.4 + affichage 11.3 ; 16 toiles, 119 noeuds dessines, 100 % de l'ecran
+```
+
+- **Les animations tournent à 21 i/s** (46,7 ms par image), contre 16,6 i/s en redessinant tout.
+- **Le coût de MAUI est mesuré** : 37 ms de mise en page par déplacement du curseur, quand le panneau change de Pokémon.
+- **16 s entre `Main` et la première image**, répartis sur presque toutes les étapes. Les premières fois (Tools, premier Pokémon) coûtent 1,5 à 2,3 s ; la part des shaders et celle du JIT ne sont pas séparées.
+- **Mémoire :** 26 Mo libres après le contexte GLES2 ; le tas utilise 96 Mo sur 160 à la première image.
+- **Plantage à 38,8 s**, après Tools : thread `OGLES2UltRuntime` du pilote, dans une copie de la libc de Sony, en écriture sur une adresse de CDRAM non mappée (DFAR 0x628fdf30). Le dump est incomplet, sans la pile de ce thread. Hypothèse, pas prouvée : une copie de texture en arrière-plan vers une texture déjà supprimée.
+- **Aucune capture** : le pilote refuse de relire une texture (`ReadPixels` de la scène).
+- Le menu du Pokémon, le repos et le pilotage à la main n'ont pas été atteints.
+
+### Run 45 préparé
+
+6 fichiers à remplacer par rapport au run 44. Tas à 144 Mo, capture par le tampon de l'écran, appels GL et mémoire libre logués à chaque étape.
+
+1. **45.1 :** copies de textures en arrière-plan coupées (`bDisableAsyncTextureOp`). Attendu : « copies de textures en arriere-plan coupees », `R1: OK`, cinq captures, puis l'écran à la main.
+2. **45.2, seulement si 45.1 plante :** la même chose avec `PKPROBE_GL_DEFER_DELETE=1`, les textures supprimées quatre images plus tard.
+
+**Échec :** un dump, un blocage, ou des étapes nettement plus lentes qu'au run 44.
+
+## 22/12/2026 — L'écran des boîtes de PKForge en G0, et le run 44 préparé
+
+Décision : D33. Demande de Côme : porter un écran complet pour mesurer l'effort avant de choisir l'UI. App : `managed/PkForgeApp`.
+
+**En G0** (machine de dev, 960x544, copie de travail de la save avec 420 Pokémon) : la vraie `BoxBrowserPage`, mise en page MAUI comprise, s'affiche et se pilote aux boutons. Boîte, panneau d'édition, Tools et menu du Pokémon. Scénario complet à code 0 en interpréteur, en JIT, et avec Ganesh sur Mesa ; les captures CPU et GPU ne diffèrent que par des arrondis de bord.
+
+| G0, JIT, CPU | Du bouton à l'image |
+|---|---|
+| Curseur | 7,8 ms |
+| Changement de boîte | 3,9 ms |
+| Tools, premier affichage | 117 ms, puis 6 ms |
+| Au repos | 0 image redessinée |
+
+Ces temps ne disent rien de la console. Ce qu'ils montrent : un déplacement du curseur ne remesure que 24 vues et ne redessine que 68 % de l'écran, et les images d'animation 38 %.
+
+**Trouvé en route :**
+- Sans cache de plusieurs mesures par vue, le coût de la mise en page double à chaque niveau d'imbrication (la première image ne finissait pas). Android a le même cache.
+- Lire une image sur le thread de l'interface bloque : MAUI y attend la suite de sa tâche.
+- Les traits fins de PKForge autour de « PKMN Info » disparaissent en 960x544 : moins d'un pixel de haut. C'est dans `EditorPaint.Rail`, pas dans le portage.
+- **Pas encore là :** le tactile, le clavier de la Vita pour les champs de texte, les libellés des boutons de la Vita (l'écran montre A, B, X, Y), le bouton du cri (R3).
+
+### Run 44 : l'écran sur la console
+
+À envoyer : l'eboot et tout `build/vita/app/`. VPK à réinstaller seulement si l'app installée n'a pas `ATTRIBUTE2=12` (D29).
+
+1. **44.1, mesures :** AOT, GPU, 444 MHz, scénario joué seul. Attendu : une ligne par action (« curseur x24 : bouton a l'ecran … ms »), `R1: OK`, code 0, `ui.json` et cinq captures `ui-*.png`.
+2. **44.2, à la main :** `--libre`, le même scénario puis l'écran piloté par Côme. Croix valide, rond revient, START + SELECT quitte.
+
+**Échec :** `ECHEC : …` dans le log, un écran noir ou des zones qui gardent une ancienne image (le dessin partiel dans une texture n'a jamais tourné sur PVR_PSP2), des « DrawArrays lent » à chaque image, moins de 20 Mo libres, ou un dump.
+
+**À comparer :** la peinture C# de la vue des boîtes seule (37 ms par image, 20,2 i/s, run 43) et le premier affichage (plus de 4 s).
+
 ## 22/12/2026 — Run console 43 : plus aucune image de plus de 200 ms en défilement
 
 Eboot a7f4d886… (D32). Deux tests, code 0, aucun dump, saves inchangées (sha256). SkiaProbe en AOT, GPU, 444 MHz, atlas de 512x512.

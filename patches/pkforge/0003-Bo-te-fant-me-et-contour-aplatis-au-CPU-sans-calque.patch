@@ -1,0 +1,82 @@
+From 3c15f3872e793039b4c3d4cfea55ceb451554661 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 20:22:48 +0000
+Subject: [PATCH] =?UTF-8?q?Bo=C3=AEte=20:=20fant=C3=B4me=20et=20contour=20?=
+ =?UTF-8?q?aplatis=20au=20CPU,=20sans=20calque?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+SaveLayer demande une texture de rendu au GPU, que le pilote de la Vita refuse. Le
+Pokémon levé et le contour vert de la sélection passent par une petite image.
+---
+ src/PKForge.App/Views/BoxGridRenderer.cs | 43 +++++++++++++++++++-----
+ 1 file changed, 34 insertions(+), 9 deletions(-)
+
+diff --git a/src/PKForge.App/Views/BoxGridRenderer.cs b/src/PKForge.App/Views/BoxGridRenderer.cs
+index 3690dd7..9f80fd3 100644
+--- a/src/PKForge.App/Views/BoxGridRenderer.cs
++++ b/src/PKForge.App/Views/BoxGridRenderer.cs
+@@ -240,9 +240,9 @@ public static class BoxGridRenderer
+                 if (isCarryOrigin || (marked && carrying))
+                 {
+                     // The lifted Pokémon leaves a faded ghost behind.
+-                    canvas.SaveLayer(GhostPaint);
+-                    DrawStanding(canvas, cell, unit, 0f, slots[index], sprites, invalidate, ink, bdspStyle);
+-                    canvas.Restore();
++                    var ghost = slots[index];
++                    Flattened(canvas, SKRect.Inflate(cell, 30f * unit, 30f * unit), GhostPaint,
++                        c => DrawStanding(c, cell, unit, 0f, ghost, sprites, invalidate, ink, bdspStyle));
+                 }
+                 else
+                 {
+@@ -369,15 +369,40 @@ public static class BoxGridRenderer
+         ISpriteService sprites, Action invalidate, Ink ink, bool bdspStyle)
+     {
+         var step = StoragePaint.IconScale * unit; // one pixel of the icon's own art
+-        canvas.SaveLayer(SKRect.Inflate(cell, 30f * unit, 30f * unit), SelectionTint);
+-        foreach (var (x, y) in OutlineSteps)
++        Flattened(canvas, SKRect.Inflate(cell, 30f * unit, 30f * unit), SelectionTint, c =>
+         {
+-            canvas.Save();
+-            canvas.Translate(x * step, y * step);
+-            DrawStanding(canvas, cell, unit, lift, slot, sprites, invalidate, ink, bdspStyle);
++            foreach (var (x, y) in OutlineSteps)
++            {
++                c.Save();
++                c.Translate(x * step, y * step);
++                DrawStanding(c, cell, unit, lift, slot, sprites, invalidate, ink, bdspStyle);
++                c.Restore();
++            }
++        });
++    }
++
++    /// <summary>
++    /// What SaveLayer(bounds, paint) would draw, through a small raster image instead of a layer:
++    /// a GPU canvas needs an offscreen render target for a layer, and some drivers have none to give.
++    /// </summary>
++    private static void Flattened(SKCanvas canvas, SKRect bounds, SKPaint paint, Action<SKCanvas> draw)
++    {
++        var area = SKRectI.Ceiling(bounds, true);
++        using var surface = canvas.TotalMatrix.IsIdentity
++            ? SKSurface.Create(new SKImageInfo(area.Width, area.Height, SKColorType.Rgba8888, SKAlphaType.Premul))
++            : null;
++        if (surface is null)
++        {
++            canvas.SaveLayer(bounds, paint);
++            draw(canvas);
+             canvas.Restore();
++            return;
+         }
+-        canvas.Restore();
++        surface.Canvas.Clear(SKColors.Transparent);
++        surface.Canvas.Translate(-area.Left, -area.Top);
++        draw(surface.Canvas);
++        using var image = surface.Snapshot();
++        canvas.DrawImage(image, area.Left, area.Top, paint);
+     }
+ 
+     /// <summary>
+-- 
+2.43.0
+

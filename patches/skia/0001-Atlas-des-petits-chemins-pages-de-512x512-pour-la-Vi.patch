@@ -1,0 +1,29 @@
+From 02a9f2dfd9991ae45bfd1059ec7786a104809fb5 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 23:57:20 +0000
+Subject: [PATCH] Atlas des petits chemins : pages de 512x512 pour la Vita
+
+---
+ src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp b/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
+index 7f2cb37..87ccceb 100644
+--- a/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
++++ b/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
+@@ -52,8 +52,10 @@ bool SmallPathAtlasMgr::initAtlas(GrProxyProvider* proxyProvider, const GrCaps*
+         return true;
+     }
+ 
+-    static constexpr size_t kMaxAtlasTextureBytes = 2048 * 2048;
+-    static constexpr size_t kPlotWidth = 512;
++    // pkforge-vita : 512x512 par page au lieu de 2048x2048. Sur la Vita, chaque forme
++    // nouvelle renvoie la texture entière (D31) : 117 ms pour 4 Mo au run 50.
++    static constexpr size_t kMaxAtlasTextureBytes = 512 * 512;
++    static constexpr size_t kPlotWidth = 256;
+     static constexpr size_t kPlotHeight = 256;
+ 
+     GrColorType atlasColorType = GrColorType::kAlpha_8;
+-- 
+2.43.0
+

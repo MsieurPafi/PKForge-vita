@@ -37,13 +37,18 @@
 
 #include "pinvoke.h"
 #include "dllpack.h"
+#include "entrees.h"
 #include "dllpreload.h"
+#include "echantillons.h"
 #include <fcntl.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
 #ifdef PKPROBE_HAVE_SKIA
 #include "skia_bench.h"
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>
 #endif
 #ifdef __vita__
 static void tls_probe (void);
@@ -70,7 +75,15 @@ static void tls_probe (void);
 // U2 : le pilote GLES2 (PVR_PSP2) prend environ 76 Mo à la création de la
 // fenêtre, plus le tas de la libc de Sony, qu'il utilise. Mêmes valeurs que
 // love-vita (K9 : 38 Mo libres ensuite). G4 tenait en 80 Mo de processus.
+#ifdef PKPROBE_HAVE_AOT
+// AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
+// environ 130 Mo une fois ses écrans ouverts, dont 48 de .dll décompressées
+// (run 47, D33). À 144 Mo, sgen ne trouvait plus de bloc de 1 Mo aligné et une
+// modification a échoué, avec 42 Mo libres hors du tas.
+int _newlib_heap_size_user = 168 * 1024 * 1024;
+#else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
+#endif
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 #elif defined(PKPROBE_HAVE_AOT)
 // Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout (365 avec le
@@ -91,7 +104,7 @@ int _newlib_heap_size_user = 192 * 1024 * 1024;
 
 static FILE *g_log_file;
 
-static double
+double
 now_ms (void)
 {
 	struct timespec ts;
@@ -230,8 +243,8 @@ static void
 log_unpacked (void)
 {
 	// ms : temps passé par Mono à lire ou à attendre une .dll.
-	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
-		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko (%u Ko hors du tas), en %.0f ms", g_unpacked.files,
+		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), (unsigned) (dllpreload_arena_used () / 1024), g_unpacked.ms);
 }
 
 // PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
@@ -290,7 +303,8 @@ icall_log (MonoString *msg)
 	mono_free (s);
 }
 
-// Mémoire utilisée par le processus, en octets (RSS en G0).
+// Mémoire utilisée par le processus, en octets. En G0, RSS, ou avec
+// PKPROBE_MALLOC_STATS=1 ce que la Vita compterait : malloc et tas managé.
 static int64_t
 icall_system_memory_used (void)
 {
@@ -300,6 +314,13 @@ icall_system_memory_used (void)
 	struct mallinfo mi = mallinfo ();
 	return (int64_t) mi.uordblks;
 #else
+#ifdef __GLIBC__
+	if (getenv ("PKPROBE_MALLOC_STATS")) {
+		struct mallinfo2 mi = mallinfo2 ();
+		extern int64_t mono_gc_get_heap_size (void);
+		return (int64_t) (mi.uordblks + mi.hblkhd) + mono_gc_get_heap_size ();
+	}
+#endif
 	long pages = 0, resident = 0;
 	FILE *f = fopen ("/proc/self/statm", "r");
 	if (!f)
@@ -342,6 +363,39 @@ icall_gpu_stats (int32_t frames)
 	gpu_stats_log ("managé", frames);
 #else
 	(void) frames;
+#endif
+	probe_mem_log ("mesure");
+}
+
+// Toiles sans texture (host/enregistre.c) : canvas NULL termine et rend le nombre de calques.
+static int32_t
+icall_record (void *surface, void *canvas)
+{
+#ifdef PKPROBE_HAVE_SKIA
+	if (!canvas)
+		return record_end ();
+	record_begin (surface, canvas);
+#endif
+	return 0;
+}
+
+// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot, deux gint32 en tête.
+extern int mono_jit_stats [];
+
+static int
+icall_jit_count (void)
+{
+	return mono_jit_stats [0];
+}
+
+static uint32_t
+icall_gpu_copy_screen (int32_t w, int32_t h)
+{
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	return gpu_copy_screen (w, h);
+#else
+	(void) w; (void) h;
+	return 0;
 #endif
 }
 
@@ -624,6 +678,13 @@ probe_run (int argc, char **argv)
 			return 1;
 		gpu_drawbench ();
 	}
+	// PKPROBE_GL_FBOTEST=1 : combien de textures de rendu le pilote accepte, puis on s'arrête (run 46).
+	if (getenv ("PKPROBE_GL_FBOTEST")) {
+		if (gpu_init () != 0)
+			return 1;
+		gpu_fbotest ();
+		return 0;
+	}
 	// PKPROBE_GPU_EARLY=1 : charge le pilote avant Mono, pour une app qui ne
 	// dessine pas (PkProbe) : le code de PKForge et le pilote ensemble (D29).
 	if (getenv ("PKPROBE_GPU_EARLY") && gpu_init () != 0)
@@ -677,6 +738,8 @@ probe_run (int argc, char **argv)
 	// D28 : .dll compressées par tools/pack-dll.sh, si l'app en a.
 	extern void mono_file_map_set_unpacker (void *(*unpack) (const char *name, int fd, size_t file_length, size_t *length));
 	mono_file_map_set_unpacker (unpack_dll);
+	extern void mono_file_map_set_allocator (void *(*alloc) (size_t), void (*release) (void *));
+	mono_file_map_set_allocator (malloc, dllpreload_release);
 	if (getenv ("PKPROBE_IO_BENCH"))
 		io_bench (getenv ("PKPROBE_IO_BENCH"));
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
@@ -771,8 +834,12 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
+	mono_add_internal_call ("PkProbe.Native::JitCount", (const void *) icall_jit_count);
+	mono_add_internal_call ("PkProbe.Native::GpuCopyScreen", (const void *) icall_gpu_copy_screen);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
+	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);
+	probe_input_register ();
 
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {
@@ -783,15 +850,15 @@ probe_run (int argc, char **argv)
 	// argv managé : argv[0] = l'assembly, puis les arguments restants.
 	int margc = argc - 2;
 	char **margv = argv + 2;
+	if (getenv ("PKPROBE_SAMPLE"))
+		echantillons_start (getenv ("PKPROBE_SAMPLE"), g_t0);
 	rv = exec_checked (domain, assembly, margc, margv);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	probe_mem_log ("fin de Main");
 	{
-		// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot,
-		// deux gint32 en tête. En AOT, zéro méthode AOT voudrait dire que les
+		// En AOT, zéro méthode AOT voudrait dire que les
 		// modules sont refusés et que tout est passé par le JIT.
-		extern int mono_jit_stats [];
 		probe_log ("methodes : %d prises dans l'AOT, %d compilees par le JIT", mono_jit_stats [1], mono_jit_stats [0]);
 	}
 #ifdef __vita__

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #ifdef __vita__
+#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #define CORE_READER SCE_KERNEL_CPU_MASK_USER_2
 #define CORE_DECODER(i) ((i) == 0 ? SCE_KERNEL_CPU_MASK_USER_1 : SCE_KERNEL_CPU_MASK_USER_2)
@@ -44,6 +45,56 @@ static File files[MAX_FILES];
 static int file_count, reader_done;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+
+// Les .dll décompressées (48 Mo pour PKForge) restent en mémoire jusqu'à la fin.
+// Sur la Vita, une partie va dans la mémoire « physiquement contiguë », que rien
+// d'autre n'utilise (26 Mo libres du début à la fin au run 50) : c'est de la RAM
+// ordinaire avec cache, et le tas de 168 Mo garde cette place pour l'app, qui en a
+// manqué aux runs 47 et 50. 2 Mo restent libres pour le système.
+#define ARENA_SIZE (24u * 1024 * 1024)
+static char *arena;
+static size_t arena_used;
+
+static char *
+alloc_image (size_t size)
+{
+	size = (size + 63) & ~(size_t) 63;
+	if (arena && size <= ARENA_SIZE - arena_used) {
+		char *p = arena + arena_used;
+		arena_used += size;
+		return p;
+	}
+	return malloc (size);
+}
+
+static void
+arena_open (void)
+{
+#ifdef __vita__
+	void *base = NULL;
+	SceUID id = sceKernelAllocMemBlock ("pkprobe_dll", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, ARENA_SIZE, NULL);
+	if (id >= 0 && sceKernelGetMemBlockBase (id, &base) == 0)
+		arena = base;
+	else
+		probe_log ("ERREUR : memoire contigue refusee (0x%08x), .dll dans le tas", (unsigned) id);
+#else
+	arena = getenv ("PKPROBE_DLL_ARENA") ? malloc (ARENA_SIZE) : NULL; // G0 : même chemin
+#endif
+}
+
+size_t
+dllpreload_arena_used (void)
+{
+	return arena_used;
+}
+
+void
+dllpreload_release (void *p)
+{
+	// Mono ne ferme pas les assemblies de l'app ; sinon la place reste perdue.
+	if (!arena || (char *) p < arena || (char *) p >= arena + ARENA_SIZE)
+		free (p);
+}
 
 static uint32_t
 raw_size (const File *f, uint32_t i)
@@ -122,7 +173,7 @@ load (File *f)
 		if (!f->out) {
 			// Premier morceau : en-tête et table (au plus quelques centaines d'octets).
 			ok = dllpack_header (f->in, have, size, &f->raw, &f->block, &f->count)
-				&& (f->out = malloc (f->raw)) != NULL;
+				&& (f->out = alloc_image (f->raw)) != NULL;
 			if (ok) {
 				f->sizes = (uint32_t *) (f->in + DLLPACK_HEADER);
 				f->scan = f->next_offset = DLLPACK_HEADER + 4 * (size_t) f->count;
@@ -184,6 +235,8 @@ dllpreload_start (const char *list)
 			file_count++;
 	}
 	fclose (f);
+	if (file_count)
+		arena_open ();
 	pthread_t t;
 	pthread_attr_t attr;
 	pthread_attr_init (&attr);

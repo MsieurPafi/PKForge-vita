@@ -25,6 +25,7 @@
 #include <GLES2/gl2.h>
 
 #include "gpu.h"
+#include "shaders.h"
 
 void probe_log (const char *fmt, ...);
 
@@ -108,6 +109,13 @@ load_driver (void)
 	snprintf (hint.szGLES1, sizeof (hint.szGLES1), "%s/libGLESv1_CM.suprx", dir);
 	snprintf (hint.szGLES2, sizeof (hint.szGLES2), "%s/libGLESv2.suprx", dir);
 	snprintf (hint.szWindowSystem, sizeof (hint.szWindowSystem), "%s/libpvrPSP2_WSEGL.suprx", dir);
+	// Run 44 (D33) : plantage dans le thread « OGLES2UltRuntime » du pilote, qui
+	// copie les textures en arrière-plan, sur une adresse de CDRAM plus mappée.
+	// Skia supprime des textures peu après les avoir envoyées : on demande des
+	// copies synchrones. PKPROBE_GL_ASYNC_TEX=1 remet le comportement d'origine.
+	const char *async_tex = getenv ("PKPROBE_GL_ASYNC_TEX");
+	hint.bDisableAsyncTextureOp = !(async_tex && !strcmp (async_tex, "1"));
+	probe_log ("gpu : copies de textures en arriere-plan %s", hint.bDisableAsyncTextureOp ? "coupees" : "actives");
 	unsigned rv = PVRSRVCreateVirtualAppHint (&hint);
 	probe_log ("gpu : reglages du pilote, memoire %u Ko, parametres %u Ko, textures %u Ko en RAM et %u Ko en CDRAM (extension auto %d et %d)",
 		hint.ui32DriverMemorySize / 1024, hint.ui32ParamBufferSize / 1024, hint.ui32UNCTexHeapSize / 1024,
@@ -118,9 +126,22 @@ load_driver (void)
 }
 #endif
 
+// patches/skia/0002. Weak : absente quand Skia est lié sans le GPU.
+extern int pkforge_sans_cible_de_rendu __attribute__ ((weak));
+
 int
 gpu_init (void)
 {
+	// Le pilote refuse les textures de rendu dès 32 textures chargées (run 45) :
+	// Skia doit le savoir avant de peindre, pour prendre ses autres chemins.
+	if (&pkforge_sans_cible_de_rendu) {
+#ifdef __vita__
+		const char *fbo = getenv ("PKPROBE_UI_FBO");
+		pkforge_sans_cible_de_rendu = !(fbo && fbo[0] == '1');
+#else
+		pkforge_sans_cible_de_rendu = getenv ("PKPROBE_GL_NO_FBO") != NULL;
+#endif
+	}
 	if (g_state)
 		return g_state > 0 ? 0 : -1;
 	g_state = -1;
@@ -194,10 +215,51 @@ static void gpu_frame_end (void);
 void
 gpu_swap (void)
 {
+	// Un dessin qui voulait une texture de rendu a pris un autre chemin, ou manque à l'écran.
+	static int refused = 1;
+	if (&pkforge_sans_cible_de_rendu && pkforge_sans_cible_de_rendu > refused) {
+		if (refused < 20)
+			probe_log ("gl : %d texture(s) de rendu demandee(s) par Skia et refusee(s)", pkforge_sans_cible_de_rendu - refused);
+		refused = pkforge_sans_cible_de_rendu;
+	}
 	if (g_state > 0) {
 		eglSwapBuffers (g_dpy, g_surf);
 		gpu_frame_end ();
 	}
+}
+
+// Copie l'écran en cours de dessin dans une texture neuve, sans FBO : le pilote de la
+// Vita refuse les textures de rendu (run 45), et réécrire une texture déjà dessinée
+// l'arrête 2,4 s (run 19). 0 en cas d'échec. L'appelant détruit la texture.
+unsigned
+gpu_copy_screen (int w, int h)
+{
+	if (g_state <= 0)
+		return 0;
+	GLint alpha = 0;
+	GLuint tex = 0;
+	while (glGetError () != GL_NO_ERROR)
+		;
+	glGetIntegerv (GL_ALPHA_BITS, &alpha);
+	if (alpha != 8) {
+		probe_log ("ERREUR : copie de l'ecran, %d bits d'alpha au lieu de 8", (int) alpha);
+		return 0;
+	}
+	glActiveTexture (GL_TEXTURE0);
+	glGenTextures (1, &tex);
+	glBindTexture (GL_TEXTURE_2D, tex);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glCopyTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, w, h, 0);
+	GLenum error = glGetError ();
+	if (error != GL_NO_ERROR) {
+		probe_log ("ERREUR : glCopyTexImage2D 0x%x", (unsigned) error);
+		glDeleteTextures (1, &tex);
+		return 0;
+	}
+	return tex;
 }
 
 void
@@ -330,7 +392,7 @@ tex_find (GLuint id, int create)
 static GLuint g_next_id = FRESH_ID0;
 static unsigned g_draws, g_frame, g_swaps_fresh;
 static double g_ms_fresh;
-static struct { GLuint real; unsigned frame; } g_retired[64];
+static struct { GLuint real; unsigned frame; } g_retired[256];
 static unsigned g_nretired;
 static const GLenum fresh_params[4] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T };
 static const GLint fresh_defaults[4] = { GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR, GL_REPEAT, GL_REPEAT };
@@ -467,7 +529,15 @@ __wrap_glDeleteTextures (GLsizei n, const GLuint *t)
 		for (int u = 0; u < 16; u++)
 			if (g_bound[u] == t[i])
 				g_bound[u] = 0;
-		__real_glDeleteTextures (1, &real);
+		// PKPROBE_GL_DEFER_DELETE=1 (run 45) : rendue au pilote quelques images plus tard.
+		static int defer = -1;
+		if (defer < 0)
+			defer = getenv ("PKPROBE_GL_DEFER_DELETE") != NULL;
+		if (defer && real && g_nretired < sizeof (g_retired) / sizeof (g_retired[0])) {
+			g_retired[g_nretired].real = real;
+			g_retired[g_nretired++].frame = g_frame;
+		} else
+			__real_glDeleteTextures (1, &real);
 	}
 	double dt = stat_now () - start;
 	static int logged;
@@ -817,8 +887,13 @@ __wrap_glBindTexture (GLenum a, GLuint b)
 	g_calls[STAT_glBindTexture]++;
 }
 
+// Compilation et édition de liens passent par le cache de shaders.c.
+#define __real_glCompileShader shaders_compile
+#define __real_glLinkProgram shaders_link
 WRAP_SIMPLE (glCompileShader, (GLuint a), (a))
 WRAP_SIMPLE (glLinkProgram, (GLuint a), (a))
+#undef __real_glCompileShader
+#undef __real_glLinkProgram
 WRAP_SIMPLE (glBufferData, (GLenum a, GLsizeiptr b, const void *c, GLenum d), (a, b, c, d))
 WRAP_SIMPLE (glBufferSubData, (GLenum a, GLintptr b, GLsizeiptr c, const void *d), (a, b, c, d))
 // ---------------------------------------------------------------------------
@@ -851,6 +926,21 @@ __wrap_glBindFramebuffer (GLenum a, GLuint b)
 	g_fbo = b;
 	g_ms[STAT_glBindFramebuffer] += stat_now () - t;
 	g_calls[STAT_glBindFramebuffer]++;
+}
+
+// Run 45 : Skia jette toute l'image si une cible de rendu est refusée, sans le dire.
+GLenum __real_glCheckFramebufferStatus (GLenum a);
+GLenum
+__wrap_glCheckFramebufferStatus (GLenum a)
+{
+	// PKPROBE_GL_NO_FBO=1 : en G0, refuse toute cible de rendu, comme la Vita au run 45.
+	GLenum status = getenv ("PKPROBE_GL_NO_FBO") ? GL_FRAMEBUFFER_UNSUPPORTED : __real_glCheckFramebufferStatus (a);
+	static int logged;
+	if (status != GL_FRAMEBUFFER_COMPLETE && logged < 10) {
+		logged++;
+		probe_log ("gl : ERREUR, cible de rendu refusee (etat 0x%x), %d textures vivantes : Skia va jeter l'image", (unsigned) status, g_live);
+	}
+	return status;
 }
 
 // glDrawArrays : 4,4 ms par appel dans la vue C# (run 18) contre 0,025 ms
@@ -904,7 +994,9 @@ gpu_stats_log (const char *label, int frames)
 		n += snprintf (line + n, sizeof (line) - n, " %s %.1f (%.2f ms)", stat_names[i] + 2,
 			(double) g_calls[i] / frames, g_ms[i] / frames);
 	}
-	snprintf (line + n, sizeof (line) - n, " ; textures %.1f Ko", (double) g_tex_bytes / 1024.0 / frames);
+	snprintf (line + n, sizeof (line) - n, " ; textures %.1f Ko, passes hors ecran %.1f", (double) g_tex_bytes / 1024.0 / frames,
+		(double) g_offscreen / frames);
+	g_offscreen = 0;
 	probe_log ("%s", line);
 	memset (g_calls, 0, sizeof (g_calls));
 	memset (g_ms, 0, sizeof (g_ms));
@@ -1084,4 +1176,115 @@ gpu_drawbench (void)
 	glUseProgram (0);
 	glDeleteProgram (prog);
 	free (data);
+}
+
+// ---------------------------------------------------------------------------
+// Textures de rendu (run 46, PKPROBE_GL_FBOTEST=1). Hypothèse du run 45, lue dans
+// la source de PVR_PSP2 : KEGL_SGXCreateRenderSurface échoue quand le stock de
+// synchros est vide, et chaque texture chargée en prend une (sans vérifier l'échec).
+// On crée des cibles de rendu après 0, 8, 16… textures, puis on rend des textures au
+// pilote pour voir si la cible passe. Chaque cible est effacée en vert et relue.
+
+typedef struct { GLuint tex, fbo; } Target;
+
+static GLenum
+target_open (Target *t, int w, int h)
+{
+	__real_glGenTextures (1, &t->tex);
+	__real_glBindTexture (GL_TEXTURE_2D, t->tex);
+	__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	__real_glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glGenFramebuffers (1, &t->fbo);
+	__real_glBindFramebuffer (GL_FRAMEBUFFER, t->fbo);
+	__real_glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->tex, 0);
+	return __real_glCheckFramebufferStatus (GL_FRAMEBUFFER);
+}
+
+static void
+target_close (Target *t)
+{
+	__real_glBindFramebuffer (GL_FRAMEBUFFER, 0);
+	glDeleteFramebuffers (1, &t->fbo);
+	__real_glDeleteTextures (1, &t->tex);
+}
+
+static void
+target_try (const char *what, int loaded, int w, int h)
+{
+	Target t;
+	unsigned char px[4] = { 0 };
+	while (glGetError ())
+		;
+	GLenum status = target_open (&t, w, h);
+	if (status == GL_FRAMEBUFFER_COMPLETE) {
+		glViewport (0, 0, w, h);
+		glClearColor (0, 1, 0, 1);
+		glClear (GL_COLOR_BUFFER_BIT);
+		__real_glReadPixels (w / 2, h / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	}
+	GLenum err = glGetError ();
+	probe_log ("gl test cible : %s, %d textures, %dx%d : etat 0x%x%s, pixel relu %d %d %d %d, erreur GL 0x%x", what, loaded, w, h,
+		(unsigned) status, status == GL_FRAMEBUFFER_COMPLETE ? " (complete)" : " (REFUSEE)", px[0], px[1], px[2], px[3], (unsigned) err);
+	target_close (&t);
+	__real_glFinish ();
+}
+
+void
+gpu_fbotest (void)
+{
+	enum { MAX = 64, SIDE = 64 };
+	static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+	static GLuint tex[MAX];
+	static Target targets[MAX];
+	static unsigned char data[SIDE * SIDE * 4];
+	GLuint prog = drawbench_program ();
+	if (!prog)
+		return;
+	glUseProgram (prog);
+	glUniform1i (glGetUniformLocation (prog, "s"), 0);
+	glBindBuffer (GL_ARRAY_BUFFER, 0);
+	glVertexAttribPointer (0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+	glEnableVertexAttribArray (0);
+	__real_glActiveTexture (GL_TEXTURE0);
+
+	target_try ("au depart", 0, 960, 544);
+	target_try ("au depart", 0, 64, 64);
+	int n = 0;
+	for (; n < MAX; n++) {
+		if (n && n % 8 == 0)
+			target_try ("textures chargees et dessinees", n, 960, 544);
+		__real_glGenTextures (1, &tex[n]);
+		__real_glBindTexture (GL_TEXTURE_2D, tex[n]);
+		__real_glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		__real_glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, SIDE, SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+		glViewport (0, 0, SIDE, SIDE);
+		__real_glDrawArrays (GL_TRIANGLE_STRIP, 0, 4); // le pilote ne la charge qu'au premier dessin
+	}
+	__real_glFinish ();
+	target_try ("textures chargees et dessinees", n, 960, 544);
+	// Les plus anciennes d'abord : ce sont elles qui tiennent les synchros.
+	int freed = 0;
+	for (int step = 1; step <= 4; step++) {
+		int until = 1 << step; // 2, 4, 8, 16
+		__real_glDeleteTextures (until - freed, tex + freed);
+		freed = until;
+		__real_glFinish ();
+		target_try ("apres suppression des plus anciennes", n - freed, 960, 544);
+	}
+	__real_glDeleteTextures (n - freed, tex + freed);
+	__real_glFinish ();
+
+	int open = 0;
+	while (open < MAX && target_open (&targets[open], 128, 128) == GL_FRAMEBUFFER_COMPLETE)
+		open++;
+	probe_log ("gl test cible : %d cibles de 128x128 ouvertes en meme temps, sans autre texture%s", open, open == MAX ? " (maximum du test)" : "");
+	for (int i = 0; i < open + (open < MAX); i++)
+		target_close (&targets[i]);
+	glDisableVertexAttribArray (0);
+	glUseProgram (0);
+	glDeleteProgram (prog);
+	probe_log ("gl test cible : OK, fini");
 }

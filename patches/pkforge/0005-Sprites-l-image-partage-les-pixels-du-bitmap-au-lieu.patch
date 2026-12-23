@@ -1,0 +1,30 @@
+From f453ba26ab7b3f777c43314c044093cb3ebb7693 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 20:47:11 +0000
+Subject: [PATCH 5/5] Sprites : l'image partage les pixels du bitmap au lieu de
+ les copier
+
+---
+ src/PKForge.App/Services/SpriteImages.cs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/PKForge.App/Services/SpriteImages.cs b/src/PKForge.App/Services/SpriteImages.cs
+index 306e2a6..a7238a9 100644
+--- a/src/PKForge.App/Services/SpriteImages.cs
++++ b/src/PKForge.App/Services/SpriteImages.cs
+@@ -15,5 +15,11 @@ internal static class SpriteImages
+     private static readonly ConditionalWeakTable<SKBitmap, SKImage> Images = new();
+ 
+     /// <summary>The image of <paramref name="bitmap"/>. It belongs to the cache: never dispose it.</summary>
+-    public static SKImage Of(SKBitmap bitmap) => Images.GetValue(bitmap, static source => SKImage.FromBitmap(source));
++    public static SKImage Of(SKBitmap bitmap) => Images.GetValue(bitmap, static source =>
++    {
++        // Nobody writes to a decoded sprite again: once immutable, the image shares its pixels
++        // instead of copying them (eight megabytes saved for the icon sheet alone).
++        source.SetImmutable();
++        return SKImage.FromBitmap(source);
++    });
+ }
+-- 
+2.43.0
+

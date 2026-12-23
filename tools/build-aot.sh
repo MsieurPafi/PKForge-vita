@@ -24,8 +24,9 @@ OUT="${2:?usage : tools/build-aot.sh <app> <sortie>}"
 CROSS="${AOT_CROSS:-$ROOT/build/aot/cross/mono/mini/mono-aot-cross}"
 PREFIX="${AOT_PREFIX:-${VITASDK:-}/bin/arm-vita-eabi-}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}"
-# BCL réellement chargée par Battery et PkProbe, hors façades sans code.
-AOT_BCL="${AOT_BCL:-System.Private.CoreLib System.Collections System.Collections.Concurrent System.Linq System.Memory System.Text.Json System.Text.Encodings.Web System.Text.RegularExpressions System.Private.Uri System.IO.Pipelines System.ObjectModel System.ComponentModel.Primitives System.Collections.Immutable System.Runtime.Numerics}"
+# BCL réellement chargée par Battery, PkProbe et PkForgeApp, hors façades sans code.
+# (System.Private.Xml et System.Net.* : à peine touchées par PkForgeApp, laissées au JIT.)
+AOT_BCL="${AOT_BCL:-System.Private.CoreLib System.Collections System.Collections.Concurrent System.Linq System.Memory System.Text.Json System.Text.Encodings.Web System.Text.RegularExpressions System.Private.Uri System.IO.Pipelines System.ObjectModel System.ComponentModel.Primitives System.Collections.Immutable System.Runtime.Numerics System.ComponentModel System.ComponentModel.TypeConverter System.Collections.NonGeneric System.IO.Compression}"
 log() { printf '[build-aot] %s\n' "$*"; }
 
 [ -x "$CROSS" ] || { echo "ERREUR : $CROSS absent, lance tools/build-aot-cross.sh" >&2; exit 1; }

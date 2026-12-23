@@ -6,7 +6,8 @@
 
 - **Runtime : GO.** Tous les gates passent sur la console : G1a, G1b, G2 (39/39), G3, G4 et G5. PKHeX.Core et le cœur de PKForge (`Domain`, `Infrastructure`, `Engine`, avec ALM chargé) tournent sur la Vita et donnent les mêmes résultats que CoreCLR.
 - **Condition : du code natif.** L'interpréteur suffit pour prouver que tout marche, pas pour une application : les démarrages à froid prennent 3 à 4 minutes. Le JIT complet marche maintenant sur la console (runs 33 à 35) et divise ces temps par 10 (18 s à froid, 29 ms par analyse à chaud). Il reste un bug du stop-the-world coopératif avec plusieurs threads (`threadpool.gc`). L'AOT ferait mieux encore à froid.
-- **UI : R3**, une UI Vita dédiée dessinée au GPU. La reprise de l'UI de PKForge sur Skia (R1, R2) est écartée par U1 : le rendu plein écran de Skia au CPU plafonne sous 4 i/s, même en C pur.
+- **UI, mise à jour après le run 47 : R1 est possible et devient la recommandation.** Un écran complet de l'UI d'origine tourne sur la console : 0,10 s du bouton à l'image, animations à 28 i/s. Limites : la mémoire et les premières ouvertures (`UI_STUDY.md` §4). Le choix revient à Côme. Les points UI ci-dessous sont l'avis d'avant.
+- **UI (avis d'avant) : R3**, une UI Vita dédiée dessinée au GPU. La reprise de l'UI de PKForge sur Skia (R1, R2) est écartée par U1 : le rendu plein écran de Skia au CPU plafonne sous 4 i/s, même en C pur.
 - **GPU (U2) :** Skia au GPU par PVR_PSP2 marche et va vite (scène en C en 19,5 ms, 51 i/s), tant que les textures ne changent plus après leur premier envoi. La vue de PKForge en C# reste à 0,4 i/s : le pilote attend 1,2 à 2,4 s quand Skia réécrit son atlas de texte, et la peinture managée coûte encore 0,7 à 0,9 s par image sur l'interpréteur.
 
 ## Gates
@@ -90,7 +91,7 @@ Ganesh en GLES2 sur PVR_PSP2 v3.9 (D24). Image identique au rendu CPU.
 ## Recommandation
 
 1. **Runtime :** garder Mono de .NET 10, et lancer en premier le chantier AOT (option C). Il conditionne tout le reste.
-2. **UI : R3.** Une UI en 960×544, à la manette, sur `PKForge.Engine`, dessinée au GPU : GLES2 par PVR_PSP2 (U2), ou vita2d/GXM. Skia Ganesh est utilisable si les textures restent fixes (planche d'icônes, atlas de texte rempli au chargement). Skia sert seulement à rastériser une fois des éléments complexes. Estimation : base commune 8 à 12 jours, plus 23 à 35 jours pour R3 (`UI_STUDY.md` §3). On perd ce qui n'est pas dans le cœur (Poképark, succès, musée…).
+2. **UI : voir `UI_STUDY.md` §4 (R1 après le run 47).** Avis d'avant, R3 : une UI en 960×544, à la manette, sur `PKForge.Engine`, dessinée au GPU : GLES2 par PVR_PSP2 (U2), ou vita2d/GXM. Skia Ganesh est utilisable si les textures restent fixes (planche d'icônes, atlas de texte rempli au chargement). Skia sert seulement à rastériser une fois des éléments complexes. Estimation : base commune 8 à 12 jours, plus 23 à 35 jours pour R3 (`UI_STUDY.md` §3). On perd ce qui n'est pas dans le cœur (Poképark, succès, musée…).
 3. **Repli si Côme tient à l'UI d'origine :** une « R1 tronquée » au GPU, avec les peintres de PKForge sans certains effets. Elle demande l'AOT, et de supprimer ce qui fait réécrire l'atlas de Skia à chaque image. À tester avant de chiffrer : c'est le premier essai à faire si on suit cette voie.
 
 ## Ouvert

@@ -1,0 +1,512 @@
+// R1 : la vraie BoxBrowserPage de PKForge (mise en page MAUI comprise), sur l'hôte Vita.
+//
+// Usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]
+//   --pk3   : remplit une copie de travail de la save (toutes les boîtes) avec ces Pokémon,
+//             pour mesurer des boîtes pleines. La save donnée n'est jamais modifiée.
+//   --libre : après les mesures, l'écran se pilote aux boutons (START + SELECT pour finir).
+//
+// Le scénario joue des boutons et mesure chaque image. Sorties : ui.json, ui-*.png.
+using System.Diagnostics;
+using System.Text.Json;
+using PKForge.App.Services;
+using PKForge.App.ViewModels;
+using PKForge.App.Views;
+using SkiaSharp;
+
+namespace PKForge.App.Hote;
+
+public static class Programme
+{
+    private static readonly Dictionary<string, object> Rapport = [];
+    private static GamepadRouter s_manette = null!;
+
+    private sealed class Plateforme(IServiceProvider services, IApplication application) : IPlatformApplication
+    {
+        public IServiceProvider Services => services;
+        public IApplication Application => application;
+    }
+
+    private static void Etape(string nom, long depuis)
+    {
+        double ms = Vite.Ms(depuis);
+        Rapport[nom] = Math.Round(ms, 1);
+        PkProbe.Out.Log($"{nom} : {ms:F1} ms, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo");
+    }
+
+    public static int Main(string[] args)
+    {
+        PkProbe.Out.Log($"PkForgeApp : debut a {PkProbe.Out.UptimeMs():F0} ms ({(PkProbe.Out.OnMono ? "mono" : "coreclr")})");
+        if (args.Length == 0) { PkProbe.Out.Log("usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]"); return 2; }
+        try { return Lancer(args); }
+        catch (Exception erreur) { PkProbe.Out.Log($"ECHEC : {erreur}"); return 1; }
+        finally { File.WriteAllText("ui.json", JsonSerializer.Serialize(Rapport)); }
+    }
+
+    private static int Lancer(string[] args)
+    {
+        MainThread.Installer();
+        SynchronizationContext.SetSynchronizationContext(new ContexteInterface());
+        long debut = Stopwatch.GetTimestamp(), t = debut;
+
+        var maui = MauiProgram.CreateMauiApp();
+        Etape("maui_build", t);
+
+        t = Stopwatch.GetTimestamp();
+        var contexte = new MauiContext(maui.Services);
+        var app = (App)maui.Services.GetRequiredService<IApplication>();
+        IPlatformApplication.Current = new Plateforme(maui.Services, app);
+        UiScaleSetting.ApplyToPainters(DeviceDisplay.Largeur, DeviceDisplay.Hauteur);
+        s_manette = maui.Services.GetRequiredService<GamepadRouter>();
+        Etape("app", t);
+
+        t = Stopwatch.GetTimestamp();
+        if (!Ecran.Ouvrir()) return 1;
+        Etape("ecran", t);
+
+        t = Stopwatch.GetTimestamp();
+        int pk3 = Array.IndexOf(args, "--pk3");
+        ChoixDeSave.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
+        Etape("copie_de_travail", t);
+
+        t = Stopwatch.GetTimestamp();
+        var modele = maui.Services.GetRequiredService<BoxBrowserViewModel>();
+        modele.OpenSaveCommand.Execute(null);
+        if (!Attendre(() => !modele.IsBusy, 300_000) || modele.Save is null) { PkProbe.Out.Log($"ECHEC : save non ouverte ({modele.Status})"); return 1; }
+        Etape("save_ouverte", t);
+
+        t = Stopwatch.GetTimestamp();
+        var page = maui.Services.GetRequiredService<BoxBrowserPage>();
+        Etape("page_construite", t);
+
+        t = Stopwatch.GetTimestamp();
+        var pile = new NavigationPage(page);
+        var fenetre = new Window(pile);
+        app.AddLogicalChild(fenetre); // les styles de l'app descendent jusqu'aux contrôles
+        Ecran.Montrer(pile, contexte);
+        Etape("noeuds", t);
+        ((IPageController)pile).SendAppearing();
+        var premiere = Ecran.Image();
+        Etape("premiere_image", t);
+        Decrire("premiere image", premiere);
+        Rapport["demarrage_total"] = Math.Round(Vite.Ms(debut), 1);
+        Etape("total_depuis_main", debut);
+
+        Calmer("chargement des sprites", 60_000);
+        Ecran.Capturer("ui-1-boite.png");
+
+        // Premier Pokémon choisi : le panneau d'édition se remplit.
+        Jouer("curseur, 1re fois", 1, PadButton.Right);
+        Calmer("panneau", 60_000);
+        Ecran.Capturer("ui-2-editeur.png");
+        // --court : l'endurance seule, sans le scénario.
+        int longue = Array.IndexOf(args, "--endurance");
+        if (args.Contains("--court"))
+        {
+            if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
+            Rejouer(args);
+            return 0;
+        }
+        Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
+        Ecran.ToutRedessiner = true;
+        Jouer("curseur, tout redessine", 6, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+        Ecran.ToutRedessiner = false;
+        Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
+        Calmer("boites", 30_000);
+        Ecran.Capturer("ui-3-boites.png");
+        Jouer("ouvrir et fermer Tools", 4, PadButton.X, PadButton.B);
+        Jouer("Tools", 1, PadButton.X);
+        Calmer("Tools", 30_000);
+        Ecran.Capturer("ui-4-tools.png");
+        Jouer("curseur dans Tools", 8, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+        Jouer("retour", 1, PadButton.B);
+        Jouer("menu du Pokemon", 1, PadButton.Start);
+        Calmer("menu", 30_000);
+        Ecran.Capturer("ui-5-menu.png");
+        Jouer("curseur dans le menu", 8, PadButton.Down, PadButton.Down, PadButton.Up);
+        Jouer("fermer le menu", 1, PadButton.B);
+        // Run 46 : prendre un Pokémon ralentissait, le poser écrit la save de travail (SHA-256).
+        Jouer("prendre un Pokemon", 1, PadButton.A);
+        Ecran.Capturer("ui-6-pris.png");
+        Jouer("curseur, Pokemon pris", 6, PadButton.Right, PadButton.Down, PadButton.Left);
+        Jouer("poser le Pokemon", 1, PadButton.A);
+        Calmer("pose", 60_000);
+        // L'écriture finit hors du thread d'interface (patches/pkforge/0007), après la dernière image (run 52).
+        bool posee = Attendre(() => File.Exists(Path.Combine("data", "boites.out.sav")), 30_000);
+        PkProbe.Out.Log($"apres la pose : {(posee ? "save de travail ecrite" : "ECHEC, rien d'ecrit")} ({modele.Status})");
+        Ecran.Capturer("ui-7-pose.png");
+        Jouer("ouvrir Save data", 1, PadButton.Y);
+        Calmer("Save data", 30_000);
+        Ecran.Capturer("ui-8-save-data.png");
+        Jouer("fermer Save data", 1, PadButton.B);
+        // Run 47 : la fiche du dresseur (Name puis Trainer) ne s'enregistrait plus, faute de mémoire.
+        Jouer("ouvrir la fiche du dresseur", 1, PadButton.Y);
+        Jouer("fiche du dresseur", 2, PadButton.A, PadButton.Down);
+        Jouer("changer le dresseur", 1, PadButton.A);
+        Calmer("dresseur", 60_000);
+        bool change = modele.Status == "Trainer switched.";
+        PkProbe.Out.Log($"fiche du dresseur : {(change ? "modifiee" : "ECHEC")} ({modele.Status})");
+        Ecran.Capturer("ui-9-dresseur.png");
+        // Run 48 : cette fenêtre plantait en se fermant. Sur la Vita le clavier s'ouvre pour de
+        // vrai ; en G0, PKPROBE_CLAVIER tape un nom et le valide.
+        Jouer("ouvrir la saisie du nom", 2, PadButton.Up, PadButton.A);
+        Calmer("saisie", 30_000);
+        PkProbe.Out.Log($"saisie du nom : {(Clavier.Champ is null ? "clavier ferme" : "clavier ouvert")}, page haute de {Ecran.HauteurUtile} ({modele.Status})");
+        Ecran.Capturer("ui-11-saisie.png");
+        if (Clavier.Champ is not null) Jouer("annuler la saisie", 1, PadButton.B);
+        Calmer("saisie fermee", 30_000);
+        bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
+        PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
+        Jouer("fermer la fiche", 2, PadButton.B);
+        Calmer("fin", 30_000);
+
+        // Le tactile : un appui sur une case, puis un glissement dans le panneau d'édition.
+        Glisser("toucher une case", new SKPoint(200, 230), new SKPoint(200, 230));
+        Calmer("toucher", 30_000);
+        Ecran.Capturer("ui-12-toucher.png");
+        Glisser("glisser dans le panneau", new SKPoint(720, 400), new SKPoint(720, 200));
+        Calmer("glisser", 30_000);
+        Ecran.Capturer("ui-13-glisser.png");
+
+        // Toutes les boîtes, puis un second tour : la mémoire doit monter une fois, pas deux.
+        for (int tour = 1; tour <= 2; tour++)
+        {
+            Jouer($"tour {tour} des boites", 28, PadButton.R, PadButton.Down);
+            Calmer("sprites", 5_000);
+            Memoire($"le tour {tour} des boites");
+        }
+        Ecran.Capturer("ui-10-tour.png");
+
+        // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
+        Jouer("case vide", 1, PadButton.A);
+        Calmer("case vide", 30_000);
+        Jouer("creer un Pokemon", 1, PadButton.A);
+        Calmer("choix de l'espece", 30_000);
+        // Run 51 : le Pokédex remplit sa liste plus tard, et l'appui tombait dans le vide.
+        long liste = Stopwatch.GetTimestamp();
+        int fenetres = Transition.Demandes;
+        do
+        {
+            Jouer("espece", 1, PadButton.A);
+            Calmer("reglages", 30_000);
+        }
+        while (Transition.Demandes == fenetres && Vite.Ms(liste) < 60_000);
+        PkProbe.Out.Log($"Pokedex : espece choisie apres {Vite.Ms(liste):F0} ms");
+        Ecran.Capturer("ui-14-creer.png");
+        Jouer("creation", 1, PadButton.A);
+        Calmer("creation", 120_000);
+        bool cree = modele.Selected is { IsEmpty: false };
+        PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
+        Jouer("menu du Pokemon cree", 1, PadButton.Start);
+        Calmer("menu", 30_000);
+        Jouer("Evolve", 3, PadButton.Right, PadButton.Down, PadButton.A);
+        Calmer("carte d'evolution", 30_000);
+        Ecran.Capturer("ui-15-evolution.png");
+        int avant = modele.Selected?.Species ?? 0;
+        Jouer("evolution", 1, PadButton.A);
+        Calmer("evolution", 120_000);
+        bool evolue = modele.Selected is { } fini && fini.Species != avant;
+        PkProbe.Out.Log($"evolution : {(evolue ? "faite" : "ECHEC")} ({modele.Status})");
+        Ecran.Capturer("ui-16-evolue.png");
+        Jouer("ouvrir le sac", 5, PadButton.Y, PadButton.Right, PadButton.Right, PadButton.Right, PadButton.A);
+        Calmer("sac", 30_000);
+        Jouer("ajouter un objet", 1, PadButton.Y);
+        Calmer("objets", 30_000);
+        Ecran.Capturer("ui-17-objets.png");
+        Jouer("fermer le sac", 3, PadButton.B);
+        Calmer("sac ferme", 30_000);
+        Memoire("la creation, l'evolution et le sac");
+
+        // L'écran au repos ne doit rien redessiner.
+        int dessinees = 0;
+        for (int i = 0; i < 60; i++) if (Tour().Dessinee) dessinees++;
+        Rapport["repos_images_dessinees"] = dessinees;
+        PkProbe.Out.Log($"au repos : {dessinees} image(s) dessinee(s) sur 60 tours");
+        PkProbe.Out.Log($"PkForgeApp : scenario fini, memoire {PkProbe.Out.ProcessMemory() / 1024 / 1024} Mo, GC {GC.GetTotalMemory(false) / 1024 / 1024} Mo");
+        PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
+        PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
+
+        Rejouer(args);
+        if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
+        if (args.Contains("--libre")) Libre();
+        return 0;
+    }
+
+    /// <summary>
+    /// Une longue partie en raccourci (run 50 : « tout s'accumule ») : les mêmes gestes à chaque
+    /// tour. La mémoire et les durées du dernier doivent rester celles du deuxième.
+    /// </summary>
+    private static void Endurance(BoxBrowserViewModel modele, int tours)
+    {
+        for (int i = 1; i <= tours; i++)
+        {
+            Jouer("endurance, curseur", 4, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+            Jouer("endurance, boite", 1, i % 2 == 0 ? PadButton.L : PadButton.R);
+            foreach (var ouvrir in new[] { PadButton.Start, PadButton.X, PadButton.Y })
+            {
+                Jouer($"endurance, fenetre {ouvrir}", 1, ouvrir);
+                Calmer("fenetre", 10_000);
+                Jouer("endurance, fermer", 1, PadButton.B);
+                Calmer("fermee", 10_000);
+            }
+            long t = Stopwatch.GetTimestamp();
+            modele.EditShiny = !modele.EditShiny;
+            modele.SaveEditCommand.Execute(null);
+            bool finie = Attendre(() => !modele.IsBusy, 60_000);
+            double ecriture = Vite.Ms(t);
+            Calmer("chromatique", 10_000);
+            PkProbe.Out.Log($"endurance {i} : chromatique {(finie ? modele.Status : "ECHEC, trop long")} en {ecriture:F0} ms, {GC.CollectionCount(1)} ramassages complets");
+            // Sans ramassage forcé : ce que voit un joueur, et ce que le GC laisse s'accumuler.
+            PkProbe.Out.Log($"memoire au tour {i} : {PkProbe.Out.ProcessMemory() / 1048576} Mo, dont GC {GC.GetTotalMemory(false) / 1048576} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages");
+        }
+        Memoire("l'endurance");
+    }
+
+    /// <summary>
+    /// Une copie de la save dont toutes les boîtes contiennent les Pokémon de <paramref name="pk3"/>
+    /// (30 fois 80 ou 100 octets, managed/PkProbe/box1.pk3), décalés d'une boîte à l'autre.
+    /// </summary>
+    private static string Remplir(string save, string pk3)
+    {
+        var octets = File.ReadAllBytes(save);
+        if (!PKHeX.Core.SaveUtil.TryGetSaveFile(octets, out var sav)) throw new InvalidDataException($"save non reconnue : {save}");
+        var donnees = File.ReadAllBytes(pk3);
+        int taille = donnees.Length / 30;
+        var modeles = Enumerable.Range(0, 30).Select(i => new PKHeX.Core.PK3(donnees.AsSpan(i * taille, taille).ToArray())).ToArray();
+        for (int boite = 0; boite < sav.BoxCount; boite++)
+            for (int place = 0; place < 30; place++)
+            {
+                // Une place libre là où le curseur finit après les tours : on y crée un Pokémon.
+                if (boite == sav.BoxCount - 1 && place == 6) { sav.SetBoxSlotAtIndex(sav.BlankPKM, boite, place, PKHeX.Core.EntityImportSettings.None); continue; }
+                var pk = modeles[(place + boite * 7) % 30];
+                if (boite > 1)
+                {
+                    // Une espèce différente par place : tous les sprites passent (mémoire, run 48).
+                    pk = (PKHeX.Core.PK3)pk.Clone();
+                    pk.Species = (ushort)(boite * 30 + place - 59);
+                    pk.RefreshChecksum();
+                }
+                sav.SetBoxSlotAtIndex(pk, boite, place, PKHeX.Core.EntityImportSettings.None);
+            }
+        var copie = Path.Combine("data", "boites.sav");
+        File.Delete(Path.Combine("data", "boites.out.sav")); // celle du lancement d'avant : le scénario vérifie la sienne
+        File.WriteAllBytes(copie, sav.Write().ToArray());
+        return copie;
+    }
+
+    /// <summary>
+    /// Ce qui reste en mémoire une fois les déchets ramassés : un chiffre qui monte d'un bouton
+    /// à l'autre est une fuite (run 47). En G0, avec PKPROBE_MALLOC_STATS=1.
+    /// </summary>
+    private static void Memoire(string quand)
+    {
+        long avant = PkProbe.Out.ProcessMemory();
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        PkProbe.Out.Log($"memoire apres {quand} : {avant / 1048576} Mo, {PkProbe.Out.ProcessMemory() / 1048576} Mo sans les dechets, dont GC {GC.GetTotalMemory(false) / 1048576} Mo");
+    }
+
+    /// <summary>Un tour de boucle : ce que ferait l'app en continu.</summary>
+    private static Ecran.Bilan Tour()
+    {
+        MainThread.Vider();
+        DispatcherVita.Instance.Echeances();
+        Horloge.Instance.Image();
+        VsyncLoop.Image();
+        Clavier.Image();
+        Tactile.Image();
+        return Ecran.Image();
+    }
+
+    private static bool Attendre(Func<bool> fini, int max)
+    {
+        long t = Stopwatch.GetTimestamp();
+        while (!fini())
+        {
+            if (Vite.Ms(t) > max) return false;
+            MainThread.Vider();
+            DispatcherVita.Instance.Echeances();
+            Thread.Sleep(2);
+        }
+        return true;
+    }
+
+    /// <summary>Tourne jusqu'à ce que plus rien ne change pendant 400 ms (sprites, légalité…).</summary>
+    private static void Calmer(string quoi, int max)
+    {
+        long t = Stopwatch.GetTimestamp(), dernier = t;
+        int images = 0;
+        double pire = 0;
+        Ecran.Bilan pireImage = default;
+        var toiles = new Dictionary<string, int>();
+        Ecran.SurToile = (vue, _) => toiles[vue] = toiles.GetValueOrDefault(vue) + 1;
+        while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
+        {
+            long tour = Stopwatch.GetTimestamp();
+            var b = Tour();
+            if (Vite.Ms(tour) is var ms && ms > pire) (pire, pireImage) = (ms, b);
+            if (b.Dessinee) { images++; dernier = Stopwatch.GetTimestamp(); }
+            else Thread.Sleep(4);
+        }
+        // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
+        if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
+        Ecran.SurToile = null;
+        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value} fois"))}");
+        PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
+    }
+
+    private static void Decrire(string nom, Ecran.Bilan b) => PkProbe.Out.Log(
+        $"{nom} : {b.TotalMs:F1} ms = mise en page {b.PlacementMs:F1} + positions {b.PositionsMs:F1} + toiles {b.ToilesMs:F1} + dessin {b.DessinMs:F1} + affichage {b.AffichageMs:F1}" +
+        $" ; {b.Mesures} mesures, {b.Placements} placements, {b.Toiles} toiles, {b.Dessins} noeuds dessines, {b.Surface * 100:F0} % de l'ecran");
+
+    /// <summary>
+    /// Joue des boutons et mesure, pour chacun, le temps du bouton à l'écran (code de PKForge et
+    /// première image), puis les images qui suivent (animations) pendant 250 ms au plus.
+    /// </summary>
+    private static void Jouer(string nom, int fois, params PadButton[] boutons)
+    {
+        var action = new List<double>();
+        var reponse = new List<Ecran.Bilan>();
+        var suite = new List<Ecran.Bilan>();
+        var toiles = new Dictionary<string, (int N, double Ms)>();
+        Ecran.SurToile = (vue, ms) => { toiles.TryGetValue(vue, out var c); toiles[vue] = (c.N + 1, c.Ms + ms); };
+        for (int i = 0; i < fois; i++)
+        {
+            var bouton = boutons[i % boutons.Length];
+            long t = Stopwatch.GetTimestamp();
+            s_manette.Dispatch(bouton);
+            double ms = Vite.Ms(t);
+            Ecran.Bilan b = Tour();
+            action.Add(ms + b.TotalMs);
+            // Run 48 : un appui à 6 s dans un tour de boîtes, sans moyen de savoir où il est passé.
+            if (ms + b.TotalMs > 500) Decrire($"  appui {i + 1} ({bouton}) : code de PKForge {ms:F0} ms, puis image", b);
+            if (b.Dessinee) reponse.Add(b);
+            s_manette.DispatchRelease(bouton);
+            long apres = Stopwatch.GetTimestamp();
+            int vides = 0;
+            while (vides < 5 && Vite.Ms(apres) < 250)
+            {
+                var s = Tour();
+                if (s.Dessinee) { suite.Add(s); vides = 0; }
+                else { vides++; Thread.Sleep(2); }
+            }
+        }
+        Ecran.SurToile = null;
+        action.Sort();
+        if (PkProbe.Out.OnMono) PkProbe.Native.GpuStats(reponse.Count + suite.Count); // appels GL et mémoire libre
+        PkProbe.Out.Log($"{nom} x{fois} : bouton a l'ecran {action[action.Count / 2]:F1} ms (pire {action[^1]:F1})");
+        Rapport[nom] = new Dictionary<string, object> { ["median_ms"] = action[action.Count / 2], ["pire_ms"] = action[^1], ["suite_images"] = suite.Count };
+        if (reponse.Count > 0) Decrire("  1re image, moyenne", Moyenne(reponse));
+        if (suite.Count > 0) Decrire($"  {suite.Count} images ensuite, moyenne", Moyenne(suite));
+        foreach (var (vue, c) in toiles.OrderByDescending(x => x.Value.Ms).Take(4)) PkProbe.Out.Log($"    toile {vue} : {c.N} fois, {c.Ms / c.N:F1} ms");
+    }
+
+    /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>
+    private static void Glisser(string nom, SKPoint de, SKPoint vers)
+    {
+        long t = Stopwatch.GetTimestamp();
+        Tactile.Poser(0, de.X, de.Y);
+        for (int i = 1; i <= 5 && de != vers; i++)
+        {
+            Tour();
+            Tactile.Deplacer(0, de.X + (vers.X - de.X) * i / 5, de.Y + (vers.Y - de.Y) * i / 5);
+        }
+        Tactile.Lever(0, vers.X, vers.Y);
+        Tour();
+        PkProbe.Out.Log($"{nom} : {Vite.Ms(t):F1} ms");
+    }
+
+    private static Ecran.Bilan Moyenne(List<Ecran.Bilan> l) => new(true, l.Average(b => b.PlacementMs), l.Average(b => b.PositionsMs), l.Average(b => b.ToilesMs),
+        l.Average(b => b.DessinMs), l.Average(b => b.AffichageMs), (int)l.Average(b => b.Mesures), (int)l.Average(b => b.Placements), (int)l.Average(b => b.Dessins),
+        (int)Math.Round(l.Average(b => b.Toiles)), l.Average(b => b.Surface));
+
+    /// <summary>L'écran piloté à la main, dix minutes au plus. START + SELECT pour finir.</summary>
+    private static void Libre()
+    {
+        PkProbe.Out.Log("a toi : croix = A, rond = B, carre = X, triangle = Y ; START + SELECT pour finir");
+        long t = Stopwatch.GetTimestamp();
+        while (Vite.Ms(t) < 600_000)
+        {
+            long debut = Stopwatch.GetTimestamp();
+            int appuis = Entrees.Appuis, jit = Jit();
+            if (!Entrees.Traiter(s_manette)) { Bilan(); return; }
+            double code = Vite.Ms(debut);
+            Suivre();
+            Ecran.Bilan b = default;
+            Garde.Essayer("image", () => b = Tour());
+            Noter(code, Vite.Ms(debut), b, Entrees.Appuis - appuis, Jit() - jit);
+            if (!b.Dessinee) Thread.Sleep(4);
+        }
+        Bilan();
+        PkProbe.Out.Log("dix minutes ecoulees : fin");
+    }
+
+    /// <summary>--boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.</summary>
+    private static void Rejouer(string[] args)
+    {
+        int suite = Array.IndexOf(args, "--boutons"), rang = 0;
+        if (suite < 0) return;
+        foreach (var nom in args[suite + 1].Split(','))
+        {
+            PkProbe.Out.Log($"bouton {nom}");
+            if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
+            Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
+            Calmer(nom, s_profil ? 1_500 : 10_000);
+            if (s_profil) continue; // profil : rien que les images
+            Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
+            Memoire(nom);
+        }
+    }
+
+    private static int Jit() => PkProbe.Out.OnMono ? PkProbe.Native.JitCount() : 0;
+
+    private static readonly List<(double Code, double Total, Ecran.Bilan B, int Jit)> Tours = [];
+    private static int s_lents, s_jit;
+
+    /// <summary>Un tour de la boucle pendant la partie : le détail des tours lents, et de quoi faire la moyenne du reste.</summary>
+    private static void Noter(double code, double total, Ecran.Bilan b, int appuis, int jit)
+    {
+        s_jit += jit;
+        if (!b.Dessinee && total < 50) return;
+        Tours.Add((code, total, b, jit));
+        // 300 lignes au plus : le log part sur la carte mémoire, il ne doit pas ralentir la partie.
+        if (total > 200 && s_lents++ < 300)
+            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {jit} methodes compilees), dont l'image", b);
+    }
+
+    private static void ResumerTours()
+    {
+        if (Tours.Count == 0) return;
+        var durees = Tours.Select(t => t.Total).Order().ToList();
+        Decrire($"  {Tours.Count} images, mediane {durees[durees.Count / 2]:F0} ms, une sur dix au-dela de {durees[durees.Count * 9 / 10]:F0}, {s_jit} methodes compilees ; moyenne", Moyenne(Tours.ConvertAll(t => t.B)));
+        Tours.Clear();
+        s_jit = 0;
+    }
+
+    private static readonly bool s_profil = Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null;
+    private static long s_suivi = Stopwatch.GetTimestamp(), s_menage = Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Pendant la partie : la mémoire et la durée d'une image toutes les 30 s (« tout
+    /// s'accumule », run 50), et un ramassage avant que le tas soit plein. Les images de Skia
+    /// ne pèsent presque rien pour le GC : il ne se presse pas de les rendre.
+    /// </summary>
+    private static void Suivre()
+    {
+        if (Vite.Ms(s_suivi) < 2_000) return;
+        long memoire = PkProbe.Out.ProcessMemory() >> 20;
+        bool plein = memoire > 135 && Vite.Ms(s_menage) > 20_000;
+        s_seconde += 2;
+        if (s_seconde % 30 == 0 || plein)
+            PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
+        if (s_seconde % 30 == 0) ResumerTours();
+        if (plein)
+        {
+            Memoire("ramassage a la main");
+            s_menage = Stopwatch.GetTimestamp();
+        }
+        s_suivi = Stopwatch.GetTimestamp();
+    }
+
+    private static int s_seconde;
+
+    private static void Bilan() => PkProbe.Out.Log($"a la main : {Entrees.Appuis} appuis, {Garde.Erreurs} erreurs d'ecran");
+}

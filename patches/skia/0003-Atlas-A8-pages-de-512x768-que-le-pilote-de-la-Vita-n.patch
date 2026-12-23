@@ -1,0 +1,33 @@
+From 455f9bc4965e88356b75742e47bd71f3e041f873 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Wed, 23 Dec 2026 14:18:36 +0000
+Subject: [PATCH] =?UTF-8?q?Atlas=20A8=20:=20pages=20de=20512x768,=20que=20?=
+ =?UTF-8?q?le=20pilote=20de=20la=20Vita=20ne=20r=C3=A9arrange=20pas?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/gpu/ganesh/GrDrawOpAtlas.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/gpu/ganesh/GrDrawOpAtlas.cpp b/src/gpu/ganesh/GrDrawOpAtlas.cpp
+index c6aeff2..8c6ddd6 100644
+--- a/src/gpu/ganesh/GrDrawOpAtlas.cpp
++++ b/src/gpu/ganesh/GrDrawOpAtlas.cpp
+@@ -582,6 +582,12 @@ GrDrawOpAtlasConfig::GrDrawOpAtlasConfig(int maxTextureSize, size_t maxBytes) {
+ 
+ SkISize GrDrawOpAtlasConfig::atlasDimensions(MaskFormat type) const {
+     if (MaskFormat::kA8 == type) {
++        // pkforge-vita : la plus petite page, 512x512, devient 512x768. Après chaque envoi, le
++        // pilote PVR_PSP2 réarrange les textures à un octet dont les deux côtés sont des
++        // puissances de 2 : 68 ms en 512x512, 3 ms sinon (run 43). Les morceaux restent en 256.
++        if (fARGBDimensions == SkISize{256, 256} && fMaxTextureSize >= 768) {
++            return {512, 768};
++        }
+         // A8 is always 2x the ARGB dimensions, clamped to the max allowed texture size
+         return { std::min<int>(2 * fARGBDimensions.width(), fMaxTextureSize),
+                  std::min<int>(2 * fARGBDimensions.height(), fMaxTextureSize) };
+-- 
+2.43.0
+

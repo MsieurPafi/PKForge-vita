@@ -38,4 +38,40 @@ public static class Native
     /// <summary>U2 : logue les compteurs des appels GL de Skia (« gl [managé] par image »), pour frames images, puis les remet à zéro.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void GpuStats(int frames);
+
+    /// <summary>
+    /// Jusqu'à Record(0, 0), le canvas de surface est canvas, celui d'un SKPictureRecorder
+    /// (host/enregistre.c). La fin rend le nombre de calques (SaveLayer) demandés.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int Record(System.IntPtr surface, System.IntPtr canvas);
+
+    /// <summary>L'écran en cours de dessin, copié dans une texture GL neuve. 0 en cas d'échec.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern uint GpuCopyScreen(int width, int height);
+
+    /// <summary>
+    /// Le prochain changement de la manette ou du tactile (host/entrees.c), dans quatre int :
+    /// genre (1 boutons, 2 doigt posé, 3 déplacé, 4 levé), boutons ou doigt, x, y. 0 si la file est vide.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int InputNext(System.IntPtr evenement);
+
+    /// <summary>Ouvre le clavier du système. Négatif en cas d'échec.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int KeyboardOpen(string initial, int numeric, int multiline, int maxLength);
+
+    /// <summary>À appeler à chaque image, clavier ouvert : 1 texte changé, 2 Entrée, 4 fermé, 8 taille ; bits 16 et plus, le haut du clavier.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int KeyboardPoll();
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern string KeyboardText();
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void KeyboardClose();
+
+    /// <summary>Méthodes compilées par le JIT depuis le démarrage : chacune coûte quelques ms sur la console.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int JitCount();
 }

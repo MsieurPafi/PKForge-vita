@@ -16,7 +16,7 @@ add_custom_command(
   DEPENDS "${SYSTEM_NATIVE_A}" "${PKPROBE_ROOT}/tools/gen-pinvoke-table.sh"
   COMMENT "table P/Invoke statique")
 
-add_executable(pkprobe main.c pinvoke.c dlopen_guard.c "${PINVOKE_TABLE}")
+add_executable(pkprobe main.c pinvoke.c empreinte.c entrees.c dlopen_guard.c echantillons.c "${PINVOKE_TABLE}")
 target_include_directories(pkprobe PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${RUNTIME_SRC}/native/public")
@@ -26,6 +26,8 @@ include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
 include("${PKPROBE_ROOT}/host/dllpack.cmake")
 pkprobe_link_dllpack(pkprobe)
+include("${PKPROBE_ROOT}/host/compression.cmake")
+pkprobe_link_compression(pkprobe "${NATIVE_BUILD}/Common")
 
 set(MONO_MINI "${MONO_BUILD}/mono/mini")
 # Les composants sont trouvés par symbole à l'init : il faut tout lier.

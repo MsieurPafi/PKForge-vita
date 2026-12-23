@@ -1,0 +1,117 @@
+From 11ccc5d079cdd61de57bc7b2c3411c63c3c303a5 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 20:47:10 +0000
+Subject: [PATCH 4/5] =?UTF-8?q?Sprites=20:=20caches=20born=C3=A9s=20en=20o?=
+ =?UTF-8?q?ctets,=20pas=20seulement=20en=20nombre?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.App/Services/SpriteService.cs | 29 +++++++++++++++++++----
+ 1 file changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/src/PKForge.App/Services/SpriteService.cs b/src/PKForge.App/Services/SpriteService.cs
+index 1228262..611be88 100644
+--- a/src/PKForge.App/Services/SpriteService.cs
++++ b/src/PKForge.App/Services/SpriteService.cs
+@@ -116,6 +116,11 @@ public sealed class SpriteService : ISpriteService
+     private const int MaxCacheEntries = 1024;
+     // Animations keep every frame decoded, so far fewer of them fit in memory.
+     private const int MaxAnimatedEntries = 160;
++    // Decoded pixels kept at most (Vita: the whole app has 168 MB). Each cache always keeps its
++    // newest entry, whatever its size. The oldest leave first, and load again when shown.
++    private const long MaxCacheBytes = 12L << 20;
++    private const long MaxAnimatedBytes = 8L << 20;
++    private long _cacheBytes, _animatedBytes;
+     private readonly Dictionary<string, SKBitmap?> _cache = new(StringComparer.Ordinal);
+     private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
+     private readonly Queue<string> _eviction = new();
+@@ -172,6 +177,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove(key);
+                 _cache[key] = bitmap;
+                 _eviction.Enqueue(key);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+             }
+             onLoaded();
+         });
+@@ -240,6 +246,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove(key);
+                 _cache[key] = bitmap;
+                 _eviction.Enqueue(key);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+                 TrimCache();
+             }
+             onLoaded();
+@@ -285,9 +292,13 @@ public sealed class SpriteService : ISpriteService
+                     _loading.Remove(key);
+                     _animatedCache[key] = sprite;
+                     _animatedEviction.Enqueue(key);
+-                    while (_animatedCache.Count > MaxAnimatedEntries && _animatedEviction.TryDequeue(out var oldest))
++                    _animatedBytes += BytesOf(sprite);
++                    while ((_animatedCache.Count > MaxAnimatedEntries || _animatedBytes > MaxAnimatedBytes)
++                           && _animatedEviction.Count > 1 && _animatedEviction.TryDequeue(out var oldest))
+                     {
+-                        if (_animatedCache.Remove(oldest, out var evicted) && evicted is not null)
++                        if (!_animatedCache.Remove(oldest, out var evicted)) continue;
++                        _animatedBytes -= BytesOf(evicted);
++                        if (evicted is not null)
+                             foreach (var frame in evicted.Frames)
+                                 DisposeAfterPaint(frame);
+                     }
+@@ -360,6 +371,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove(key);
+                 _cache[key] = bitmap;
+                 _eviction.Enqueue(key);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+                 TrimCache();
+             }
+             onLoaded();
+@@ -369,13 +381,17 @@ public sealed class SpriteService : ISpriteService
+     /// <summary>Drops the oldest bitmaps past the cap. Caller holds <see cref="_gate"/>.</summary>
+     private void TrimCache()
+     {
+-        while (_cache.Count > MaxCacheEntries && _eviction.TryDequeue(out var oldest))
++        while ((_cache.Count > MaxCacheEntries || _cacheBytes > MaxCacheBytes)
++               && _eviction.Count > 1 && _eviction.TryDequeue(out var oldest))
+         {
+-            if (_cache.Remove(oldest, out var evicted) && evicted is not null)
+-                DisposeAfterPaint(evicted);
++            if (!_cache.Remove(oldest, out var evicted) || evicted is null) continue;
++            _cacheBytes -= evicted.ByteCount;
++            DisposeAfterPaint(evicted);
+         }
+     }
+ 
++    private static long BytesOf(AnimatedSprite? sprite) => sprite?.Frames.Sum(frame => (long)frame.ByteCount) ?? 0;
++
+     /// <summary>
+     /// Views fetch bitmaps afresh on every paint and never keep them, and every paint runs on
+     /// the UI thread: disposing there, between paints, can never pull pixels out from under a
+@@ -431,6 +447,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove(key);
+                 _cache[key] = bitmap; // a missing file caches null: PKHeX's art from then on
+                 _eviction.Enqueue(key);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+                 TrimCache();
+             }
+             onLoaded();
+@@ -490,6 +507,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove(key);
+                 _cache[key] = bitmap;
+                 _eviction.Enqueue(key);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+                 TrimCache();
+             }
+             onLoaded();
+@@ -579,6 +597,7 @@ public sealed class SpriteService : ISpriteService
+                 _loading.Remove("bdsp-" + file);
+                 _cache["bdsp-" + file] = bitmap; // an unreadable file caches null: pixel sprite from then on
+                 _eviction.Enqueue("bdsp-" + file);
++                _cacheBytes += bitmap?.ByteCount ?? 0;
+                 TrimCache();
+             }
+             onLoaded();
+-- 
+2.43.0
+

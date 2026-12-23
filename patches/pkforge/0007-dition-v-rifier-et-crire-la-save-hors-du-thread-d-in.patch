@@ -1,0 +1,34 @@
+From b0752ff06cca87c4ac91385a560ed394e9c2893a Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 23:57:20 +0000
+Subject: [PATCH 7/8] =?UTF-8?q?=C3=89dition=20:=20v=C3=A9rifier=20et=20?=
+ =?UTF-8?q?=C3=A9crire=20la=20save=20hors=20du=20thread=20d'interface?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.App/ViewModels/BoxBrowserViewModel.cs | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/PKForge.App/ViewModels/BoxBrowserViewModel.cs b/src/PKForge.App/ViewModels/BoxBrowserViewModel.cs
+index 02fa122..ef29885 100644
+--- a/src/PKForge.App/ViewModels/BoxBrowserViewModel.cs
++++ b/src/PKForge.App/ViewModels/BoxBrowserViewModel.cs
+@@ -306,9 +306,10 @@ public partial class BoxBrowserViewModel : ObservableObject, IBoxPager
+             var candidate = engineSession.Serialize();
+ 
+             Status = "Validating, backing up, writing…";
+-            var receipt = await _writer.WriteScopedAsync(session.Document.DocumentId, session.Snapshot, candidate,
+-                WriteScope.Only(new SlotRef(detail.Box, detail.Slot)),
+-                $"Edit {EditorSubject(detail)} ({SlotLabel(detail.Box, detail.Slot)})");
++            // Checking the candidate re-parses the whole save twice: off the UI thread, like RunMutationAsync.
++            var change = $"Edit {EditorSubject(detail)} ({SlotLabel(detail.Box, detail.Slot)})";
++            var receipt = await Task.Run(() => _writer.WriteScopedAsync(session.Document.DocumentId, session.Snapshot, candidate,
++                WriteScope.Only(new SlotRef(detail.Box, detail.Slot)), change).AsTask());
+             if (receipt.Changed)
+             {
+                 _sessions.MarkWritten(session.Document.DocumentId, candidate);
+-- 
+2.43.0
+

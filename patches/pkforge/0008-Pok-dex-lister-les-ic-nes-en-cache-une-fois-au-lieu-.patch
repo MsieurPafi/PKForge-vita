@@ -1,0 +1,71 @@
+From 431b14acf6e6c84c43e743a4e872dc34da7c162b Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 22 Dec 2026 23:57:21 +0000
+Subject: [PATCH 8/8] =?UTF-8?q?Pok=C3=A9dex=20:=20lister=20les=20ic=C3=B4n?=
+ =?UTF-8?q?es=20en=20cache=20une=20fois,=20au=20lieu=20d'interroger=201=20?=
+ =?UTF-8?q?000=20fichiers?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.App/Views/PokedexPicker.cs | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/PKForge.App/Views/PokedexPicker.cs b/src/PKForge.App/Views/PokedexPicker.cs
+index 09b1ce9..12517f7 100644
+--- a/src/PKForge.App/Views/PokedexPicker.cs
++++ b/src/PKForge.App/Views/PokedexPicker.cs
+@@ -58,6 +58,19 @@ public sealed class PokedexPicker : IPadHandler
+         return await picker._result.Task;
+     }
+ 
++    /// <summary>The species whose icon is cached, read once per process. Asking the file system
++    /// species by species costs up to 50 ms each where a big folder is searched entry by entry
++    /// (exFAT on a handheld), so 50 s for the Pokédex.</summary>
++    private static readonly Lazy<System.Collections.Concurrent.ConcurrentDictionary<int, bool>> Cached = new(() =>
++    {
++        const string prefix = "mini-v2-";
++        var found = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
++        foreach (var path in Directory.EnumerateFiles(FileSystem.CacheDirectory, prefix + "*.png"))
++            if (int.TryParse(System.IO.Path.GetFileNameWithoutExtension(path).AsSpan(prefix.Length), out var id))
++                found[id] = true;
++        return found;
++    });
++
+     /// <summary>Set once the cold-cache sweep has run in this process: later picker
+     /// opens must not even rescan the cache directory.</summary>
+     private static bool _iconSweepDone;
+@@ -70,10 +83,11 @@ public sealed class PokedexPicker : IPadHandler
+     private static async Task EnsureIconsAsync(IGameDataService data)
+     {
+         if (_iconSweepDone) return;
++        await Task.Run(() => Cached.Value).ConfigureAwait(false);
+         var missing = new List<int>();
+         for (var id = 1; id < data.SpeciesNames.Count; id++)
+         {
+-            if (data.SpeciesNames[id].Length > 0 && !File.Exists(IconCachePath(id)))
++            if (data.SpeciesNames[id].Length > 0 && !Cached.Value.ContainsKey(id))
+                 missing.Add(id);
+         }
+         if (missing.Count < 30)
+@@ -118,6 +132,7 @@ public sealed class PokedexPicker : IPadHandler
+                 await asset.CopyToAsync(buffer).ConfigureAwait(false);
+                 var bytes = buffer.ToArray();
+                 await Task.Run(() => NormalizeIcon(bytes, target)).ConfigureAwait(false);
++                if (File.Exists(target)) Cached.Value[id] = true;
+             }
+         }
+         catch { /* no bundled sprite for this id */ }
+@@ -195,7 +210,7 @@ public sealed class PokedexPicker : IPadHandler
+             var forms = id < data.FormFlags.Count
+                 ? data.FormFlags[id]
+                 : new SpeciesFormFlags(false, false, false, false);
+-            entries.Add(new DexEntry(id, data.SpeciesNames[id], File.Exists(icon) ? icon : null,
++            entries.Add(new DexEntry(id, data.SpeciesNames[id], Cached.Value.ContainsKey(id) ? icon : null,
+                 session.GetSpeciesTypes(id), genIndex >= 0 ? GenRanges[genIndex].Gen : 9,
+                 session.GetBaseStats(id), forms));
+         }
+-- 
+2.43.0
+

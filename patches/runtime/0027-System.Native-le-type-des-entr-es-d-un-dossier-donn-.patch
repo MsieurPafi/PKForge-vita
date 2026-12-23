@@ -1,0 +1,37 @@
+From 55996a26dd21b6697bf220917a99c3574f410393 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Wed, 23 Dec 2026 13:16:44 +0000
+Subject: [PATCH] =?UTF-8?q?System.Native=20:=20le=20type=20des=20entr?=
+ =?UTF-8?q?=C3=A9es=20d'un=20dossier,=20donn=C3=A9=20par=20sceIoDread?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+newlib n'a pas de d_type : .NET interrogeait chaque fichier d'un dossier listé
+(FileSystemEntry), jusqu'à 50 ms chacun sur ux0 (runs 50 et 51).
+---
+ src/native/libs/System.Native/pal_io.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/native/libs/System.Native/pal_io.c b/src/native/libs/System.Native/pal_io.c
+index 051e8a5..c85a412 100644
+--- a/src/native/libs/System.Native/pal_io.c
++++ b/src/native/libs/System.Native/pal_io.c
+@@ -486,7 +486,13 @@ static void ConvertDirent(const struct dirent* entry, DirectoryEntry* outputEntr
+     // the start of the unmanaged string. Give the caller back a pointer to the
+     // location of the start of the string that exists in their own byte buffer.
+     outputEntry->Name = entry->d_name;
+-#if !defined(DT_UNKNOWN) || defined(TARGET_WASM)
++#if defined(__vita__)
++    // No d_type, but newlib's dirent carries the SceIoStat filled by sceIoDread. Without
++    // this, managed code stats every entry, tens of ms each in a big folder.
++    outputEntry->InodeType = SCE_S_ISDIR(entry->d_stat.st_mode) ? PAL_DT_DIR
++                           : SCE_S_ISREG(entry->d_stat.st_mode) ? PAL_DT_REG
++                                                                : PAL_DT_UNKNOWN;
++#elif !defined(DT_UNKNOWN) || defined(TARGET_WASM)
+     // AIX has no d_type, and since we can't get the directory that goes with
+     // the filename from ReadDir, we can't stat the file. Return unknown and
+     // hope that managed code can properly stat the file.
+-- 
+2.43.0
+

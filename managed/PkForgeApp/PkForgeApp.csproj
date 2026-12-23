@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- R1 : les sources de PKForge.App, telles quelles, compilées pour net10.0 avec le
+       vrai MAUI « sans plateforme ». Seul Platforms/Android est exclu. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PKForge.App</RootNamespace>
+    <AssemblyName>PkForgeApp</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppSrc>$(MSBuildThisFileDirectory)../../external/PKForge/src/PKForge.App</AppSrc>
+    <!-- Fichiers liés à Android, remplacés par Remplacements.cs. -->
+    <RemplacesParVita>$(AppSrc)/Services/VsyncLoop.cs;$(AppSrc)/Services/GameSound.cs;$(AppSrc)/Services/AppUpdateService.cs;$(AppSrc)/Services/AppDataTransfer.cs;$(AppSrc)/Views/BadAppleEgg.cs;$(AppSrc)/Views/WidgetMenu.cs</RemplacesParVita>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CA1416;CS0067;CS0414;CS0169;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(AppSrc)/**/*.cs" Exclude="$(AppSrc)/Platforms/**;$(AppSrc)/obj/**;$(AppSrc)/bin/**;$(RemplacesParVita)" LinkBase="App" />
+    <Compile Include="*.cs" />
+    <Compile Include="Hote/*.cs" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Maui" />
+    <Using Include="Microsoft.Maui.Accessibility" />
+    <Using Include="Microsoft.Maui.ApplicationModel" />
+    <Using Include="Microsoft.Maui.ApplicationModel.Communication" />
+    <Using Include="Microsoft.Maui.ApplicationModel.DataTransfer" />
+    <Using Include="Microsoft.Maui.Authentication" />
+    <Using Include="Microsoft.Maui.Controls" />
+    <Using Include="Microsoft.Maui.Controls.Hosting" />
+    <Using Include="Microsoft.Maui.Controls.Xaml" />
+    <Using Include="Microsoft.Maui.Devices" />
+    <Using Include="Microsoft.Maui.Devices.Sensors" />
+    <Using Include="Microsoft.Maui.Dispatching" />
+    <Using Include="Microsoft.Maui.Graphics" />
+    <Using Include="Microsoft.Maui.Hosting" />
+    <Using Include="Microsoft.Maui.Media" />
+    <Using Include="Microsoft.Maui.Networking" />
+    <Using Include="Microsoft.Maui.Storage" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="SkiaSharp.Views.Maui.Controls" Version="3.116.1" />
+    <PackageReference Include="ZXing.Net" Version="0.16.10" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../external/PKForge/src/PKForge.Domain/PKForge.Domain.csproj" />
+    <ProjectReference Include="../../external/PKForge/src/PKForge.Chrome/PKForge.Chrome.csproj" />
+    <ProjectReference Include="../../external/PKForge/src/PKForge.Engine/PKForge.Engine.csproj" />
+    <ProjectReference Include="../../external/PKForge/src/PKForge.Infrastructure/PKForge.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

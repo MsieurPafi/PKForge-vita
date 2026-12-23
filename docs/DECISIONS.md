@@ -268,3 +268,88 @@
 - **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
 - **État :** validé au run console 43. Un ajout de texte coûte 0,07 s, et le défilement n'a plus d'image de plus de 200 ms. C'est le réglage par défaut.
 - **Marge restante, non codée :** le banc montre que l'attente disparaît presque si l'atlas passe en RGBA (envoi 20 ms, dessin 0,1 ms) ou si un côté n'est pas une puissance de 2 (7 + 3 ms). La première option se fait dans l'hôte, la seconde demande un patch de Skia.
+- **Suite (run 53) :** la seconde, `patches/skia/0003`, pour le texte et les petits chemins : pages de 512x768. Le run 52 montrait encore 57 ms d'attente par déplacement dans un menu. En G0, images identiques au pixel près. Validé au run 53 : 67 ms par déplacement dans un menu, contre 130 au run 51.
+
+## D33 — Un écran de PKForge sur la Vita : le vrai MAUI, un seul handler dessiné en Skia
+
+- **Contexte :** Côme a accepté de porter un écran complet, la vue des boîtes, pour mesurer l'effort réel avant de choisir entre l'UI d'origine et une UI dédiée (R1, R2, R3 dans `UI_STUDY.md`). Les autres écrans restent hors périmètre.
+- **Options :** réécrire l'écran en Skia avec une petite bibliothèque de mise en page (R2) ; reprendre OpenMaui `maui-linux` (Harmony, qui patche l'IL à l'exécution, et des couches X11 et Wayland à retirer) ; compiler les vues telles quelles contre le vrai `Microsoft.Maui.Controls` (`net10.0`, sans plateforme) avec nos propres handlers.
+- **Choix :** la troisième (`managed/PkForgeApp`).
+  - Les sources de PKForge.App entrent sans modification : 223 fichiers sur 229 hors `Platforms/`. Les 6 autres sont liés à Android (vsync, sons, mise à jour, widgets) et ont un remplaçant bruyant (règle 6).
+  - Des classes du même nom dans l'espace `PKForge.App` (`MainThread`, `FileSystem`, `Preferences`…) passent devant celles de MAUI Essentials, qui lèvent une exception sans plateforme. Aucun patch de PKForge.
+  - Un seul handler, `Hote/Noeud.cs`, tient lieu de vue native pour tous les contrôles. MAUI garde ses algorithmes de mise en page.
+  - Chaque `SKCanvasView` garde sa dernière peinture jusqu'à son `InvalidateSurface`. Au repos, rien n'est redessiné.
+  - **Sans texture de rendu (run 45) :** les peintures sont enregistrées en `SKPicture` et rejouées droit sur l'écran, redessiné en entier à chaque image. Le premier choix, une scène en texture dont seules les zones abîmées étaient redessinées, donnait un écran noir sur la Vita ; il reste derrière `PKPROBE_UI_FBO=1`.
+- **MAUI épinglé** à 10.0.20, SkiaSharp à 3.116.1, comme PKForge.
+- **Règle 8 :** Côme a accepté une exception à « pas d'UI réelle », pour cet écran seulement. zlib (`host/compression.cmake`, le `pal_zlib.c` du runtime sur le zlib-ng déjà lié) touche aussi à « pas de compression » : c'est mon interprétation de cet accord, car le panneau d'édition ne se charge pas sans (`DexFacts`). Confirmé par Côme le 22/12/2026 (D34).
+- **SHA-256 :** PKForge garde l'empreinte de chaque save écrite, donc poser un Pokémon la demande (run 46). `host/empreinte.c` fournit cette seule empreinte. Comme zlib, c'est à la limite de la règle 8 (« pas de crypto ») : confirmé par Côme (D34).
+- **Fuseau horaire :** la BCL android appelle `SystemNative_GetDefaultTimeZone`, qui n'existe que sur Android (assert ailleurs). L'hôte rend NULL, donc UTC, et le logue.
+- **Saves :** l'écran n'ouvre qu'une copie de travail (`data/boites.sav`), et l'écriture irait dans un `.out.sav` (règle 9).
+- **Mémoire :** le tas newlib est à 168 Mo avec `AOT=1 GPU=1` (128 avant D33, 144 aux runs 45 à 47). À 144, une modification a échoué au run 47 : 132 Mo pris à la fin du scénario. Suite possible si ça ne suffit pas : alléger les .dll, dont PKHeX.Core (19 Mo) et ses ressources.
+- **Copies de textures en arrière-plan :** coupées dans le pilote depuis le run 45, après le plantage du run 44. `PKPROBE_GL_ASYNC_TEX=1` les remet.
+
+## D34 — On porte l'UI d'origine de PKForge (R1)
+
+- **Contexte :** l'écran des boîtes tourne sur la console (runs 46 et 47), à 0,10 s du bouton à l'image, et n'a pas demandé de réécrire les vues.
+- **Options :** garder l'UI d'origine (R1), en écrire une dédiée à la Vita (R3), ou décider après un test de mémoire.
+- **Choix de Côme (22/12/2026) : l'UI d'origine.** R3 reste le repli si la mémoire ne suffit pas.
+- **`CLAUDE.md` mis à jour avec son accord :** la mission décrit le portage, et la règle 8 n'interdit plus l'UI réelle, MAUI, l'AOT, la compression ni la crypto quand PKForge en a besoin. Les autres règles ne changent pas.
+
+## D35 — Ressources dans un seul fichier, caches d'images bornés
+
+- **Contexte :** avant d'ouvrir d'autres écrans, vérifier que les sprites tiennent en mémoire (168 Mo de tas, 132 utilisés au run 47). Il manquait des sprites au run 47, et envoyer des milliers de petits fichiers avait figé le FTP de la Vita (run 44).
+- **Le pack de 600 Mo ne sert pas aux boîtes :** ses images (rendus HOME de 512x512, GIF animés) ne servent qu'à la Bank et au Poképark. Les boîtes et l'éditeur utilisent les petits sprites livrés avec l'APK.
+- **Choix :**
+  - `assets.pak` (`tools/pack-assets.py`) contient tous ces petits sprites, pour toutes les générations : 6 620 fichiers, 9 Mo.
+  - Les caches de `SpriteService` sont bornés en octets, 12 Mo d'images et 8 Mo d'animations (`patches/pkforge/0004`). Avant, 1 024 images et 160 animations, quelle que soit leur taille : un seul rendu HOME prend 1 Mo.
+  - Une image partage les pixels de son bitmap au lieu de les copier (`patches/pkforge/0005`) : 8 Mo de moins pour la planche d'icônes seule.
+  - Skia garde au plus 40 Mo de textures (256 par défaut, plus que la CDRAM).
+
+## D36 — Manette, tactile, clavier et animations
+
+- **Contexte :** les défauts vus par Côme au run 48 (appuis perdus, animations lentes, saisie sans retour).
+- **Manette et tactile :** un thread de l'hôte (`host/entrees.c`) les relève toutes les 8 ms et note chaque changement dans une file, vidée à chaque image. L'autre option, lire le tampon de `sceCtrlReadBufferPositive`, ne garde que 64 relevés, soit une seconde. Un seul doigt : PKForge n'a pas de geste à deux doigts.
+- **Clavier :** `sceImeOpen` (libime), que le système affiche par-dessus l'app, comme SDL avec PVR_PSP2. `sceImeDialog` voudrait une surface GXM, que le pilote GLES2 ne donne pas. La page se réduit à la place laissée par le clavier, comme `AdjustResize` sur Android.
+- **`SoftInputExtensions`** a un remplaçant dans l'espace `PKForge.App`, comme les classes de D33. Aucun patch de PKForge.
+- **Fondus :** sans texture de rendu, une vue qui apparaît en fondu est dessinée opaque tout de suite, et une grande fenêtre à sa taille d'arrivée. C'est un écart visible avec Android, limité à 130 à 200 ms par animation. Une opacité fixe reste exacte.
+- **Peintures gardées :** une partie de l'arbre qui n'a pas changé depuis deux images est rejouée depuis une `SKPicture` (`Hote/Economie.cs`).
+- **Erreurs :** une exception dans un écran est loguée en entier et l'app continue. Le scénario, lui, échoue s'il y en a une.
+- **État :** clavier validé au run 49. Les fondus instantanés sont remplacés par D37.
+
+## D37 — L'entrée des fenêtres, entre deux copies de l'écran
+
+- **Contexte :** D36 supprimait les fondus. Côme a trouvé les popups plus rapides, mais sans animation (run 49).
+- **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
+- **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
+- **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
+- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Au run 52, seule la page sans la fenêtre était copiée, et la fenêtre redessinée à chaque taille : 200 ms par image. Pour le run 53, c'est l'inverse : la fenêtre est copiée, et la page redessinée, dont les peintures sont déjà gardées. L'animation ne se coupe plus. Validé au run 53 : 6 à 10 images par entrée.
+
+## D38 — Programmes GL gardés d'un lancement à l'autre
+
+- **Contexte :** compiler un shader prend de 50 ms à 5,7 s sur la Vita (runs 48 et 49).
+- **Options :** le cache de Skia (`GrContextOptions::PersistentCache`), que l'API C de SkiaSharp n'expose pas, donc un patch de Skia ; ou se placer entre Skia et GL avec `--wrap`, comme les compteurs de `gpu.c`.
+- **Choix :** la seconde (`host/shaders.c`). `GL_OES_get_program_binary` est dans les sources du pilote et dans le `libGLESv2.suprx` livré. Le fichier `shaders.bin` contient une somme par programme, et l'identité du pilote.
+- **Suite :** une fois `shaders.bin` rempli par la console, le livrer avec l'app, pour que le premier lancement en profite aussi.
+- **État :** validé au run 50.
+
+## D39 — Pas de réseau pour l'instant
+
+- **Contexte :** l'app se bloque à la première requête HTTP (run 49).
+- **Choix :** `managed/PkForgeApp/Reseau.cs` remplace `HttpClient` dans PKForge.App, et chaque requête échoue tout de suite, comme hors ligne sur Android. PKForge a déjà ses replis.
+- **Ce que ça enlève :** images et descriptions des objets, cris, rendus HOME, boîtes de la communauté, météo du Poképark. Les images d'objets pourraient être livrées avec l'app.
+
+## D40 — De la place dans le tas
+
+- **Contexte :** l'app manque de mémoire aux runs 47 et 50, avec 131 Mo utilisés sur 168. Un tableau de 131 Ko est alors refusé, sans doute parce que le tas est morcelé (sgen demande des blocs alignés).
+- **Options :** agrandir le tas (il reste 4 à 17 Mo de mémoire principale, trop peu) ; réduire le tas de la libc de Sony, dont on ne connaît pas l'usage par le pilote ; sortir du tas des données qui ne bougent pas.
+- **Choix :** la troisième. Les .dll décompressées (48 Mo) restent en mémoire jusqu'à la fin. 24 Mo vont dans la mémoire physiquement contiguë, dont les 26 Mo restaient libres du début à la fin du run 50 (`host/dllpreload.c`).
+- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s.
+- **État :** validé au run 51 (24 572 Ko hors du tas, aucune erreur de mémoire en 10 minutes de jeu).
+
+## D41 — Mise en page partielle
+
+- **Contexte :** MAUI signale une mesure à refaire, et le nœud remontait jusqu'à la racine : chaque appui remesurait tous les parents et repositionnait tout l'arbre, 44 ms sur 99 (run 51).
+- **Options :** alléger les vues de PKForge (contraire à D34) ; compiler mieux le même travail ; s'arrêter au premier parent dont la taille ne change pas.
+- **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
+- **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
+- **État :** validé au run 52 pour l'affichage et les comptes. Au run 53, avec un Mono optimisé : curseur à 73 ms, contre 99 au run 51.
