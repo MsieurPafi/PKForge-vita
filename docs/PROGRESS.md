@@ -1,5 +1,29 @@
 # Journal
 
+## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
+
+Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.
+
+| | Run 51 | Run 53 |
+|---|---|---|
+| Déplacement du curseur (médiane) | 99 ms | 73 ms |
+| Déplacement dans le menu | 130 ms | 67 ms |
+| Ouvrir le menu du Pokémon | 1 132 ms | 941 ms |
+| Ouvrir le Pokédex pour créer | 13 219 ms | 907 ms |
+| Démarrage (`total_depuis_main`) | 14,5 s | 14,2 s |
+
+- **D41 et `patches/skia/0003`, validés.** Pendant la partie, l'image médiane est entre 31 et 57 ms.
+- **D37, validé :** 100 à 490 ms de préparation, puis 6 à 10 images en 160 à 180 ms.
+- **Mémoire :** 12 Mo libres au plus bas.
+- **Ce qui reste lent :** 81 tours de plus de 200 ms. Souvent le premier dessin d'une fenêtre (400 à 770 ms), parfois le code de PKForge (jusqu'à 2,3 s) ou le JIT (165 méthodes dans un tour de 1,6 s ; 2 102 en tout).
+- **Côme :** « C'est pas parfait mais c'est déjà énormément mieux !!!! »
+
+```
+[ 115028.7] R1: OK
+[  29783.7] curseur x24 : bouton a l'ecran 73.2 ms (pire 250.3)
+[  88808.7] creer un Pokemon x1 : bouton a l'ecran 906.7 ms (pire 906.7)
+```
+
 ## 23/12/2026 — Run console 52 : création et Pokédex réparés, mais Mono en -O0 par erreur
 
 Un lancement de 9 min 30 (153 appuis), sans plantage, dump ni erreur, `emerald.sav` inchangée. `R1: ECHEC, Pokemon non pose` : faux échec, la save de travail est écrite 340 ms après la vérification du scénario. Côme a bien déplacé un Pokémon à la main.

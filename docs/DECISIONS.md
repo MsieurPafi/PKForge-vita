@@ -268,7 +268,7 @@
 - **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
 - **État :** validé au run console 43. Un ajout de texte coûte 0,07 s, et le défilement n'a plus d'image de plus de 200 ms. C'est le réglage par défaut.
 - **Marge restante, non codée :** le banc montre que l'attente disparaît presque si l'atlas passe en RGBA (envoi 20 ms, dessin 0,1 ms) ou si un côté n'est pas une puissance de 2 (7 + 3 ms). La première option se fait dans l'hôte, la seconde demande un patch de Skia.
-- **Suite (run 53) :** la seconde, `patches/skia/0003`, pour le texte et les petits chemins : pages de 512x768. Le run 52 montrait encore 57 ms d'attente par déplacement dans un menu. En G0, images identiques au pixel près. À valider au run 53.
+- **Suite (run 53) :** la seconde, `patches/skia/0003`, pour le texte et les petits chemins : pages de 512x768. Le run 52 montrait encore 57 ms d'attente par déplacement dans un menu. En G0, images identiques au pixel près. Validé au run 53 : 67 ms par déplacement dans un menu, contre 130 au run 51.
 
 ## D33 — Un écran de PKForge sur la Vita : le vrai MAUI, un seul handler dessiné en Skia
 
@@ -322,7 +322,7 @@
 - **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
 - **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
 - **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
-- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Au run 52, seule la page sans la fenêtre était copiée, et la fenêtre redessinée à chaque taille : 200 ms par image. Pour le run 53, c'est l'inverse : la fenêtre est copiée, et la page redessinée, dont les peintures sont déjà gardées. L'animation ne se coupe plus.
+- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Au run 52, seule la page sans la fenêtre était copiée, et la fenêtre redessinée à chaque taille : 200 ms par image. Pour le run 53, c'est l'inverse : la fenêtre est copiée, et la page redessinée, dont les peintures sont déjà gardées. L'animation ne se coupe plus. Validé au run 53 : 6 à 10 images par entrée.
 
 ## D38 — Programmes GL gardés d'un lancement à l'autre
 
@@ -352,4 +352,4 @@
 - **Options :** alléger les vues de PKForge (contraire à D34) ; compiler mieux le même travail ; s'arrêter au premier parent dont la taille ne change pas.
 - **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
 - **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
-- **État :** validé au run 52 pour l'affichage et les comptes. Les durées restent à mesurer avec un Mono optimisé (run 53).
+- **État :** validé au run 52 pour l'affichage et les comptes. Au run 53, avec un Mono optimisé : curseur à 73 ms, contre 99 au run 51.
