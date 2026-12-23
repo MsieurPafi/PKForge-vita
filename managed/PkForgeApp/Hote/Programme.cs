@@ -98,6 +98,14 @@ public static class Programme
         Jouer("curseur, 1re fois", 1, PadButton.Right);
         Calmer("panneau", 60_000);
         Ecran.Capturer("ui-2-editeur.png");
+        // --court : l'endurance seule, sans le scénario.
+        int longue = Array.IndexOf(args, "--endurance");
+        if (args.Contains("--court"))
+        {
+            if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
+            Rejouer(args);
+            return 0;
+        }
         Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
         Ecran.ToutRedessiner = true;
         Jouer("curseur, tout redessine", 6, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
@@ -208,19 +216,40 @@ public static class Programme
         PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
 
-        // --boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.
-        int suite = Array.IndexOf(args, "--boutons"), rang = 0;
-        if (suite >= 0)
-            foreach (var nom in args[suite + 1].Split(','))
-            {
-                PkProbe.Out.Log($"bouton {nom}");
-                Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
-                Calmer(nom, 30_000);
-                Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
-                Memoire(nom);
-            }
+        Rejouer(args);
+        if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
         if (args.Contains("--libre")) Libre();
         return 0;
+    }
+
+    /// <summary>
+    /// Une longue partie en raccourci (run 50 : « tout s'accumule ») : les mêmes gestes à chaque
+    /// tour. La mémoire et les durées du dernier doivent rester celles du deuxième.
+    /// </summary>
+    private static void Endurance(BoxBrowserViewModel modele, int tours)
+    {
+        for (int i = 1; i <= tours; i++)
+        {
+            Jouer("endurance, curseur", 4, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+            Jouer("endurance, boite", 1, i % 2 == 0 ? PadButton.L : PadButton.R);
+            foreach (var ouvrir in new[] { PadButton.Start, PadButton.X, PadButton.Y })
+            {
+                Jouer($"endurance, fenetre {ouvrir}", 1, ouvrir);
+                Calmer("fenetre", 10_000);
+                Jouer("endurance, fermer", 1, PadButton.B);
+                Calmer("fermee", 10_000);
+            }
+            long t = Stopwatch.GetTimestamp();
+            modele.EditShiny = !modele.EditShiny;
+            modele.SaveEditCommand.Execute(null);
+            bool finie = Attendre(() => !modele.IsBusy, 60_000);
+            double ecriture = Vite.Ms(t);
+            Calmer("chromatique", 10_000);
+            PkProbe.Out.Log($"endurance {i} : chromatique {(finie ? modele.Status : "ECHEC, trop long")} en {ecriture:F0} ms, {GC.CollectionCount(1)} ramassages complets");
+            // Sans ramassage forcé : ce que voit un joueur, et ce que le GC laisse s'accumuler.
+            PkProbe.Out.Log($"memoire au tour {i} : {PkProbe.Out.ProcessMemory() / 1048576} Mo, dont GC {GC.GetTotalMemory(false) / 1048576} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages");
+        }
+        Memoire("l'endurance");
     }
 
     /// <summary>
@@ -298,6 +327,8 @@ public static class Programme
         int images = 0;
         double pire = 0;
         Ecran.Bilan pireImage = default;
+        var toiles = new Dictionary<string, int>();
+        Ecran.SurToile = (vue, _) => toiles[vue] = toiles.GetValueOrDefault(vue) + 1;
         while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
         {
             long tour = Stopwatch.GetTimestamp();
@@ -308,6 +339,8 @@ public static class Programme
         }
         // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
         if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
+        Ecran.SurToile = null;
+        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value} fois"))}");
         PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
     }
 
@@ -384,6 +417,7 @@ public static class Programme
         while (Vite.Ms(t) < 600_000)
         {
             if (!Entrees.Traiter(s_manette)) { Bilan(); return; }
+            Suivre();
             bool dessinee = false;
             Garde.Essayer("image", () => dessinee = Tour().Dessinee);
             if (!dessinee) Thread.Sleep(4);
@@ -391,6 +425,46 @@ public static class Programme
         Bilan();
         PkProbe.Out.Log("dix minutes ecoulees : fin");
     }
+
+    /// <summary>--boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.</summary>
+    private static void Rejouer(string[] args)
+    {
+        int suite = Array.IndexOf(args, "--boutons"), rang = 0;
+        if (suite < 0) return;
+        foreach (var nom in args[suite + 1].Split(','))
+        {
+            PkProbe.Out.Log($"bouton {nom}");
+            Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
+            Calmer(nom, 10_000);
+            Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
+            Memoire(nom);
+        }
+    }
+
+    private static long s_suivi = Stopwatch.GetTimestamp(), s_menage = Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Pendant la partie : la mémoire et la durée d'une image toutes les 30 s (« tout
+    /// s'accumule », run 50), et un ramassage avant que le tas soit plein. Les images de Skia
+    /// ne pèsent presque rien pour le GC : il ne se presse pas de les rendre.
+    /// </summary>
+    private static void Suivre()
+    {
+        if (Vite.Ms(s_suivi) < 2_000) return;
+        long memoire = PkProbe.Out.ProcessMemory() >> 20;
+        bool plein = memoire > 135 && Vite.Ms(s_menage) > 20_000;
+        s_seconde += 2;
+        if (s_seconde % 30 == 0 || plein)
+            PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
+        if (plein)
+        {
+            Memoire("ramassage a la main");
+            s_menage = Stopwatch.GetTimestamp();
+        }
+        s_suivi = Stopwatch.GetTimestamp();
+    }
+
+    private static int s_seconde;
 
     private static void Bilan() => PkProbe.Out.Log($"a la main : {Entrees.Appuis} appuis, {Garde.Erreurs} erreurs d'ecran");
 }

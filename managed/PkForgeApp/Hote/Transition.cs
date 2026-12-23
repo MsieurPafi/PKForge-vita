@@ -14,6 +14,7 @@ public static class Transition
     private const float Depart = 0.92f;
 
     private static Noeud? s_demandee;
+    private static int s_lentes;
     // PKPROBE_UI_TRANSITION=0 : fenêtres sans animation, si la copie de l'écran gênait le pilote.
     private static bool s_refusee = Environment.GetEnvironmentVariable("PKPROBE_UI_TRANSITION") == "0";
 
@@ -23,22 +24,24 @@ public static class Transition
     /// <summary>Une fenêtre vient d'apparaître en fondu. Une seule par image : la dernière, celle du dessus.</summary>
     public static void Demander(Noeud fenetre) => s_demandee = fenetre;
 
-    public static void Jouer(GRContext gr, SKCanvas canvas)
+    /// <summary>Joue l'entrée demandée. Rend l'écran d'arrivée, déjà peint, ou null s'il reste à peindre.</summary>
+    public static SKImage? Jouer(GRContext gr, SKCanvas canvas)
     {
-        if (s_demandee is not { } fenetre) return;
+        if (s_demandee is not { } fenetre) return null;
         s_demandee = null;
-        if (s_refusee) return;
+        if (s_refusee) return null;
 
         long t = Stopwatch.GetTimestamp();
         SKImage? sans;
         Cachee = fenetre;
         try { sans = Photo(gr, canvas); }
         finally { Cachee = null; }
-        if (sans is null) { s_refusee = true; return; }
+        double page = Vite.Ms(t);
+        if (sans is null) { s_refusee = true; return null; }
         using (sans)
         {
-            using var avec = Photo(gr, canvas);
-            if (avec is null) { s_refusee = true; return; }
+            var avec = Photo(gr, canvas);
+            if (avec is null) { s_refusee = true; return null; }
             double preparation = Vite.Ms(t);
 
             var zone = fenetre.Etendue;
@@ -59,9 +62,12 @@ public static class Transition
                 // Le swap n'attend pas toujours l'écran (jamais en G0).
                 if (images * 16 - Vite.Ms(t) is > 1 and var avance) Thread.Sleep((int)avance);
             }
-            PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation, {images} images en {Vite.Ms(t):F0} ms");
-            // Des copies plus lentes que l'animation la rendraient pire que rien.
-            if (preparation > 400) { s_refusee = true; PkProbe.Out.Log("entree d'une fenetre : trop lente, coupee"); }
+            PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation (page seule {page:F0}), {images} images en {Vite.Ms(t):F0} ms");
+            // Une première ouverture prépare aussi ses textes et son code (run 50 : 650 et 1010 ms) :
+            // l'animation ne se coupe qu'après trois préparations trop longues de suite.
+            s_lentes = preparation > 400 ? s_lentes + 1 : 0;
+            if (s_lentes == 3) { s_refusee = true; PkProbe.Out.Log("entree d'une fenetre : trop lente, coupee"); }
+            return avec;
         }
     }
 

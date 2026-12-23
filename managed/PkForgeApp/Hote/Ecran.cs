@@ -28,6 +28,8 @@ public static class Ecran
     private static SKSurface _ecran = null!, _scene = null!;
     private static GRContext? _gr;
     private static bool _reveil;
+    /// <summary>La durée d'une image, moyenne des dernières.</summary>
+    public static double DerniereMs { get; private set; }
     /// <summary>Tout redessiner à chaque image, toiles comprises, pour comparer (PKPROBE_UI_FULL=1 : tout le temps).</summary>
     public static bool ToutRedessiner { get; set; } = Environment.GetEnvironmentVariable("PKPROBE_UI_FULL") == "1";
     /// <summary>Le détail des toiles refaites, quand le scénario le demande.</summary>
@@ -139,7 +141,7 @@ public static class Ecran
         if (!AvecTextures) zones = [new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
 
         long t3 = Stopwatch.GetTimestamp();
-        if (_gr is not null) Transition.Jouer(_gr, _scene.Canvas);
+        SKImage? arrivee = _gr is null ? null : Transition.Jouer(_gr, _scene.Canvas);
         var canvas = _scene.Canvas;
         canvas.RestoreToCount(1); // une erreur a pu couper l'image d'avant
         float surface = 0;
@@ -149,7 +151,9 @@ public static class Ecran
             canvas.Save();
             canvas.ClipRect(zone);
             canvas.Clear(SKColors.Black);
-            Racine.Dessiner(canvas, zone);
+            // La transition a déjà peint cette image : la copie suffit.
+            if (arrivee is not null) canvas.DrawImage(arrivee, 0, 0);
+            else Racine.Dessiner(canvas, zone);
             canvas.Restore();
         }
         if (AvecTextures) _ecran.Canvas.DrawSurface(_scene, 0, 0);
@@ -161,13 +165,17 @@ public static class Ecran
             _gr.Flush();
             _gr.Submit(false);
             PkProbe.Native.GpuSwap();
+            arrivee?.Dispose();
         }
         else if (PkProbe.Out.OnMono)
         {
             using var pixels = _ecran.PeekPixels();
             PkProbe.Native.Present(pixels.GetPixels(), pixels.Width, pixels.Height, pixels.RowBytes);
         }
-        return new Bilan(true, placement, positions, toiles, dessin, Vite.Ms(t4), Mesures, Placements, Dessins, Toiles, surface / (DeviceDisplay.Largeur * DeviceDisplay.Hauteur));
+        var bilan = new Bilan(true, placement, positions, toiles, dessin, Vite.Ms(t4), Mesures, Placements, Dessins, Toiles, surface / (DeviceDisplay.Largeur * DeviceDisplay.Hauteur));
+        // Lissé : une seule image longue (premier passage) ne ralentit pas les décorations.
+        DerniereMs += (Math.Min(bilan.TotalMs, 200) - DerniereMs) / 4;
+        return bilan;
     }
 
     /// <summary>Une capture était noire : le scénario a échoué, même s'il va au bout.</summary>

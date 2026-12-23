@@ -53,17 +53,22 @@ public sealed class DispatcherVita : IDispatcher
         {
             if (IsRunning) return;
             IsRunning = true;
-            Armer(++_tour);
+            Armer(++_tour, Interval);
         }
 
         public void Stop() { IsRunning = false; _tour++; }
 
-        private void Armer(int tour) => dispatcher.DispatchDelayed(Interval, () =>
+        private void Armer(int tour, TimeSpan delai) => dispatcher.DispatchDelayed(delai, () =>
         {
             if (tour != _tour || !IsRunning) return;
             if (!IsRepeating) IsRunning = false;
             Tick?.Invoke(this, EventArgs.Empty);
-            if (IsRunning && tour == _tour) Armer(tour);
+            if (!IsRunning || tour != _tour) return;
+            // Une décoration qui bat plus vite que l'écran ne se dessine prendrait tout le temps
+            // de l'app (run 50 : le curseur de l'équipe, 45 ms pour des images de 42) : elle en
+            // laisse les deux tiers aux boutons.
+            double images = 3 * Ecran.DerniereMs;
+            Armer(tour, IsRepeating && Interval.TotalMilliseconds < images ? TimeSpan.FromMilliseconds(Math.Min(images, 250)) : Interval);
         });
     }
 }
