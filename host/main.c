@@ -39,6 +39,7 @@
 #include "dllpack.h"
 #include "entrees.h"
 #include "dllpreload.h"
+#include "echantillons.h"
 #include <fcntl.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
@@ -103,7 +104,7 @@ int _newlib_heap_size_user = 192 * 1024 * 1024;
 
 static FILE *g_log_file;
 
-static double
+double
 now_ms (void)
 {
 	struct timespec ts;
@@ -839,6 +840,8 @@ probe_run (int argc, char **argv)
 	// argv managé : argv[0] = l'assembly, puis les arguments restants.
 	int margc = argc - 2;
 	char **margv = argv + 2;
+	if (getenv ("PKPROBE_SAMPLE"))
+		echantillons_start (getenv ("PKPROBE_SAMPLE"), g_t0);
 	rv = exec_checked (domain, assembly, margc, margv);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
