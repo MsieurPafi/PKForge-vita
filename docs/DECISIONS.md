@@ -321,7 +321,7 @@
 - **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
 - **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
 - **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
-- **État :** la copie marche sur la console (run 50). Coupée trop tôt, corrigé pour le run 51.
+- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Pour le run 52, on ne copie plus que la page sans la fenêtre, et l'arrivée est dessinée directement dessous. L'animation ne se coupe plus.
 
 ## D38 — Programmes GL gardés d'un lancement à l'autre
 
@@ -343,4 +343,12 @@
 - **Options :** agrandir le tas (il reste 4 à 17 Mo de mémoire principale, trop peu) ; réduire le tas de la libc de Sony, dont on ne connaît pas l'usage par le pilote ; sortir du tas des données qui ne bougent pas.
 - **Choix :** la troisième. Les .dll décompressées (48 Mo) restent en mémoire jusqu'à la fin. 24 Mo vont dans la mémoire physiquement contiguë, dont les 26 Mo restaient libres du début à la fin du run 50 (`host/dllpreload.c`).
 - **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s.
-- **État :** même chemin vérifié en émulation, à valider au run 51.
+- **État :** validé au run 51 (24 572 Ko hors du tas, aucune erreur de mémoire en 10 minutes de jeu).
+
+## D41 — Mise en page partielle
+
+- **Contexte :** MAUI signale une mesure à refaire, et le nœud remontait jusqu'à la racine : chaque appui remesurait tous les parents et repositionnait tout l'arbre, 44 ms sur 99 (run 51).
+- **Options :** alléger les vues de PKForge (contraire à D34) ; compiler mieux le même travail ; s'arrêter au premier parent dont la taille ne change pas.
+- **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
+- **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
+- **État :** vérifié hors console, à valider au run 52.

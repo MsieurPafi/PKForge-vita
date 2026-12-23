@@ -1,5 +1,29 @@
 # Journal
 
+## 23/12/2026 — Run console 51 : plus d'erreur de mémoire, mais l'app est lente partout
+
+Un lancement de 12 minutes, dont 10 de jeu (179 appuis), sans plantage ni dump, `emerald.sav` inchangée. `R1: ECHEC, creation`.
+
+- **D40, validé :** 24 572 Ko de .dll hors du tas, aucune erreur de mémoire, de 103 à 133 Mo pendant la partie.
+- **Fiche « Summary », validée :** Côme la voit complète. Aucune ligne `texture(s) de rendu`.
+- **Première ouverture du Pokédex : 13,2 s, puis 6,6 s pour le menu suivant.** Tout est 10 à 30 fois plus lent pendant 27 s, même le dessin et l'affichage, puis redevient normal. Le GPU n'y est pour rien (0,1 s d'appels GL). C'est la durée du listage des 900 icônes en cache. newlib ne donne pas le type d'une entrée de dossier, donc .NET interroge chaque fichier. Déduit du log et du code. La création a raté parce que l'appui est arrivé avant la liste.
+- **Un simple déplacement du curseur : 99 ms** (médiane), dont 30 de mise en page, 14 de positions, 16 de toiles, 28 de dessin et 27 d'affichage.
+- 2 328 méthodes compilées par le JIT pendant ce lancement.
+- **Côme :** « En fait elle est lente tout le temps ahaha ».
+
+### Run 52 préparé
+
+- `patches/runtime/0027` : `readdir` donne le type des entrées, lu dans le `SceIoStat` de `sceIoDread`.
+- Mise en page partielle : un texte qui change ne fait plus remesurer que les parents dont la taille bouge (9 mesures au lieu de 24 par appui, 6 placements au lieu de 19), et `Positionner` saute les branches qui n'ont pas bougé. `PKPROBE_UI_VERIFIER=n` compare avec la mise en page complète : aucune différence sur le scénario et trois suites de 70 boutons au hasard. Une erreur introduite exprès est bien vue.
+- Entrée des fenêtres : une seule copie de la page au lieu de deux, et la fenêtre se voit dès la première image.
+- Trois profils AOT de plus, relevés sur des boutons au hasard (`managed/PkForgeApp/parcours*.aotprofile`).
+- Pendant la partie, le log détaille chaque tour de plus de 200 ms (300 lignes au plus), et résume les images toutes les 30 s.
+- Le scénario attend que la liste du Pokédex soit remplie.
+
+**Attendu :** `R1: OK`, `Pokedex : espece choisie apres` quelques secondes au plus, `creer un Pokemon` sous 2 s, `curseur x24` vers 60 ms, mises en page du curseur sous 15 ms, moins de 1 000 méthodes compilées, des lignes `entree d'une fenetre : copie de la page …`.
+
+**Échec :** un texte ou un bouton mal placé ou coupé (mise en page partielle), une fenêtre transparente, `texture(s) de rendu demandee(s)`, une erreur de mémoire, un dump.
+
 ## 23/12/2026 — Run console 50 : le sac marche, le cache des effets aussi ; le Pokédex et la mémoire non
 
 Deux lancements, sans plantage ni dump, `emerald.sav` inchangée. Le premier rend `R1: OK`. Le second rend `R1: ECHEC, creation`, puis Côme a joué 6 minutes (200 appuis).
