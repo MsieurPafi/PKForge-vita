@@ -528,7 +528,6 @@ public sealed partial class Noeud : IViewHandler
     public void Dessiner(SKCanvas canvas, SKRect zone)
     {
         if (!_montree || !_etendue.IntersectsWith(zone) || ReferenceEquals(this, Transition.Cachee)) return;
-        if (Transition.Grandie is { } g && ReferenceEquals(g.Fenetre, this)) { DessinerGrandie(canvas, zone, g.Taille); return; }
         double opacite = Vue.Opacity; // pas _opacite : un fondu ne repasse pas par Positionner
         if (opacite < 1 && Fondu) { opacite = 1; Ecran.Animes.Add(this); }
         if (opacite < 1 && !Ecran.AvecTextures)

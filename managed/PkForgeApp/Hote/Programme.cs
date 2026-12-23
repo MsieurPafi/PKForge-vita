@@ -130,7 +130,8 @@ public static class Programme
         Jouer("curseur, Pokemon pris", 6, PadButton.Right, PadButton.Down, PadButton.Left);
         Jouer("poser le Pokemon", 1, PadButton.A);
         Calmer("pose", 60_000);
-        bool posee = File.Exists(Path.Combine("data", "boites.out.sav"));
+        // L'écriture finit hors du thread d'interface (patches/pkforge/0007), après la dernière image (run 52).
+        bool posee = Attendre(() => File.Exists(Path.Combine("data", "boites.out.sav")), 30_000);
         PkProbe.Out.Log($"apres la pose : {(posee ? "save de travail ecrite" : "ECHEC, rien d'ecrit")} ({modele.Status})");
         Ecran.Capturer("ui-7-pose.png");
         Jouer("ouvrir Save data", 1, PadButton.Y);

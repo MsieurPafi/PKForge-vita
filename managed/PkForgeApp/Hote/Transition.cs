@@ -1,9 +1,10 @@
 // L'entrée d'une fenêtre (Kit.AnimateIn : fondu et léger grossissement), sans calque (D37).
 //
 // Une fenêtre à demi transparente sur une page immobile, c'est un mélange de deux images :
-// la page sans elle, et la page avec elle. On copie la première en texture, une seule fois,
-// et chaque image dessine la page avec la fenêtre puis pose la copie dessus, de plus en plus
-// transparente. La fenêtre se voit ainsi dès la première image, sans seconde copie.
+// la page sans elle, et la page avec elle. On copie la seconde en texture, une seule fois.
+// Chaque image redessine la page, dont les peintures sont déjà gardées, et pose la copie
+// dessus, de plus en plus opaque. La fenêtre elle-même n'est peinte qu'une fois : la
+// redessiner à chaque taille refaisait tous ses textes (run 52, 200 ms par image).
 using System.Diagnostics;
 using SkiaSharp;
 
@@ -27,11 +28,6 @@ public static class Transition
     /// <summary>Le nombre de fenêtres ouvertes jusqu'ici.</summary>
     public static int Demandes { get; private set; }
 
-    public static bool EnCours => Cachee is not null || Grandie is not null;
-
-    /// <summary>La fenêtre qui entre, et sa taille du moment.</summary>
-    public static (Noeud Fenetre, float Taille)? Grandie { get; private set; }
-
     /// <summary>Joue l'entrée demandée. L'écran d'arrivée reste à peindre.</summary>
     public static void Jouer(GRContext gr, SKCanvas canvas)
     {
@@ -40,35 +36,36 @@ public static class Transition
         if (s_refusee) return;
 
         long t = Stopwatch.GetTimestamp();
-        SKImage? sans;
+        using var avec = Photo(gr, canvas);
+        if (avec is null) { s_refusee = true; return; }
+        double preparation = Vite.Ms(t);
+        var zone = fenetre.Etendue;
+        using var pinceau = new SKPaint();
+        int images = 0;
+        t = Stopwatch.GetTimestamp();
         Cachee = fenetre;
-        try { sans = Photo(gr, canvas); }
-        finally { Cachee = null; }
-        double page = Vite.Ms(t);
-        if (sans is null) { s_refusee = true; return; }
-        using (sans)
-        using (var pinceau = new SKPaint())
+        try
         {
-            double premiere = 0;
-            int images = 0;
-            t = Stopwatch.GetTimestamp();
-            for (double fait = 0.15; fait < 1; fait = Math.Max(0.15, Vite.Ms(t) / Duree))
+            for (double fait = 0.1; fait < 1; fait = Vite.Ms(t) / Duree)
             {
                 double reste = Math.Pow(1 - fait, 3); // Easing.CubicOut
-                Grandie = (fenetre, 1 - (1 - Depart) * (float)reste);
-                try { Peindre(canvas); }
-                finally { Grandie = null; }
-                pinceau.Color = SKColors.White.WithAlpha((byte)(255 * reste));
-                canvas.DrawImage(sans, 0, 0, pinceau);
+                float taille = 1 - (1 - Depart) * (float)reste;
+                Peindre(canvas);
+                pinceau.Color = SKColors.White.WithAlpha((byte)(255 * (1 - reste)));
+                canvas.DrawImage(avec, zone, SKRect.Create(zone.MidX - zone.Width * taille / 2, zone.MidY - zone.Height * taille / 2, zone.Width * taille, zone.Height * taille), Lisse, pinceau);
                 gr.Flush();
                 gr.Submit(false);
                 PkProbe.Native.GpuSwap();
-                // La première image prépare aussi les textures de la fenêtre : l'horloge part d'elle.
-                if (images++ == 0) { premiere = Vite.Ms(t); t = Stopwatch.GetTimestamp(); }
+                images++;
+                // Le swap n'attend pas toujours l'écran (jamais en G0).
+                if (images * 16 - Vite.Ms(t) is > 1 and var avance) Thread.Sleep((int)avance);
             }
-            PkProbe.Out.Log($"entree d'une fenetre : copie de la page {page:F0} ms, premiere image {premiere:F0} ms, puis {images - 1} images en {Vite.Ms(t):F0} ms");
         }
+        finally { Cachee = null; }
+        PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation, puis {images} images en {Vite.Ms(t):F0} ms");
     }
+
+    private static readonly SKSamplingOptions Lisse = new(SKFilterMode.Linear, SKMipmapMode.None);
 
     private static void Peindre(SKCanvas canvas)
     {
