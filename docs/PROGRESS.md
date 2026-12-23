@@ -1,5 +1,31 @@
 # Journal
 
+## 23/12/2026 — Run console 50 : le sac marche, le cache des effets aussi ; le Pokédex et la mémoire non
+
+Deux lancements, sans plantage ni dump, `emerald.sav` inchangée. Le premier rend `R1: OK`. Le second rend `R1: ECHEC, creation`, puis Côme a joué 6 minutes (200 appuis).
+
+- **D38 (programmes GL), validé :** 25 programmes relus au second lancement, aucune compilation dans le scénario. Le pire appui du tour 1 des boîtes passe de 5 792 à 413 ms, le menu du Pokémon de 2 197 à 135 ms.
+- **D39 (réseau), validé :** l'ajout d'un objet s'ouvre.
+- **D37 (entrée des fenêtres) :** `glCopyTexImage2D` marche, mais la première préparation (650 et 1 010 ms) a coupé l'animation pour le reste du lancement.
+- **Tactile, validé** avec un vrai doigt.
+- **Création ratée au second lancement :** le log se tait 50 s à l'ouverture du Pokédex, puis sa liste reste vide. `PokedexPicker` fait un `File.Exists` par espèce, deux fois, dans le dossier d'icônes que le premier lancement avait rempli (869 fichiers). Cela fait environ 49 ms par question. Déduit du log et du code.
+- **Mémoire :** `OutOfMemoryException` à l'enregistrement d'une modification, à 131 Mo utilisés sur 168. Côme ne pouvait plus rien faire ensuite.
+- **Lenteur :** 117 ms par nouvelle forme dessinée (`TexSubImage2D`, atlas 2048x2048 des petits chemins de Skia, renvoyé en entier). 2 137 méthodes compilées par le JIT pendant la partie.
+- **Côme :** « tout s'accumule et ça devient de plus en plus lent ». En G0, 11 tours des mêmes gestes ne font monter ni la mémoire ni les durées. Pas de mesure sur la console pendant la partie : le run 51 en a une.
+
+### Run 51 préparé (D40)
+
+- `patches/pkforge/0007` : la vérification de la save sort du thread d'interface. `0008` : les icônes du Pokédex sont listées une fois.
+- `patches/skia/0001` : atlas des petits chemins en 512x512. `0002` : sans texture de rendu, les flous passent par le CPU. La fiche « Summary » s'affichait vide en G0 sans FBO ; elle est complète maintenant.
+- Jusqu'à 24 Mo de .dll décompressées vont en mémoire contiguë, hors du tas. L'app ramasse aussi ses déchets au-dessus de 135 Mo.
+- Les minuteries décoratives laissent les deux tiers du temps aux boutons. Le curseur de l'équipe redessinait l'écran toutes les 45 ms.
+- L'entrée des fenêtres ne se coupe qu'après trois préparations de plus de 400 ms de suite.
+- `shaders.bin` du run 50 reste sur la console et sert encore.
+
+**Attendu :** `.dll compressees : … (environ 24000 Ko hors du tas)`, `R1: OK` même avec les icônes déjà en cache, `case vide` suivi de moins de 5 s, plusieurs `entree d'une fenetre` sans `coupee`, une ligne `suivi :` toutes les 30 s pendant la partie, dont la mémoire et la durée d'image ne montent pas.
+
+**Échec :** `ERREUR : memoire contigue refusee`, `texture(s) de rendu demandee(s)`, une erreur de mémoire, un dump.
+
 ## 22/12/2026 — Run console 49 : clavier et tactile marchent, l'app se bloque à l'ajout d'un objet
 
 Un seul lancement. Scénario complet : `R1: OK`, 0 peinture au CPU, 129 Mo après le second tour des boîtes, au moins 13 Mo libres en mémoire principale, `emerald.sav` inchangée (sha256). Puis l'app s'est figée pendant que Côme jouait (315 s) et a été fermée à distance. Aucun dump, aucune erreur au log.

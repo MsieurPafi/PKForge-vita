@@ -321,7 +321,7 @@
 - **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
 - **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
 - **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
-- **État :** vérifié en G0, à valider au run 50.
+- **État :** la copie marche sur la console (run 50). Coupée trop tôt, corrigé pour le run 51.
 
 ## D38 — Programmes GL gardés d'un lancement à l'autre
 
@@ -329,10 +329,18 @@
 - **Options :** le cache de Skia (`GrContextOptions::PersistentCache`), que l'API C de SkiaSharp n'expose pas, donc un patch de Skia ; ou se placer entre Skia et GL avec `--wrap`, comme les compteurs de `gpu.c`.
 - **Choix :** la seconde (`host/shaders.c`). `GL_OES_get_program_binary` est dans les sources du pilote et dans le `libGLESv2.suprx` livré. Le fichier `shaders.bin` contient une somme par programme, et l'identité du pilote.
 - **Suite :** une fois `shaders.bin` rempli par la console, le livrer avec l'app, pour que le premier lancement en profite aussi.
-- **État :** écriture et relecture vérifiées en G0, à valider au run 50.
+- **État :** validé au run 50.
 
 ## D39 — Pas de réseau pour l'instant
 
 - **Contexte :** l'app se bloque à la première requête HTTP (run 49).
 - **Choix :** `managed/PkForgeApp/Reseau.cs` remplace `HttpClient` dans PKForge.App, et chaque requête échoue tout de suite, comme hors ligne sur Android. PKForge a déjà ses replis.
 - **Ce que ça enlève :** images et descriptions des objets, cris, rendus HOME, boîtes de la communauté, météo du Poképark. Les images d'objets pourraient être livrées avec l'app.
+
+## D40 — De la place dans le tas
+
+- **Contexte :** l'app manque de mémoire aux runs 47 et 50, avec 131 Mo utilisés sur 168. Un tableau de 131 Ko est alors refusé, sans doute parce que le tas est morcelé (sgen demande des blocs alignés).
+- **Options :** agrandir le tas (il reste 4 à 17 Mo de mémoire principale, trop peu) ; réduire le tas de la libc de Sony, dont on ne connaît pas l'usage par le pilote ; sortir du tas des données qui ne bougent pas.
+- **Choix :** la troisième. Les .dll décompressées (48 Mo) restent en mémoire jusqu'à la fin. 24 Mo vont dans la mémoire physiquement contiguë, dont les 26 Mo restaient libres du début à la fin du run 50 (`host/dllpreload.c`).
+- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s.
+- **État :** même chemin vérifié en émulation, à valider au run 51.
