@@ -15,9 +15,10 @@ Un lancement de 9 min 30 (153 appuis), sans plantage, dump ni erreur, `emerald.s
 
 - Mono de nouveau en Release.
 - Entrée des fenêtres : la fenêtre est peinte et copiée une fois, puis posée sur la page redessinée.
+- `patches/skia/0003` : pages de 512x768 pour le texte et les petits chemins, que le pilote ne réarrange pas (D32). Chaque texte nouveau coûtait environ 70 ms.
 - Le scénario attend jusqu'à 30 s l'écriture de la save de travail.
 
-**Attendu :** `total_depuis_main` vers 14 s, `R1: OK`, `curseur x24` vers 60 ms, `entree d'une fenetre` avec au moins 4 images en 160 à 200 ms.
+**Attendu :** `texture neuve pour … (512x768)`, `curseur dans le menu` avec un affichage sous 15 ms (57 au run 52), `total_depuis_main` vers 14 s, `R1: OK`, `curseur x24` vers 60 ms, `entree d'une fenetre` avec au moins 4 images en 160 à 200 ms.
 
 **Échec :** fenêtre transparente ou absente, erreur de mémoire, dump.
 

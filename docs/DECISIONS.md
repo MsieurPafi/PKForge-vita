@@ -268,6 +268,7 @@
 - **Choix :** essayer d'abord `PKPROBE_GLYPH_ATLAS_KB=256` (512x512), la plus simple à vérifier. `PKPROBE_GL_DRAWBENCH=1` mesure dans le même run les autres tailles, formats et formes, pour choisir la suite sur des chiffres.
 - **État :** validé au run console 43. Un ajout de texte coûte 0,07 s, et le défilement n'a plus d'image de plus de 200 ms. C'est le réglage par défaut.
 - **Marge restante, non codée :** le banc montre que l'attente disparaît presque si l'atlas passe en RGBA (envoi 20 ms, dessin 0,1 ms) ou si un côté n'est pas une puissance de 2 (7 + 3 ms). La première option se fait dans l'hôte, la seconde demande un patch de Skia.
+- **Suite (run 53) :** la seconde, `patches/skia/0003`, pour le texte et les petits chemins : pages de 512x768. Le run 52 montrait encore 57 ms d'attente par déplacement dans un menu. En G0, images identiques au pixel près. À valider au run 53.
 
 ## D33 — Un écran de PKForge sur la Vita : le vrai MAUI, un seul handler dessiné en Skia
 
