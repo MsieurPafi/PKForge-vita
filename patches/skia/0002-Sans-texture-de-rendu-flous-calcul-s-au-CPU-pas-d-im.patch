@@ -1,0 +1,69 @@
+From 421077132f3da3e1ef9ad00ff332f4096956a6e6 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Wed, 23 Dec 2026 00:03:32 +0000
+Subject: [PATCH] =?UTF-8?q?Sans=20texture=20de=20rendu=20:=20flous=20calcu?=
+ =?UTF-8?q?l=C3=A9s=20au=20CPU,=20pas=20d'image=20jet=C3=A9e?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/gpu/ganesh/GrBlurUtils.cpp     |  6 +++++-
+ src/gpu/ganesh/GrProxyProvider.cpp | 10 ++++++++++
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/src/gpu/ganesh/GrBlurUtils.cpp b/src/gpu/ganesh/GrBlurUtils.cpp
+index 1141b06..6182d15 100644
+--- a/src/gpu/ganesh/GrBlurUtils.cpp
++++ b/src/gpu/ganesh/GrBlurUtils.cpp
+@@ -92,6 +92,8 @@
+ #include <utility>
+ #include <vector>
+ 
++extern "C" int pkforge_sans_cible_de_rendu;  // GrProxyProvider.cpp
++
+ static bool clip_bounds_quick_reject(const SkIRect& clipBounds, const SkIRect& rect) {
+     return clipBounds.isEmpty() || rect.isEmpty() || !SkIRect::Intersects(clipBounds, rect);
+ }
+@@ -1110,7 +1112,9 @@ static std::unique_ptr<GrFragmentProcessor> find_or_create_rrect_blur_mask_fp(
+ 
+     GrSurfaceProxyView view;
+ 
+-    if (GrDirectContext* dContext = rContext->asDirectContext()) {
++    // pkforge-vita : sans texture de rendu, le masque se calcule au CPU, comme hors du thread GPU.
++    if (GrDirectContext* dContext = pkforge_sans_cible_de_rendu ? nullptr
++                                                                : rContext->asDirectContext()) {
+         // The gpu thread gets priority over the recording threads. If the gpu thread is first,
+         // it crams a lazy proxy into the cache and then fills it in later.
+         auto [lazyView, trampoline] = GrThreadSafeCache::CreateLazyView(dContext,
+diff --git a/src/gpu/ganesh/GrProxyProvider.cpp b/src/gpu/ganesh/GrProxyProvider.cpp
+index a87afbd..5bfee22 100644
+--- a/src/gpu/ganesh/GrProxyProvider.cpp
++++ b/src/gpu/ganesh/GrProxyProvider.cpp
+@@ -39,6 +39,10 @@
+ 
+ #define ASSERT_SINGLE_OWNER SKGPU_ASSERT_SINGLE_OWNER(fImageContext->priv().singleOwner())
+ 
++// pkforge-vita : mis par l'hôte quand le pilote refuse les textures de rendu (PVR_PSP2).
++// Les flous passent alors par un masque calculé au CPU.
++extern "C" { int pkforge_sans_cible_de_rendu = 0; }
++
+ GrProxyProvider::GrProxyProvider(GrImageContext* imageContext) : fImageContext(imageContext) {}
+ 
+ GrProxyProvider::~GrProxyProvider() {
+@@ -458,6 +462,12 @@ sk_sp<GrTextureProxy> GrProxyProvider::createProxy(const GrBackendFormat& format
+         return nullptr;
+     }
+ 
++    // pkforge-vita : refuser ici plutôt qu'au moment de dessiner, où Skia jette toute l'image.
++    if (renderable == GrRenderable::kYes && pkforge_sans_cible_de_rendu) {
++        pkforge_sans_cible_de_rendu++;  // compté : l'hôte le signale (host/gpu.c)
++        return nullptr;
++    }
++
+     const GrCaps* caps = this->caps();
+ 
+     if (caps->isFormatCompressed(format)) {
+-- 
+2.43.0
+

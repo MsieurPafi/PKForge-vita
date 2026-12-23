@@ -126,9 +126,22 @@ load_driver (void)
 }
 #endif
 
+// patches/skia/0002. Weak : absente quand Skia est lié sans le GPU.
+extern int pkforge_sans_cible_de_rendu __attribute__ ((weak));
+
 int
 gpu_init (void)
 {
+	// Le pilote refuse les textures de rendu dès 32 textures chargées (run 45) :
+	// Skia doit le savoir avant de peindre, pour prendre ses autres chemins.
+	if (&pkforge_sans_cible_de_rendu) {
+#ifdef __vita__
+		const char *fbo = getenv ("PKPROBE_UI_FBO");
+		pkforge_sans_cible_de_rendu = !(fbo && fbo[0] == '1');
+#else
+		pkforge_sans_cible_de_rendu = getenv ("PKPROBE_GL_NO_FBO") != NULL;
+#endif
+	}
 	if (g_state)
 		return g_state > 0 ? 0 : -1;
 	g_state = -1;
@@ -202,6 +215,13 @@ static void gpu_frame_end (void);
 void
 gpu_swap (void)
 {
+	// Un dessin qui voulait une texture de rendu a pris un autre chemin, ou manque à l'écran.
+	static int refused = 1;
+	if (&pkforge_sans_cible_de_rendu && pkforge_sans_cible_de_rendu > refused) {
+		if (refused < 20)
+			probe_log ("gl : %d texture(s) de rendu demandee(s) par Skia et refusee(s)", pkforge_sans_cible_de_rendu - refused);
+		refused = pkforge_sans_cible_de_rendu;
+	}
 	if (g_state > 0) {
 		eglSwapBuffers (g_dpy, g_surf);
 		gpu_frame_end ();
