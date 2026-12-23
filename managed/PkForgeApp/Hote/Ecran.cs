@@ -147,7 +147,7 @@ public static class Ecran
         if (!AvecTextures) zones = [new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
 
         long t3 = Stopwatch.GetTimestamp();
-        SKImage? arrivee = _gr is null ? null : Transition.Jouer(_gr, _scene.Canvas);
+        if (_gr is not null) Transition.Jouer(_gr, _scene.Canvas);
         var canvas = _scene.Canvas;
         canvas.RestoreToCount(1); // une erreur a pu couper l'image d'avant
         float surface = 0;
@@ -157,9 +157,7 @@ public static class Ecran
             canvas.Save();
             canvas.ClipRect(zone);
             canvas.Clear(SKColors.Black);
-            // La transition a déjà peint cette image : la copie suffit.
-            if (arrivee is not null) canvas.DrawImage(arrivee, 0, 0);
-            else Racine.Dessiner(canvas, zone);
+            Racine.Dessiner(canvas, zone);
             canvas.Restore();
         }
         if (AvecTextures) _ecran.Canvas.DrawSurface(_scene, 0, 0);
@@ -171,7 +169,6 @@ public static class Ecran
             _gr.Flush();
             _gr.Submit(false);
             PkProbe.Native.GpuSwap();
-            arrivee?.Dispose();
         }
         else if (PkProbe.Out.OnMono)
         {

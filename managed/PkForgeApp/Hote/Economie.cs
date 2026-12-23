@@ -34,7 +34,9 @@ public sealed partial class Noeud
     private void Rejouer(SKCanvas canvas, SKRect zone)
     {
         // Un seul enregistrement à la fois : la garde d'un parent contient déjà ses enfants.
-        if (_garde is null && !Ecran.AvecTextures && !Ecran.ToutRedessiner && !s_enregistre && Enfants.Count > 0 && ++_stable > 2)
+        // Et pas la page pendant l'entrée d'une fenêtre, qui y change de taille.
+        bool bouge = Transition.EnCours && !s_dansFenetre;
+        if (_garde is null && !bouge && !Ecran.AvecTextures && !Ecran.ToutRedessiner && !s_enregistre && Enfants.Count > 0 && ++_stable > 2)
         {
             s_enregistre = true;
             try
@@ -47,6 +49,18 @@ public sealed partial class Noeud
         }
         if (_garde is null) PeindreTout(canvas, zone);
         else { Ecran.Rejoues++; canvas.DrawPicture(_garde); }
+    }
+
+    private static bool s_dansFenetre;
+
+    /// <summary>La fenêtre qui entre (Transition), un peu plus petite que sa taille d'arrivée.</summary>
+    private void DessinerGrandie(SKCanvas canvas, SKRect zone, float taille)
+    {
+        int etat = canvas.Save();
+        canvas.Scale(taille, taille, _etendue.MidX, _etendue.MidY);
+        s_dansFenetre = true;
+        try { DessinerDedans(canvas, zone); }
+        finally { s_dansFenetre = false; canvas.RestoreToCount(etat); }
     }
 
     private void PeindreTout(SKCanvas canvas, SKRect zone)
