@@ -1,6 +1,8 @@
 // La manette, le tactile et le clavier, rendus aux vues de PKForge comme le fait Android.
 using System.Diagnostics;
 using System.Reflection;
+using Android.Views;
+using View = Microsoft.Maui.Controls.View;
 using PKForge.App.Services;
 using SkiaSharp;
 using SkiaSharp.Views.Maui;
@@ -134,12 +136,21 @@ namespace PKForge.App.Hote
         {
             if (!n.Vue.IsEnabled) return n.Vue is IButton;
             if (n.EstToile) return n.EnvoyerToucher(doigt, SKTouchAction.Pressed, s_depart);
+            if (n.Ecoutee is not null) { Envoyer(n, MotionEventActions.Down, s_depart); return true; }
             switch (n.Vue)
             {
                 case IButton bouton: bouton.Pressed(); return true;
                 case ITextInput or IScrollView: return true;
             }
             return Gestes(n).Any();
+        }
+
+        /// <summary>Le flux d'Android, pour les vues qui l'écoutent.</summary>
+        private static bool Envoyer(Noeud? n, MotionEventActions action, SKPoint p)
+        {
+            if (n?.Ecoutee is not { } vue) return false;
+            vue.Envoyer(action, p.X - n.Pixels.Left, p.Y - n.Pixels.Top);
+            return true;
         }
 
         private static IEnumerable<TapGestureRecognizer> Gestes(Noeud n) =>
@@ -156,12 +167,13 @@ namespace PKForge.App.Hote
                 {
                     s_glisse = true;
                     if (s_cible is { EstToile: true } toile) toile.EnvoyerToucher(doigt, SKTouchAction.Cancelled, p);
-                    else (s_cible?.Vue as IButton)?.Released();
+                    else if (!Envoyer(s_cible, MotionEventActions.Cancel, p)) (s_cible?.Vue as IButton)?.Released();
                     s_cible = null;
                 }
             }
             if (s_glisse) s_defile!.DefilerDe(s_dernier.X - p.X, s_dernier.Y - p.Y);
             else if (s_cible is { EstToile: true } toile) toile.EnvoyerToucher(doigt, SKTouchAction.Moved, p);
+            else Envoyer(s_cible, MotionEventActions.Move, p);
             double ms = Vite.Ms(s_quand);
             if (ms > 0) s_vitesse = 0.6f * (float)((s_dernier.Y - p.Y) / Math.Max(4, ms)) + 0.4f * s_vitesse;
             (s_dernier, s_quand) = (p, Stopwatch.GetTimestamp());
@@ -180,6 +192,7 @@ namespace PKForge.App.Hote
             }
             if (cible is null) return;
             if (cible.EstToile) { cible.EnvoyerToucher(doigt, SKTouchAction.Released, p); return; }
+            if (Envoyer(cible, MotionEventActions.Up, p)) return;
             bool dedans = cible.Contient(p);
             switch (cible.Vue)
             {
@@ -236,9 +249,24 @@ namespace PKForge.App.Hote
         ];
         private const uint Repetables = 0x0010 | 0x0040 | 0x0080 | 0x0020;
 
-        private static uint s_tenus;
+        private static uint s_tenus, s_boutons, s_stick; // tout, les boutons seuls, le stick gauche en croix
         private static long s_repete;
         public static int Appuis { get; private set; }
+
+        /// <summary>Distribue ce qui vient d'être appuyé ou lâché. Faux quand START et SELECT sont tenus ensemble.</summary>
+        private static bool Tenir(GamepadRouter manette)
+        {
+            uint tenus = s_boutons | s_stick, nouveaux = tenus & ~s_tenus, relaches = s_tenus & ~tenus;
+            s_tenus = tenus;
+            if ((s_tenus & 0x9) == 0x9) return false;
+            if (nouveaux != 0) s_repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2 / 5;
+            foreach (var (masque, bouton) in Boutons)
+            {
+                if ((nouveaux & masque) != 0) { Appuis++; Garde.Essayer($"bouton {bouton}", () => manette.Dispatch(bouton)); }
+                if ((relaches & masque) != 0) Garde.Essayer($"bouton {bouton}", () => manette.DispatchRelease(bouton));
+            }
+            return true;
+        }
 
         /// <summary>Rend faux quand START et SELECT sont tenus ensemble.</summary>
         public static unsafe bool Traiter(GamepadRouter manette)
@@ -249,15 +277,16 @@ namespace PKForge.App.Hote
                 switch (e[0])
                 {
                     case 1:
-                        uint nouveaux = (uint)e[1] & ~s_tenus, relaches = s_tenus & ~(uint)e[1];
-                        s_tenus = (uint)e[1];
-                        if ((s_tenus & 0x9) == 0x9) return false;
-                        if (nouveaux != 0) s_repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2 / 5;
-                        foreach (var (masque, bouton) in Boutons)
-                        {
-                            if ((nouveaux & masque) != 0) { Appuis++; Garde.Essayer($"bouton {bouton}", () => manette.Dispatch(bouton)); }
-                            if ((relaches & masque) != 0) Garde.Essayer($"bouton {bouton}", () => manette.DispatchRelease(bouton));
-                        }
+                        s_boutons = (uint)e[1];
+                        if (!Tenir(manette)) return false;
+                        break;
+                    case 5:
+                        // Le Poképark lit les sticks lui-même ; ailleurs, le gauche fait la croix, comme sur Android.
+                        float gx = (e[2] >> 16) / 8f, gy = (short)e[2] / 8f, dx = (e[3] >> 16) / 8f, dy = (short)e[3] / 8f;
+                        bool lu = false;
+                        Garde.Essayer("sticks", () => lu = manette.DispatchStick(gx, gy, dx, dy));
+                        s_stick = lu ? 0 : Math.Abs(gx) > Math.Abs(gy) ? gx > 0.5f ? 0x0020u : gx < -0.5f ? 0x0080u : 0 : gy > 0.5f ? 0x0040u : gy < -0.5f ? 0x0010u : 0;
+                        if (!Tenir(manette)) return false;
                         break;
                     case 2: float x = e[2], y = e[3]; int doigt = e[1]; Garde.Essayer("toucher", () => Tactile.Poser(doigt, x, y)); break;
                     case 3: x = e[2]; y = e[3]; doigt = e[1]; Garde.Essayer("glisser", () => Tactile.Deplacer(doigt, x, y)); break;

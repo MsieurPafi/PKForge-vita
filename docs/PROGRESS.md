@@ -1,5 +1,45 @@
 # Journal
 
+## 23/12/2026 — Run console 54 : `ACCUEIL: OK`, l'accueil de PKForge marche sur la Vita
+
+Un lancement de 343 s, dont 4 min 20 de jeu (184 appuis), sans plantage, dump ni erreur. Les saves présentes ont gardé leur sha256.
+
+- **Validé (D42) :** bienvenue, cartouche aux boutons et au doigt, boîtes, Bank, Saves, Poképark, et les sticks.
+- **Mémoire :** 136 Mo au plus, 12 Mo libres au plus bas.
+- **Poképark, ouverture :** 6,5 s avant la première image, puis une image de 4,6 s. Le décor n'était pas encore là 10 s après l'ouverture (capture du scénario). Côme l'a bien vu ensuite.
+- **Poképark, caméra :** image médiane de 60 ms, dont 44 pour peindre le parc. Côme : « moyen fluide ».
+- **Second écran :** PKForge affiche le réglage, mais l'hôte répond toujours qu'il n'y en a pas (`UnSeulEcran`). L'éteindre ne change rien.
+- **Pas essayé :** relier un dossier, ouvrir un fichier.
+- **Côme :** « Ouah ça me semble très propre !! »
+
+```
+[  81425.7] ACCUEIL: OK
+[ 139869.1]   160 images, mediane 60 ms, une sur dix au-dela de 67 ; moyenne : 56.4 ms = […] toiles 44.1 + dessin 8.0 + affichage 4.1
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Caméra (patch 0009) :** SkiaSharp recopie une image encore modifiable à chaque dessin, soit 5,5 Mo par image pour le sol. Le sol et les objets sont figés. Peindre le parc : 2,2 -> 1,1 ms sur la machine de dev.
+- **Ouverture (patch 0010) :** l'écran attendait le calcul des chemins de toute la carte. Même résultat, 148 -> 20 ms sur la machine de dev pour le premier calcul ; l'image longue passe de 3,7 à 1,1 s sous `qemu-arm`.
+- **Décor :** la première version du patch 0009 lisait une propriété native à chaque pixel. Décor prêt en 2,3 s sous `qemu-arm`, contre plus de 3,5 s.
+
+## 23/12/2026 — L'accueil de PKForge, hors console
+
+`--accueil` ouvre la `HomePage` d'origine (D42). Rien n'est encore validé sur la console.
+
+- **Ce qui passe sur la machine de dev :** bienvenue, choix d'une cartouche (boutons et tactile), boîtes, retour, Bank, Saves, Poképark. L'explorateur relie un dossier et trouve ses saves. Un Pokémon envoyé depuis une boîte apparaît dans la Bank et dans le parc.
+- **Saves :** après des écritures depuis l'accueil, `emerald.sav` et `pleine.srm` ont gardé leur sha256. L'écriture est dans `pleine.srm.out.sav`.
+- **Mémoire (Skia au CPU, JIT) :** 70 Mo à l'accueil, 94 à 96 avec la Bank, 94 à 102 au Poképark avec le patch 0009 (122 sans).
+- **`assets.pak` :** 31 Mo au lieu de 9,6 (parc, œufs, jaquettes et logos des jeux).
+- **Commandes :** les sticks sont lus par `host/entrees.c`. Le stick gauche sert de croix, sauf dans le Poképark.
+- **Limites :** pas de réseau (D39), donc pas de portrait dans la fiche du parc. Les fonds de boîtes des autres jeux qu'Émeraude ne sont pas livrés.
+
+### Run 54, à préparer pour Côme
+
+- **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement.
+- **À voir dans le log :** `ACCUEIL: OK`, puis `a toi :`. Les lignes `memoire` et `suivi :` donnent la place libre.
+- **Échec :** `ACCUEIL: ECHEC, …` avec l'étape en cause, un écran noir, un `.psp2dmp`, ou une save d'origine modifiée.
+
 ## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
 
 Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.

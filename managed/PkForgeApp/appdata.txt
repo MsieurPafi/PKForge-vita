@@ -1,6 +1,6 @@
-# Ressources de PKForge pour l'écran des boîtes, rangées comme les MauiAsset du
+# Ressources de PKForge pour l'accueil et les boîtes, rangées comme les MauiAsset du
 # csproj de PKForge.App (voir Plateforme.cs, FileSystem), regroupées dans assets.pak.
-# Tous les petits sprites y sont ; pas les logos des autres jeux, ni les sons.
+# Tous les petits sprites y sont ; pas les bannières des jeux (écran du bas), ni les sons.
 # Un motif copie dans un dossier ; « pkhex: » = external/PKHeX du sous-module.
 Fonts/*.ttf fonts/
 Showdown/icons.png assets/showdown/icons.png
@@ -14,8 +14,13 @@ UI/items/*.png assets/ui/items/
 UI/art/*.png assets/ui/art/
 UI/pksm/*.png assets/ui/pksm/
 UI/portal/*.png assets/ui/portal/
-GameArt/emerald.png assets/gameart/emerald.png
-GameLogo/emerald.png assets/gamelogo/emerald.png
+UI/dex/*.bin.gz assets/dex/
+UI/egg/*.png assets/ui/egg/
+UI/walker/*.png assets/ui/walker/
+Events/*.bin.gz assets/events/
+Pokepark/park/*.png assets/pokepark/park/
+GameArt/*.png assets/gameart/
+GameLogo/*.png assets/gamelogo/
 pkhex:PKHeX.Drawing.PokeSprite/Resources/img/ball/*.png assets/balls/
 pkhex:PKHeX.Drawing.Misc/Resources/img/box/e/*.png assets/wallpapers/
 # Les Pokémon de toutes les générations, comme dans l'APK (« ? » : un espace).

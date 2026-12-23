@@ -1,6 +1,7 @@
 // R1 : la vraie BoxBrowserPage de PKForge (mise en page MAUI comprise), sur l'hôte Vita.
 //
 // Usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]
+//         PkForgeApp --accueil [--libre] : l'accueil de PKForge (Accueil.cs)
 //   --pk3   : remplit une copie de travail de la save (toutes les boîtes) avec ces Pokémon,
 //             pour mesurer des boîtes pleines. La save donnée n'est jamais modifiée.
 //   --libre : après les mesures, l'écran se pilote aux boutons (START + SELECT pour finir).
@@ -15,7 +16,7 @@ using SkiaSharp;
 
 namespace PKForge.App.Hote;
 
-public static class Programme
+public static partial class Programme
 {
     private static readonly Dictionary<string, object> Rapport = [];
     private static GamepadRouter s_manette = null!;
@@ -63,9 +64,11 @@ public static class Programme
         if (!Ecran.Ouvrir()) return 1;
         Etape("ecran", t);
 
+        if (args.Contains("--accueil")) return Accueil(app, maui.Services, contexte, args, debut);
+
         t = Stopwatch.GetTimestamp();
         int pk3 = Array.IndexOf(args, "--pk3");
-        ChoixDeSave.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
+        Explorateur.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
         Etape("copie_de_travail", t);
 
         t = Stopwatch.GetTimestamp();
@@ -336,8 +339,8 @@ public static class Programme
         int images = 0;
         double pire = 0;
         Ecran.Bilan pireImage = default;
-        var toiles = new Dictionary<string, int>();
-        Ecran.SurToile = (vue, _) => toiles[vue] = toiles.GetValueOrDefault(vue) + 1;
+        var toiles = new Dictionary<string, List<double>>();
+        Ecran.SurToile = (vue, ms) => { if (!toiles.TryGetValue(vue, out var l)) toiles[vue] = l = []; l.Add(ms); };
         while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
         {
             long tour = Stopwatch.GetTimestamp();
@@ -349,7 +352,7 @@ public static class Programme
         // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
         if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
         Ecran.SurToile = null;
-        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value} fois"))}");
+        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value.Count).Take(4).Select(t => $"{t.Key} {t.Value.Count} fois, mediane {t.Value.Order().ElementAt(t.Value.Count / 2):F1} ms"))}");
         PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
     }
 

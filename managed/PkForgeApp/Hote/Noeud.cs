@@ -15,9 +15,13 @@ public sealed partial class Noeud : IViewHandler
 
     bool IViewHandler.HasContainer { get; set; }
     object? IViewHandler.ContainerView => null;
-    object? IElementHandler.PlatformView => this;
+    object? IElementHandler.PlatformView => _native ??= new();
     IView? IViewHandler.VirtualView => Vue;
     IElement? IElementHandler.VirtualView => Vue;
+
+    /// <summary>La vue d'Android que PKForge écoute directement, si c'est le cas (les cartouches de l'accueil).</summary>
+    public Android.Views.View? Ecoutee => _native is { EcouteLeToucher: true } ? _native : null;
+    private Android.Views.View? _native;
 
     private bool _enfantsAJour, _placementAJour;
     // Les mesures encore bonnes, une par contrainte (View.mMeasureCache d'Android) : un Grid
@@ -321,10 +325,10 @@ public sealed partial class Noeud : IViewHandler
 
     public bool EnvoyerToucher(int doigt, SKTouchAction action, SKPoint p)
     {
-        var toile = (ISKCanvasView)Vue;
-        if (!toile.EnableTouchEvents || Dans(p) is not { } q) return false;
+        if (!(Vue is ISKCanvasView { EnableTouchEvents: true } or ISKGLView { EnableTouchEvents: true }) || Dans(p) is not { } q) return false;
         var e = new SKTouchEventArgs(doigt, action, new SKPoint(q.X - Pixels.Left, q.Y - Pixels.Top), action is SKTouchAction.Pressed or SKTouchAction.Moved);
-        toile.OnTouch(e);
+        if (Vue is ISKCanvasView toile) toile.OnTouch(e);
+        else ((ISKGLView)Vue).OnTouch(e);
         return e.Handled;
     }
 
