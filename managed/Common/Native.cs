@@ -70,4 +70,8 @@ public static class Native
 
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void KeyboardClose();
+
+    /// <summary>Méthodes compilées par le JIT depuis le démarrage : chacune coûte quelques ms sur la console.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int JitCount();
 }

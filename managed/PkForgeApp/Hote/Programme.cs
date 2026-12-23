@@ -180,8 +180,16 @@ public static class Programme
         Calmer("case vide", 30_000);
         Jouer("creer un Pokemon", 1, PadButton.A);
         Calmer("choix de l'espece", 30_000);
-        Jouer("espece", 1, PadButton.A);
-        Calmer("reglages", 30_000);
+        // Run 51 : le Pokédex remplit sa liste plus tard, et l'appui tombait dans le vide.
+        long liste = Stopwatch.GetTimestamp();
+        int fenetres = Transition.Demandes;
+        do
+        {
+            Jouer("espece", 1, PadButton.A);
+            Calmer("reglages", 30_000);
+        }
+        while (Transition.Demandes == fenetres && Vite.Ms(liste) < 60_000);
+        PkProbe.Out.Log($"Pokedex : espece choisie apres {Vite.Ms(liste):F0} ms");
         Ecran.Capturer("ui-14-creer.png");
         Jouer("creation", 1, PadButton.A);
         Calmer("creation", 120_000);
@@ -416,11 +424,15 @@ public static class Programme
         long t = Stopwatch.GetTimestamp();
         while (Vite.Ms(t) < 600_000)
         {
+            long debut = Stopwatch.GetTimestamp();
+            int appuis = Entrees.Appuis, jit = Jit();
             if (!Entrees.Traiter(s_manette)) { Bilan(); return; }
+            double code = Vite.Ms(debut);
             Suivre();
-            bool dessinee = false;
-            Garde.Essayer("image", () => dessinee = Tour().Dessinee);
-            if (!dessinee) Thread.Sleep(4);
+            Ecran.Bilan b = default;
+            Garde.Essayer("image", () => b = Tour());
+            Noter(code, Vite.Ms(debut), b, Entrees.Appuis - appuis, Jit() - jit);
+            if (!b.Dessinee) Thread.Sleep(4);
         }
         Bilan();
         PkProbe.Out.Log("dix minutes ecoulees : fin");
@@ -436,13 +448,39 @@ public static class Programme
             PkProbe.Out.Log($"bouton {nom}");
             if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
-            Calmer(nom, 10_000);
-            if (Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null) { Thread.Sleep(0); continue; } // profil : rien que les images
+            Calmer(nom, s_profil ? 1_500 : 10_000);
+            if (s_profil) continue; // profil : rien que les images
             Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
             Memoire(nom);
         }
     }
 
+    private static int Jit() => PkProbe.Out.OnMono ? PkProbe.Native.JitCount() : 0;
+
+    private static readonly List<(double Code, double Total, Ecran.Bilan B, int Jit)> Tours = [];
+    private static int s_lents, s_jit;
+
+    /// <summary>Un tour de la boucle pendant la partie : le détail des tours lents, et de quoi faire la moyenne du reste.</summary>
+    private static void Noter(double code, double total, Ecran.Bilan b, int appuis, int jit)
+    {
+        s_jit += jit;
+        if (!b.Dessinee && total < 50) return;
+        Tours.Add((code, total, b, jit));
+        // 300 lignes au plus : le log part sur la carte mémoire, il ne doit pas ralentir la partie.
+        if (total > 200 && s_lents++ < 300)
+            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {jit} methodes compilees), dont l'image", b);
+    }
+
+    private static void ResumerTours()
+    {
+        if (Tours.Count == 0) return;
+        var durees = Tours.Select(t => t.Total).Order().ToList();
+        Decrire($"  {Tours.Count} images, mediane {durees[durees.Count / 2]:F0} ms, une sur dix au-dela de {durees[durees.Count * 9 / 10]:F0}, {s_jit} methodes compilees ; moyenne", Moyenne(Tours.ConvertAll(t => t.B)));
+        Tours.Clear();
+        s_jit = 0;
+    }
+
+    private static readonly bool s_profil = Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null;
     private static long s_suivi = Stopwatch.GetTimestamp(), s_menage = Stopwatch.GetTimestamp();
 
     /// <summary>
@@ -458,6 +496,7 @@ public static class Programme
         s_seconde += 2;
         if (s_seconde % 30 == 0 || plein)
             PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
+        if (s_seconde % 30 == 0) ResumerTours();
         if (plein)
         {
             Memoire("ramassage a la main");

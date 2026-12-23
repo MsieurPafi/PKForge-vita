@@ -379,6 +379,15 @@ icall_record (void *surface, void *canvas)
 	return 0;
 }
 
+// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot, deux gint32 en tête.
+extern int mono_jit_stats [];
+
+static int
+icall_jit_count (void)
+{
+	return mono_jit_stats [0];
+}
+
 static uint32_t
 icall_gpu_copy_screen (int32_t w, int32_t h)
 {
@@ -825,6 +834,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
+	mono_add_internal_call ("PkProbe.Native::JitCount", (const void *) icall_jit_count);
 	mono_add_internal_call ("PkProbe.Native::GpuCopyScreen", (const void *) icall_gpu_copy_screen);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
@@ -847,10 +857,8 @@ probe_run (int argc, char **argv)
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	probe_mem_log ("fin de Main");
 	{
-		// MonoJitStats (mini-runtime.h) : methods_compiled, puis methods_aot,
-		// deux gint32 en tête. En AOT, zéro méthode AOT voudrait dire que les
+		// En AOT, zéro méthode AOT voudrait dire que les
 		// modules sont refusés et que tout est passé par le JIT.
-		extern int mono_jit_stats [];
 		probe_log ("methodes : %d prises dans l'AOT, %d compilees par le JIT", mono_jit_stats [1], mono_jit_stats [0]);
 	}
 #ifdef __vita__
