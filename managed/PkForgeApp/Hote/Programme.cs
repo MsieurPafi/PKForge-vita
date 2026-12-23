@@ -339,8 +339,8 @@ public static partial class Programme
         int images = 0;
         double pire = 0;
         Ecran.Bilan pireImage = default;
-        var toiles = new Dictionary<string, int>();
-        Ecran.SurToile = (vue, _) => toiles[vue] = toiles.GetValueOrDefault(vue) + 1;
+        var toiles = new Dictionary<string, List<double>>();
+        Ecran.SurToile = (vue, ms) => { if (!toiles.TryGetValue(vue, out var l)) toiles[vue] = l = []; l.Add(ms); };
         while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
         {
             long tour = Stopwatch.GetTimestamp();
@@ -352,7 +352,7 @@ public static partial class Programme
         // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
         if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
         Ecran.SurToile = null;
-        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value} fois"))}");
+        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value.Count).Take(4).Select(t => $"{t.Key} {t.Value.Count} fois, mediane {t.Value.Order().ElementAt(t.Value.Count / 2):F1} ms"))}");
         PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
     }
 

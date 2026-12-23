@@ -138,7 +138,7 @@ public static partial class Programme
             for (int i = 0; i < carte; i++) Jouer("carte", 1, PadButton.Right);
             Jouer($"ouvrir {nom}", 1, PadButton.A);
             Attendre(() => Devant is T, 60_000);
-            Calmer(nom, nom == "Pokepark" ? 3_000 : 15_000); // le parc bouge tout le temps
+            Calmer(nom, nom == "Pokepark" ? 10_000 : 15_000); // le parc bouge tout le temps, et son décor arrive après
             PkProbe.Out.Log($"{nom} : memoire {PkProbe.Out.ProcessMemory() >> 20} Mo");
             Verifier(Devant is T, $"ouvrir {nom}");
             Ecran.Capturer($"accueil-6-{nom}.png");

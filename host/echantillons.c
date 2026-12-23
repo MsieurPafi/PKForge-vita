@@ -17,7 +17,7 @@
 double now_ms (void);
 
 typedef struct { uint32_t ms; uint32_t rien; uint64_t pc, lr; } Echantillon;
-static Echantillon tampon[4096];
+static Echantillon tampon[256];
 static int n, fd = -1;
 static pid_t principal;
 static double zero;
@@ -47,7 +47,7 @@ note (int sig, siginfo_t *info, void *context)
 	e->pc = (uint64_t) m->gregs[REG_RIP];
 	e->lr = 0;
 #endif
-	if (n == 4096) {
+	if (n == 256) {
 		if (write (fd, tampon, sizeof (tampon)) < 0)
 			fd = -1;
 		n = 0;
