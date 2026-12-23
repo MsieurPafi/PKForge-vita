@@ -104,52 +104,6 @@ public sealed class Horloge : ITicker
     public void Image() { if (IsRunning) Fire?.Invoke(); }
 }
 
-/// <summary>
-/// Lecture d'une save par son chemin. L'original n'est jamais réécrit (CLAUDE.md, règle 9) :
-/// les écritures vont dans « x.out.sav », relu ensuite à la place de l'original.
-/// </summary>
-public sealed class FichiersDeSave : ISaveFileAccess
-{
-    private static string Sortie(string id) => System.IO.Path.ChangeExtension(id, ".out.sav");
-
-    public ValueTask<ReadOnlyMemory<byte>> ReadAsync(string documentId, CancellationToken cancellationToken = default)
-    {
-        var sortie = Sortie(documentId);
-        return new(File.ReadAllBytes(File.Exists(sortie) ? sortie : documentId));
-    }
-
-    public ValueTask WriteAtomicallyAsync(string documentId, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
-    {
-        var sortie = Sortie(documentId);
-        File.WriteAllBytes(sortie + ".part", bytes.ToArray());
-        File.Move(sortie + ".part", sortie, overwrite: true);
-        PkProbe.Out.Log($"save ecrite dans {System.IO.Path.GetFileName(sortie)} ({bytes.Length} octets), original intact");
-        return default;
-    }
-}
-
-/// <summary>Le sélecteur de fichiers : la save donnée à l'app en argument.</summary>
-public sealed class ChoixDeSave : IDocumentPicker
-{
-    public static string? Chemin { get; set; }
-    public ValueTask<PickedDocument?> PickSaveAsync(CancellationToken cancellationToken = default) =>
-        new(Chemin is null ? null : new PickedDocument(Chemin, System.IO.Path.GetFileNameWithoutExtension(Chemin)));
-    public ValueTask<IReadOnlyList<PickedDocument>> PickManyAsync(CancellationToken cancellationToken = default)
-    {
-        Absent.Dire("choix de plusieurs fichiers");
-        return new([]);
-    }
-}
-
-public sealed class PasDeDossier : IFolderPicker, IFolderFileAccess, IEmulatorDetectionService
-{
-    public ValueTask<PickedFolder?> PickFolderAsync(CancellationToken cancellationToken = default) { Absent.Dire("choix de dossier"); return new((PickedFolder?)null); }
-    public ValueTask<IReadOnlyList<PickedDocument>> ListFilesAsync(string treeId, CancellationToken cancellationToken = default) { Absent.Dire("dossiers"); return new([]); }
-    public ValueTask<ReadOnlyMemory<byte>> ReadFileAsync(string documentId, CancellationToken cancellationToken = default) => throw new NotSupportedException("Folders are not available on this device.");
-    public ValueTask WriteFileAsync(string treeId, string fileName, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default) => throw new NotSupportedException("Folders are not available on this device.");
-    public ValueTask<EmulatorScanResult> ScanAsync(string treeId, EmulatorKind kind, CancellationToken cancellationToken = default) => throw new NotSupportedException("Folders are not available on this device.");
-}
-
 public sealed class UnSeulEcran : ISecondaryDisplayHost
 {
     public bool IsAvailable => false;

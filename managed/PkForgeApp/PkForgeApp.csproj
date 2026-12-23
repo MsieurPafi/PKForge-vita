@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(AppSrc)/**/*.cs" Exclude="$(AppSrc)/Platforms/**;$(AppSrc)/obj/**;$(AppSrc)/bin/**;$(RemplacesParVita)" LinkBase="App" />
+    <!-- Le parcours des dossiers d'Android, sur les types de Dossiers.cs. -->
+    <Compile Include="$(AppSrc)/Platforms/Android/AndroidEmulatorScanner.cs;$(AppSrc)/Platforms/Android/AndroidFolderFileAccess.cs;$(AppSrc)/Platforms/Android/ContentCursors.cs" LinkBase="App" />
     <Compile Include="*.cs" />
     <Compile Include="Hote/*.cs" />
     <Using Include="Microsoft.Extensions.DependencyInjection" />

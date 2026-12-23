@@ -215,7 +215,7 @@ namespace PKForge.App.Views
 }
 
 // Quelques lignes de PKForge nomment des types d'Android hors de #if ANDROID : les vues
-// natives (jamais présentes ici, les tests « is » sont faux), les journaux et les exceptions Java.
+// natives, les journaux et les exceptions Java.
 namespace Android.Util
 {
     public static class Log
@@ -228,7 +228,7 @@ namespace Android.Util
 
 namespace Java.Lang
 {
-    public abstract class Exception : System.Exception;
+    public class Exception : System.Exception;
 }
 
 namespace Android.Views
@@ -236,11 +236,11 @@ namespace Android.Views
     public enum MotionEventActions { Down, Up, Move, Cancel }
     public enum FeedbackConstants { LongPress }
 
-    public abstract class MotionEvent
+    public sealed class MotionEvent(MotionEventActions action, float x, float y)
     {
-        public abstract MotionEventActions ActionMasked { get; }
-        public abstract float GetX();
-        public abstract float GetY();
+        public MotionEventActions ActionMasked => action;
+        public float GetX() => x;
+        public float GetY() => y;
     }
 
     public sealed class TouchEventArgs(MotionEvent? motion) : EventArgs
@@ -249,19 +249,24 @@ namespace Android.Views
         public bool Handled { get; set; }
     }
 
-    public abstract class View
+    /// <summary>La « vue native » d'un nœud (Hote/Noeud.cs) : ce que PKForge en touche directement.</summary>
+    public sealed class View
     {
         public bool Focusable { get; set; }
         public bool FocusableInTouchMode { get; set; }
         public object? Context => null;
-        public abstract event EventHandler<TouchEventArgs>? Touch;
-        public abstract bool PerformHapticFeedback(FeedbackConstants kind);
+        public event EventHandler<TouchEventArgs>? Touch;
+        public bool EcouteLeToucher => Touch is not null;
+        public bool PerformHapticFeedback(FeedbackConstants kind) { PKForge.App.Absent.Dire("vibration"); return false; }
+
+        /// <summary>Appelé par Tactile, en pixels depuis le coin de la vue.</summary>
+        public void Envoyer(MotionEventActions action, float x, float y) => Touch?.Invoke(this, new TouchEventArgs(new MotionEvent(action, x, y)));
     }
 
     public sealed class ViewConfiguration
     {
         public static ViewConfiguration Get(object? context) => new();
-        public int ScaledTouchSlop => 8;
+        public int ScaledTouchSlop => (int)Math.Ceiling(8 * PKForge.App.DeviceDisplay.Densite);
         public static int LongPressTimeout => 500;
     }
 }

@@ -1,6 +1,7 @@
 // R1 : la vraie BoxBrowserPage de PKForge (mise en page MAUI comprise), sur l'hôte Vita.
 //
 // Usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]
+//         PkForgeApp --accueil [--libre] : l'accueil de PKForge (Accueil.cs)
 //   --pk3   : remplit une copie de travail de la save (toutes les boîtes) avec ces Pokémon,
 //             pour mesurer des boîtes pleines. La save donnée n'est jamais modifiée.
 //   --libre : après les mesures, l'écran se pilote aux boutons (START + SELECT pour finir).
@@ -15,7 +16,7 @@ using SkiaSharp;
 
 namespace PKForge.App.Hote;
 
-public static class Programme
+public static partial class Programme
 {
     private static readonly Dictionary<string, object> Rapport = [];
     private static GamepadRouter s_manette = null!;
@@ -63,9 +64,11 @@ public static class Programme
         if (!Ecran.Ouvrir()) return 1;
         Etape("ecran", t);
 
+        if (args.Contains("--accueil")) return Accueil(app, maui.Services, contexte, args, debut);
+
         t = Stopwatch.GetTimestamp();
         int pk3 = Array.IndexOf(args, "--pk3");
-        ChoixDeSave.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
+        Explorateur.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
         Etape("copie_de_travail", t);
 
         t = Stopwatch.GetTimestamp();

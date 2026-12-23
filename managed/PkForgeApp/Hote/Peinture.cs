@@ -13,7 +13,7 @@ public sealed partial class Noeud
 
     private void Choisir() => _genre = Vue switch
     {
-        ISKCanvasView => Genre.Toile,
+        ISKCanvasView or ISKGLView => Genre.Toile,
         BoxView => Genre.Boite,
         ILabel => Genre.Texte,
         ITextButton => Genre.Bouton,
@@ -49,15 +49,13 @@ public sealed partial class Noeud
         Perimer();
         LacherToile();
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
-        var vue = (ISKCanvasView)Vue;
-        vue.OnCanvasSizeChanged(info.Size);
         var bords = new SKRect(0, 0, info.Width, info.Height);
         using var enregistreur = new SKPictureRecorder();
         using var surface = SKSurface.CreateNull(info.Width, info.Height);
         var canvas = enregistreur.BeginRecording(bords);
         int calques;
         PkProbe.Native.Record(surface.Handle, canvas.Handle);
-        try { vue.OnPaintSurface(new SKPaintSurfaceEventArgs(surface, info)); }
+        try { PeindreToile(surface, info); }
         finally { calques = PkProbe.Native.Record(0, 0); }
         _toilePeinture = enregistreur.EndRecording();
         if (calques > 0)
@@ -67,6 +65,21 @@ public sealed partial class Noeud
             _toilePeinture = null;
         }
         Ecran.ToileRefaite(Vue, Vite.Ms(t));
+    }
+
+    private void PeindreToile(SKSurface surface, SKImageInfo info)
+    {
+        if (Vue is ISKCanvasView toile)
+        {
+            toile.OnCanvasSizeChanged(info.Size);
+            toile.OnPaintSurface(new SKPaintSurfaceEventArgs(surface, info));
+            return;
+        }
+        // Le Poképark. De la cible, PKForge ne lit que la taille.
+        var gl = (ISKGLView)Vue;
+        gl.OnCanvasSizeChanged(info.Size);
+        using var cible = new GRBackendRenderTarget(info.Width, info.Height, 0, 8, new GRGlFramebufferInfo(0, 0x8058));
+        gl.OnPaintSurface(new SKPaintGLSurfaceEventArgs(surface, cible));
     }
 
     /// <summary>Une peinture rendue au CPU, pour ce qui demanderait un calque au GPU.</summary>
@@ -130,10 +143,8 @@ public sealed partial class Noeud
         _toileImage?.Dispose();
         _toileImage = null;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
-        var vue = (ISKCanvasView)Vue;
-        vue.OnCanvasSizeChanged(info.Size);
         int etat = _toile.Canvas.SaveCount;
-        vue.OnPaintSurface(new SKPaintSurfaceEventArgs(_toile, info));
+        PeindreToile(_toile, info);
         _toile.Canvas.RestoreToCount(etat);
         _toileImage = _toile.Snapshot();
         Ecran.ToileRefaite(Vue, Vite.Ms(t));

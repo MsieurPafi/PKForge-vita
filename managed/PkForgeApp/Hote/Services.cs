@@ -26,10 +26,10 @@ internal static class BranchementVita
         builder.Services.AddSingleton<ISaveFileAccess, Hote.FichiersDeSave>();
         builder.Services.AddSingleton<Platforms.Android.MusicPlayer>();
         builder.Services.AddSingleton<IMusicPlayer>(sp => sp.GetRequiredService<Platforms.Android.MusicPlayer>());
-        builder.Services.AddSingleton<IDocumentPicker, Hote.ChoixDeSave>();
-        builder.Services.AddSingleton<IFolderPicker, Hote.PasDeDossier>();
-        builder.Services.AddSingleton<IFolderFileAccess, Hote.PasDeDossier>();
-        builder.Services.AddSingleton<IEmulatorDetectionService, Hote.PasDeDossier>();
+        builder.Services.AddSingleton<IDocumentPicker, Hote.Explorateur>();
+        builder.Services.AddSingleton<IFolderPicker, Hote.Explorateur>();
+        builder.Services.AddSingleton<IFolderFileAccess, AndroidFolderFileAccess>();
+        builder.Services.AddSingleton<IEmulatorDetectionService, AndroidEmulatorScanner>();
         builder.Services.AddSingleton<ISecondaryDisplayHost, Hote.UnSeulEcran>();
         builder.ConfigureMauiHandlers(h =>
         {
@@ -38,7 +38,7 @@ internal static class BranchementVita
             {
                 typeof(Layout), typeof(ContentView), typeof(IContentView), typeof(Border), typeof(ScrollView), typeof(Page), typeof(NavigationPage),
                 typeof(Label), typeof(BoxView), typeof(Image), typeof(Button), typeof(Entry), typeof(Editor), typeof(SKCanvasView),
-                typeof(ActivityIndicator), typeof(ProgressBar), typeof(Picker), typeof(CollectionView), typeof(SKGLView),
+                typeof(ActivityIndicator), typeof(ProgressBar), typeof(Picker), typeof(SKGLView),
                 typeof(Rectangle), typeof(RoundRectangle), typeof(Ellipse),
             })
                 h.AddHandler(type, typeof(Hote.Noeud));
