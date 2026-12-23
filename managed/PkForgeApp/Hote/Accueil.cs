@@ -71,13 +71,16 @@ public static partial class Programme
         // Premier lancement : le professeur parle, puis demande par où commencer.
         if (modele.ShowWizard)
         {
-            for (int i = 0; i < 5; i++)
-            {
-                Jouer("bienvenue, phrase suivante", 1, PadButton.A);
-                Calmer("bienvenue", 10_000);
-            }
+            // B termine la phrase en cours, passe à la suivante, puis ferme le menu : le nombre
+            // d'appuis dépend de la vitesse de la machine.
+            Jouer("bienvenue, phrase suivante", 1, PadButton.A);
+            Calmer("bienvenue", 10_000);
             Ecran.Capturer("accueil-2-bienvenue.png");
-            Jouer("bienvenue, plus tard", 1, PadButton.B);
+            for (int i = 0; i < 15 && modele.ShowWizard; i++)
+            {
+                Jouer("bienvenue, suite", 1, PadButton.B);
+                Calmer("bienvenue", 5_000);
+            }
             Attendre(() => !modele.ShowWizard, 20_000);
             Calmer("bienvenue finie", 10_000);
             Verifier(!modele.ShowWizard, "bienvenue");
