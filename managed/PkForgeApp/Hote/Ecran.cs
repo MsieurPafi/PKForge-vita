@@ -13,6 +13,8 @@ public static class Ecran
 {
     public static Noeud Racine { get; private set; } = null!;
     public static bool PlacementAFaire { get; set; } = true;
+    /// <summary>Les nœuds dont la taille a pu changer (Noeud.RemesurerSales).</summary>
+    public static readonly List<Noeud> ARemesurer = [];
     public static bool PositionsAFaire { get; set; } = true;
     public static readonly List<Noeud> ASalir = [];
     /// <summary>Les vues dessinées opaques ou à leur taille le temps d'une animation (Economie.cs).</summary>
@@ -28,6 +30,7 @@ public static class Ecran
     private static SKSurface _ecran = null!, _scene = null!;
     private static GRContext? _gr;
     private static bool _reveil;
+    private static int s_verifs; // toutes les 5 images, les restes d'une image sur l'autre comptent aussi
     /// <summary>La durée d'une image, moyenne des dernières.</summary>
     public static double DerniereMs { get; private set; }
     /// <summary>Tout redessiner à chaque image, toiles comprises, pour comparer (PKPROBE_UI_FULL=1 : tout le temps).</summary>
@@ -108,8 +111,10 @@ public static class Ecran
         long t0 = Stopwatch.GetTimestamp();
         double d = DeviceDisplay.Densite;
         // Une mise en page peut en demander une autre (SizeChanged) : quelques tours au plus.
-        for (int tour = 0; PlacementAFaire && tour < 4; tour++)
+        for (int tour = 0; (PlacementAFaire || ARemesurer.Count > 0) && tour < 4; tour++)
         {
+            if (ARemesurer.Count > 0) Noeud.RemesurerSales();
+            if (!PlacementAFaire) continue; // rien n'est remonté jusqu'à la racine
             PlacementAFaire = false;
             PositionsAFaire = true;
             double l = DeviceDisplay.Largeur / d, h = HauteurUtile / d;
@@ -123,6 +128,7 @@ public static class Ecran
         {
             PositionsAFaire = false;
             Racine.Positionner(0, 0, SKMatrix.Identity, false);
+            if (Noeud.Verifier > 0 && ++s_verifs % Noeud.Verifier == 0) Racine.Comparer(DeviceDisplay.Largeur / d, HauteurUtile / d);
         }
         foreach (var noeud in ASalir) noeud.NoterContenu();
         ASalir.Clear();

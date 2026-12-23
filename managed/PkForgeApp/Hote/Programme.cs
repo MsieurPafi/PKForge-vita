@@ -434,8 +434,10 @@ public static class Programme
         foreach (var nom in args[suite + 1].Split(','))
         {
             PkProbe.Out.Log($"bouton {nom}");
+            if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
             Calmer(nom, 10_000);
+            if (Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null) { Thread.Sleep(0); continue; } // profil : rien que les images
             Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
             Memoire(nom);
         }

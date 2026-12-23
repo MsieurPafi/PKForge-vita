@@ -83,7 +83,7 @@ public sealed partial class Noeud : IViewHandler
         {
             case "InvalidateMeasure":
                 _texte = null;
-                RemesurerJusquEnHaut();
+                Remesurer();
                 break;
             case "InvalidateSurface":
                 _toileAJour = false;
@@ -119,7 +119,7 @@ public sealed partial class Noeud : IViewHandler
     private void EnfantsChanges()
     {
         _enfantsAJour = false;
-        RemesurerJusquEnHaut();
+        Remesurer();
     }
 
     private void RemesurerJusquEnHaut()
@@ -130,6 +130,100 @@ public sealed partial class Noeud : IViewHandler
         Salir();
     }
 
+    /// <summary>
+    /// Sa taille a pu changer. On ne remonte qu'aux parents dont la taille change vraiment
+    /// (RemesurerSales) : un texte qui change dans un panneau de taille fixe ne refait plus
+    /// la mise en page de tout l'écran.
+    /// </summary>
+    private void Remesurer()
+    {
+        // Pas encore placé, ou un parent déjà à refaire de fond en comble : le chemin complet.
+        if (Parent is null || !_montree || _mesures.Count == 0 && !_aRemesurer) { RemesurerJusquEnHaut(); return; }
+        if (!_aRemesurer) { _aRemesurer = true; Ecran.ARemesurer.Add(this); }
+        Salir();
+    }
+
+    private bool _aRemesurer;
+    // Ce dont le parent se sert en plus de la taille.
+    private (Thickness, Microsoft.Maui.Primitives.LayoutAlignment, Microsoft.Maui.Primitives.LayoutAlignment) _place;
+    private (Thickness, Microsoft.Maui.Primitives.LayoutAlignment, Microsoft.Maui.Primitives.LayoutAlignment) Place => (Vue.Margin, Vue.HorizontalLayoutAlignment, Vue.VerticalLayoutAlignment);
+
+    private int Profondeur()
+    {
+        int n = 0;
+        for (var p = Parent; p is not null; p = p.Parent) n++;
+        return n;
+    }
+
+    /// <summary>
+    /// Refait les mesures des nœuds annoncés, du plus profond au moins profond, et s'arrête à
+    /// chaque nœud dont la taille ne bouge pas : lui et son contenu sont replacés sur place.
+    /// </summary>
+    public static void RemesurerSales()
+    {
+        if (Ecran.PlacementAFaire)
+        {
+            // Tout l'écran est à refaire de toute façon.
+            var tous = Ecran.ARemesurer.ToArray();
+            Ecran.ARemesurer.Clear();
+            foreach (var n in tous) { n._aRemesurer = false; n.RemesurerJusquEnHaut(); }
+            return;
+        }
+        var file = new PriorityQueue<Noeud, int>();
+        foreach (var n in Ecran.ARemesurer) file.Enqueue(n, -n.Profondeur());
+        Ecran.ARemesurer.Clear();
+        var stables = new List<Noeud>();
+        while (file.TryDequeue(out var n, out _))
+        {
+            n._aRemesurer = false;
+            n._placementAJour = false;
+            if (n.Parent is not { } parent || !n._montree) { n.RemesurerJusquEnHaut(); continue; }
+            var avant = n._mesures.ToArray();
+            n._mesures.Clear();
+            bool pareil = avant.Length > 0 && n._place == n.Place;
+            foreach (var m in avant) pareil &= n.GetDesiredSize(m.L, m.H) == m.Taille;
+            if (pareil) stables.Add(n);
+            else if (!parent._aRemesurer)
+            {
+                parent._aRemesurer = true;
+                file.Enqueue(parent, -parent.Profondeur());
+            }
+        }
+        // Les parents d'abord : ils replacent parfois un nœud plus bas de la liste.
+        stables.Reverse();
+        foreach (var n in stables)
+            if (!n._placementAJour && n._montree) n.PlatformArrange(n._cadre);
+    }
+
+    /// <summary>Positionner devra repasser par ce nœud : le chemin est noté jusqu'à la racine.</summary>
+    private void Repositionner()
+    {
+        for (var n = this; n is not null; n = n.Parent) n._aPositionner = true;
+        Ecran.PositionsAFaire = true;
+    }
+
+    private bool _aPositionner = true;
+
+    /// <summary>PKPROBE_UI_VERIFIER=n : une image sur n, refait la mise en page en entier et compare.</summary>
+    public static readonly int Verifier = int.TryParse(Environment.GetEnvironmentVariable("PKPROBE_UI_VERIFIER"), out int n) ? n : 0;
+    public static int Verifs;
+
+    public void Comparer(double largeur, double hauteur)
+    {
+        var avant = new List<(Noeud N, SKRectI R, bool M, SKRect E)>();
+        void Noter(Noeud n) { avant.Add((n, n.Pixels, n._montree, n._etendue)); foreach (var e in n.Enfants) Noter(e); }
+        void Oublier(Noeud n) { n._mesures.Clear(); n._placementAJour = false; n._aPositionner = true; foreach (var e in n.Enfants) Oublier(e); }
+        Verifs++;
+        Noter(this);
+        Oublier(this);
+        Vue.Measure(largeur, hauteur);
+        Vue.Arrange(new Rect(0, 0, largeur, hauteur));
+        Positionner(0, 0, SKMatrix.Identity, false);
+        foreach (var (n, r, m, e) in avant)
+            if (m != n._montree || m && (r != n.Pixels || e != n._etendue))
+                PkProbe.Out.Log($"ERREUR : mise en page partielle, {n.Vue.GetType().Name} dans {n.Parent?.Vue.GetType().Name} : {r} au lieu de {n.Pixels}, {(m ? "montre" : "cache")}, etendue {e} / {n._etendue}");
+    }
+
     private void Defiler(double x, double y)
     {
         var contenu = ((IScrollView)Vue).ContentSize;
@@ -137,7 +231,7 @@ public sealed partial class Noeud : IViewHandler
         if (nx == _defilX && ny == _defilY) return;
         (_defilX, _defilY) = (nx, ny);
         ((ScrollView)Vue).SetScrolledPosition(nx, ny);
-        Ecran.PositionsAFaire = true;
+        Repositionner();
         Salir();
     }
 
@@ -167,6 +261,7 @@ public sealed partial class Noeud : IViewHandler
                 break;
         }
         Enfants = apres;
+        Repositionner();
         foreach (var ancien in avant)
             if (!apres.Contains(ancien)) ancien.Retirer();
     }
@@ -293,11 +388,12 @@ public sealed partial class Noeud : IViewHandler
 
     public void PlatformArrange(Rect cadre)
     {
-        if (cadre != _cadre) Ecran.PositionsAFaire = true;
+        if (cadre != _cadre) Repositionner();
         bool taille = cadre.Width != _cadre.Width || cadre.Height != _cadre.Height;
         _cadre = cadre;
         if (!taille && _placementAJour) return;
         Ecran.Placements++;
+        _place = Place;
         MajEnfants();
         var dedans = new Rect(0, 0, cadre.Width, cadre.Height);
         if (Vue is IStackNavigationView)
@@ -337,17 +433,23 @@ public sealed partial class Noeud : IViewHandler
     private void TransformationChangee()
     {
         // MAUI ne redemande pas de mesure pour une translation ou une opacité.
-        Ecran.PositionsAFaire = true;
         _sousArbreSale = true;
-        if (Vue.Visibility == Visibility.Collapsed == _montree) RemesurerJusquEnHaut();
+        Repositionner();
+        if (Vue.Visibility == Visibility.Collapsed == _montree) (Parent ?? this).Remesurer();
         else Ecran.Reveiller();
     }
 
     private bool _sousArbreSale;
+    private double _x, _y;
+    private SKMatrix _mondeRecu;
 
     /// <summary>Descend l'arbre, calcule les pixels et note les zones qui ont changé.</summary>
     public SKRect Positionner(double x, double y, SKMatrix monde, bool sale)
     {
+        // Rien n'a bougé ni ici ni dessous : l'étendue d'avant est encore bonne.
+        if (!sale && !_aPositionner && x == _x && y == _y && monde == _mondeRecu) return _montree ? _etendue : SKRect.Empty;
+        (_x, _y, _mondeRecu) = (x, y, monde);
+        _aPositionner = false;
         sale |= _sousArbreSale;
         _sousArbreSale = false;
         if (Vue.Visibility != Visibility.Visible || Vue.Opacity <= 0)
@@ -408,6 +510,7 @@ public sealed partial class Noeud : IViewHandler
     {
         if (_montree) { Ecran.Abimer(_propre); Perimer(); }
         _montree = false;
+        _aPositionner = true;
         foreach (var enfant in Enfants) enfant.EffacerSousArbre();
     }
 
