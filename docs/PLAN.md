@@ -360,6 +360,7 @@ Chaque test logue `PASS`/`FAIL` et sa durée.
 6. Exécution d'ALM : mesurée à part (réflexion, CPU).
 
 7. Leviers Skia non mesurés en U1 : surface `BGRA` (format natif de Skia, `SK_R32_SHIFT=16`), pipeline `lowp`, Ganesh sur vitaGL. Skia comme rastériseur de calques pour une UI composée au GPU (R3).
+8. Brancher l'accueil de PKForge (`HomePage`) : choisir une save, Poképark, Bank. L'hôte ouvre aujourd'hui `BoxBrowserPage` avec une save fixée. Demandé par Côme le 23/12/2026, à faire après la vitesse. Un seul écran : le second de PKForge vise les consoles à deux écrans.
 
 ## 10. Références
 

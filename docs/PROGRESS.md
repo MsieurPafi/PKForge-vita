@@ -1,5 +1,26 @@
 # Journal
 
+## 23/12/2026 — Run console 52 : création et Pokédex réparés, mais Mono en -O0 par erreur
+
+Un lancement de 9 min 30 (153 appuis), sans plantage, dump ni erreur, `emerald.sav` inchangée. `R1: ECHEC, Pokemon non pose` : faux échec, la save de travail est écrite 340 ms après la vérification du scénario. Côme a bien déplacé un Pokémon à la main.
+
+- **Erreur de build :** `tools/build-runtime.sh`, relancé pour le patch 0027, compile en Debug par défaut. Le runtime du run 52 est en `-O0` (`mono_method_to_ir` fait 0x4b0b8 octets au lieu de 0x17438). Le démarrage passe de 14,5 à 22,8 s, et une toile identique de 4,5 à 7,0 ms. **Les durées de ce run ne se comparent pas à celles du run 51.** `tools/build-host.sh` refuse maintenant un Mono d'une autre configuration.
+- **Patch 0027, validé :** `creer un Pokemon` 13 219 -> 1 452 ms, espèce choisie après 3,2 s, création et évolution faites.
+- **D41, validé pour l'affichage** (Côme ne voit rien de mal placé) : positions 14 -> 1,5 ms, 9 mesures au lieu de 24. Curseur 99 -> 87 ms malgré le `-O0`.
+- **D37 :** redessiner la fenêtre à chaque taille refait tous ses textes : 2 images en 160 à 660 ms. À refaire.
+- **Mémoire :** 121 Mo au plus, 11 Mo libres au plus bas.
+- **Côme :** « Tout semble un peu plus rapide mais y a encore quand même un ralentissement général. »
+
+### Run 53 préparé
+
+- Mono de nouveau en Release.
+- Entrée des fenêtres : la fenêtre est peinte et copiée une fois, puis posée sur la page redessinée.
+- Le scénario attend jusqu'à 30 s l'écriture de la save de travail.
+
+**Attendu :** `total_depuis_main` vers 14 s, `R1: OK`, `curseur x24` vers 60 ms, `entree d'une fenetre` avec au moins 4 images en 160 à 200 ms.
+
+**Échec :** fenêtre transparente ou absente, erreur de mémoire, dump.
+
 ## 23/12/2026 — Run console 51 : plus d'erreur de mémoire, mais l'app est lente partout
 
 Un lancement de 12 minutes, dont 10 de jeu (179 appuis), sans plantage ni dump, `emerald.sav` inchangée. `R1: ECHEC, creation`.

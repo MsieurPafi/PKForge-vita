@@ -321,7 +321,7 @@
 - **Options :** aplatir la fenêtre au CPU une seule fois (200 à 450 ms avant la première image) ; des textures de rendu, refusées par le pilote ; copier l'écran dans une texture avec `glCopyTexImage2D`.
 - **Choix :** la troisième (`Hote/Transition.cs`). Une fenêtre à demi transparente sur une page immobile est un mélange de deux images, la page sans elle et avec elle. On les dessine et on les copie une fois, puis chaque image n'est que deux rectangles, avec le fondu et le grossissement de `Kit.AnimateIn`.
 - **Limites :** seulement l'entrée des grandes fenêtres. Les petites vues (moins d'un dixième de l'écran) gardent leur vrai fondu. L'écran attend la fin de l'animation, 160 ms ; les appuis sont gardés dans la file. L'animation se coupe seule si la préparation dépasse 400 ms.
-- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Pour le run 52, on ne copie plus que la page sans la fenêtre, et l'arrivée est dessinée directement dessous. L'animation ne se coupe plus.
+- **État :** la copie marche sur la console (runs 50 et 51), mais les deux prennent au moins 180 ms. Au run 52, seule la page sans la fenêtre était copiée, et la fenêtre redessinée à chaque taille : 200 ms par image. Pour le run 53, c'est l'inverse : la fenêtre est copiée, et la page redessinée, dont les peintures sont déjà gardées. L'animation ne se coupe plus.
 
 ## D38 — Programmes GL gardés d'un lancement à l'autre
 
@@ -351,4 +351,4 @@
 - **Options :** alléger les vues de PKForge (contraire à D34) ; compiler mieux le même travail ; s'arrêter au premier parent dont la taille ne change pas.
 - **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
 - **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
-- **État :** vérifié hors console, à valider au run 52.
+- **État :** validé au run 52 pour l'affichage et les comptes. Les durées restent à mesurer avec un Mono optimisé (run 53).
