@@ -1,5 +1,22 @@
 # Journal
 
+## 23/12/2026 — L'accueil de PKForge, hors console
+
+`--accueil` ouvre la `HomePage` d'origine (D42). Rien n'est encore validé sur la console.
+
+- **Ce qui passe sur la machine de dev :** bienvenue, choix d'une cartouche (boutons et tactile), boîtes, retour, Bank, Saves, Poképark. L'explorateur relie un dossier et trouve ses saves. Un Pokémon envoyé depuis une boîte apparaît dans la Bank et dans le parc.
+- **Saves :** après des écritures depuis l'accueil, `emerald.sav` et `pleine.srm` ont gardé leur sha256. L'écriture est dans `pleine.srm.out.sav`.
+- **Mémoire (Skia au CPU, JIT) :** 70 Mo à l'accueil, 94 à 96 avec la Bank, 94 à 102 au Poképark avec le patch 0009 (122 sans).
+- **`assets.pak` :** 31 Mo au lieu de 9,6 (parc, œufs, jaquettes et logos des jeux).
+- **Commandes :** les sticks sont lus par `host/entrees.c`. Le stick gauche sert de croix, sauf dans le Poképark.
+- **Limites :** pas de réseau (D39), donc pas de portrait dans la fiche du parc. Les fonds de boîtes des autres jeux qu'Émeraude ne sont pas livrés.
+
+### Run 54, à préparer pour Côme
+
+- **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement.
+- **À voir dans le log :** `ACCUEIL: OK`, puis `a toi :`. Les lignes `memoire` et `suivi :` donnent la place libre.
+- **Échec :** `ACCUEIL: ECHEC, …` avec l'étape en cause, un écran noir, un `.psp2dmp`, ou une save d'origine modifiée.
+
 ## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
 
 Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.

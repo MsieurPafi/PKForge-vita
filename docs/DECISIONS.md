@@ -353,3 +353,14 @@
 - **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
 - **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
 - **État :** validé au run 52 pour l'affichage et les comptes. Au run 53, avec un Mono optimisé : curseur à 73 ms, contre 99 au run 51.
+
+## D42 — L'accueil, et le choix des saves
+
+- **Contexte :** l'app ouvrait `BoxBrowserPage` avec une save fixée. L'accueil d'Android passe par le sélecteur de dossiers du système et par des `Uri`, qui n'existent pas sur la Vita.
+- **Options :** réécrire la recherche de saves pour la Vita ; garder celle de PKForge, et lui fournir les quelques types Android qu'elle appelle, posés sur des chemins.
+- **Choix :** la seconde (`managed/PkForgeApp/Dossiers.cs`). Le sélecteur est un explorateur fait avec le menu de PKForge (`ux0:`, `uma0:`, `imc0:`, `xmc0:`, `ur0:`). Le dossier `saves/` de l'app est relié au premier lancement.
+- **Les saves d'origine ne sont jamais écrites.** Ouvrir `a.sav` et l'enregistrer écrit `a.out.sav`, relu à l'ouverture suivante. Le reste de l'app ne voit que `a.sav`.
+- **La liste :** `CollectionView` de MAUI demande un contrôle natif. `Liste.cs` la remplace, avec une colonne et seulement les lignes visibles.
+- **Le Poképark :** le patch 0009 garde une seule copie de la carte, au lieu de quatre.
+- **Lancement :** `--accueil`. Sans cet argument, l'app ouvre toujours la boîte d'une save donnée, pour comparer les runs.
+- **État :** vérifié hors console seulement.
