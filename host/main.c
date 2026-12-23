@@ -242,8 +242,8 @@ static void
 log_unpacked (void)
 {
 	// ms : temps passé par Mono à lire ou à attendre une .dll.
-	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko, en %.0f ms", g_unpacked.files,
-		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), g_unpacked.ms);
+	probe_log (".dll compressees : %d lues, dont %d prechargees (%d en trop), %u Ko -> %u Ko (%u Ko hors du tas), en %.0f ms", g_unpacked.files,
+		g_unpacked.preloaded, dllpreload_unused (), (unsigned) (g_unpacked.packed / 1024), (unsigned) (g_unpacked.raw / 1024), (unsigned) (dllpreload_arena_used () / 1024), g_unpacked.ms);
 }
 
 // PKPROBE_IO_BENCH=<.dll compressée> : débit de lecture brut selon le tampon,
@@ -728,6 +728,8 @@ probe_run (int argc, char **argv)
 	// D28 : .dll compressées par tools/pack-dll.sh, si l'app en a.
 	extern void mono_file_map_set_unpacker (void *(*unpack) (const char *name, int fd, size_t file_length, size_t *length));
 	mono_file_map_set_unpacker (unpack_dll);
+	extern void mono_file_map_set_allocator (void *(*alloc) (size_t), void (*release) (void *));
+	mono_file_map_set_allocator (malloc, dllpreload_release);
 	if (getenv ("PKPROBE_IO_BENCH"))
 		io_bench (getenv ("PKPROBE_IO_BENCH"));
 	int rv = monovm_initialize ((int) (sizeof (keys) / sizeof (keys[0])), keys, values);
