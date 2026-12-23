@@ -1,5 +1,28 @@
 # Journal
 
+## 23/12/2026 — Run console 54 : `ACCUEIL: OK`, l'accueil de PKForge marche sur la Vita
+
+Un lancement de 343 s, dont 4 min 20 de jeu (184 appuis), sans plantage, dump ni erreur. Les saves présentes ont gardé leur sha256.
+
+- **Validé (D42) :** bienvenue, cartouche aux boutons et au doigt, boîtes, Bank, Saves, Poképark, et les sticks.
+- **Mémoire :** 136 Mo au plus, 12 Mo libres au plus bas.
+- **Poképark, ouverture :** 6,5 s avant la première image, puis une image de 4,6 s. Le décor n'était pas encore là 10 s après l'ouverture (capture du scénario). Côme l'a bien vu ensuite.
+- **Poképark, caméra :** image médiane de 60 ms, dont 44 pour peindre le parc. Côme : « moyen fluide ».
+- **Second écran :** PKForge affiche le réglage, mais l'hôte répond toujours qu'il n'y en a pas (`UnSeulEcran`). L'éteindre ne change rien.
+- **Pas essayé :** relier un dossier, ouvrir un fichier.
+- **Côme :** « Ouah ça me semble très propre !! »
+
+```
+[  81425.7] ACCUEIL: OK
+[ 139869.1]   160 images, mediane 60 ms, une sur dix au-dela de 67 ; moyenne : 56.4 ms = […] toiles 44.1 + dessin 8.0 + affichage 4.1
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Caméra (patch 0009) :** SkiaSharp recopie une image encore modifiable à chaque dessin, soit 5,5 Mo par image pour le sol. Le sol et les objets sont figés. Peindre le parc : 2,2 -> 1,1 ms sur la machine de dev.
+- **Ouverture (patch 0010) :** l'écran attendait le calcul des chemins de toute la carte. Même résultat, 148 -> 20 ms sur la machine de dev pour le premier calcul ; l'image longue passe de 3,7 à 1,1 s sous `qemu-arm`.
+- **Décor :** la première version du patch 0009 lisait une propriété native à chaque pixel. Décor prêt en 2,3 s sous `qemu-arm`, contre plus de 3,5 s.
+
 ## 23/12/2026 — L'accueil de PKForge, hors console
 
 `--accueil` ouvre la `HomePage` d'origine (D42). Rien n'est encore validé sur la console.

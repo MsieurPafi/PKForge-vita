@@ -363,4 +363,4 @@
 - **La liste :** `CollectionView` de MAUI demande un contrôle natif. `Liste.cs` la remplace, avec une colonne et seulement les lignes visibles.
 - **Le Poképark :** le patch 0009 garde une seule copie de la carte, au lieu de quatre.
 - **Lancement :** `--accueil`. Sans cet argument, l'app ouvre toujours la boîte d'une save donnée, pour comparer les runs.
-- **État :** vérifié hors console seulement.
+- **État :** validé au run 54, sauf l'explorateur de dossiers, pas encore essayé sur la console.
