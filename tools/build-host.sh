@@ -88,6 +88,11 @@ else
   "$ROOT/tools/fetch-lz4.sh"
 fi
 
+# Le run 52 est parti avec un Mono en -O0 : tout le C# en était ralenti.
+mono_config="$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$OUT/mono/CMakeCache.txt")"
+[ "$mono_config" = "$CONFIG" ] || {
+  echo "ERREUR : Mono est compilé en $mono_config, l'hôte en $CONFIG. Relance CONFIG=$CONFIG tools/build-runtime.sh" >&2; exit 1; }
+
 log "eboot de l'hôte (vita/host), configuration $CONFIG"
 cmake -S "$ROOT/vita/host" -B "$OUT/host" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
