@@ -82,5 +82,12 @@ echantillons_start (const char *path, double origine)
 	probe_log ("echantillons : toutes les 2 ms de CPU, dans %s", path);
 }
 #else
-void echantillons_start (const char *path, double origine) { (void) path; (void) origine; }
+#include "pinvoke.h"
+
+void
+echantillons_start (const char *path, double origine)
+{
+	(void) path; (void) origine;
+	probe_log ("ERREUR : PKPROBE_SAMPLE ne marche que sur la machine de dev et qemu");
+}
 #endif

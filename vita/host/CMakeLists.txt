@@ -17,7 +17,7 @@ set(VITA_VERSION  "00.02")
 set(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${PKPROBE_ROOT}/vita/mono-link.cmake")
 
-add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c")
+add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c" "${PKPROBE_ROOT}/host/echantillons.c")
 # U1 : SkiaSharp (tools/build-skia.sh) et l'affichage par vita2d. Les libs de
 # VitaSDK passent avant celles de pkprobe_vita_link (stdc++, pthread, zlib de Mono).
 include("${PKPROBE_ROOT}/host/skia.cmake")
