@@ -1,8 +1,8 @@
-From f634f88621d4227e0f736b28f80f008c60649467 Mon Sep 17 00:00:00 2001
+From 617355d0177ccc8b6628e838ef9fab2a1ac53cc7 Mon Sep 17 00:00:00 2001
 From: pkforge-vita <pkforge-vita@invalid>
-Date: Wed, 23 Dec 2026 15:03:01 +0000
-Subject: [PATCH] =?UTF-8?q?Pok=C3=A9park=20:=20une=20seule=20copie=20de=20?=
- =?UTF-8?q?la=20carte,=20sans=20rien=20doubler=20en=20l'ouvrant?=
+Date: Wed, 23 Dec 2026 16:20:03 +0000
+Subject: [PATCH 09/10] =?UTF-8?q?Pok=C3=A9park=20:=20une=20seule=20copie?=
+ =?UTF-8?q?=20de=20la=20carte,=20sans=20rien=20doubler=20en=20l'ouvrant?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -10,12 +10,15 @@ Content-Transfer-Encoding: 8bit
 La carte (1008x1376) était gardée jusqu'à quatre fois : sol, ombres, sol et objets
 éclairés. Les ombres sont peintes dans le sol une fois pour toutes, la lumière du jour
 prend l'image d'origine, et la découpe lit les couches sur place.
+
+Une image encore modifiable est recopiée en entier à chaque dessin (5,5 Mo par image à
+l'écran pour le sol) : le sol et les objets sont figés une fois prêts.
 ---
- src/PKForge.Chrome/ParkPaint.cs | 62 +++++++++++++++++++--------------
- 1 file changed, 36 insertions(+), 26 deletions(-)
+ src/PKForge.Chrome/ParkPaint.cs | 86 ++++++++++++++++++++++-----------
+ 1 file changed, 57 insertions(+), 29 deletions(-)
 
 diff --git a/src/PKForge.Chrome/ParkPaint.cs b/src/PKForge.Chrome/ParkPaint.cs
-index e11ad79..b551638 100644
+index e11ad79..ba03ea9 100644
 --- a/src/PKForge.Chrome/ParkPaint.cs
 +++ b/src/PKForge.Chrome/ParkPaint.cs
 @@ -4,14 +4,13 @@ using SkiaSharp;
@@ -34,7 +37,7 @@ index e11ad79..b551638 100644
      public required IReadOnlyList<Piece> Pieces { get; init; }
  
      private (SKColor Light, SKBitmap Ground, Piece[] Pieces)? _lit;
-@@ -20,19 +19,20 @@ public sealed class ParkArt
+@@ -20,19 +19,21 @@ public sealed class ParkArt
      /// every piece, already tinted, so a frame only copies pixels.</summary>
      public (SKBitmap Ground, IReadOnlyList<Piece> Pieces) LitBy(SKColor light)
      {
@@ -52,6 +55,7 @@ index e11ad79..b551638 100644
              canvas.Clear(SKColors.Transparent);
              canvas.DrawBitmap(source, 0, 0, paint);
 -            if (over is not null) canvas.DrawBitmap(over, 0, 0, paint);
++            bitmap.SetImmutable();
              return bitmap;
          }
 -        var ground = Tint(Ground, Shadows);
@@ -59,7 +63,7 @@ index e11ad79..b551638 100644
          var pieces = Pieces.Select(p => p with { Bitmap = Tint(p.Bitmap) }).ToArray();
          if (_lit is { } old)
          {
-@@ -52,48 +52,58 @@ public sealed class ParkArt
+@@ -52,48 +53,74 @@ public sealed class ParkArt
              throw new ArgumentException("The ground and objects layers differ in size.", nameof(objects));
          if (depth is not null && (depth.Width != ground.Width || depth.Height != ground.Height))
              throw new ArgumentException("The depth map differs in size from the ground.", nameof(depth));
@@ -80,48 +84,67 @@ index e11ad79..b551638 100644
 +            depth = AsRgba(depth);
              bases = new int[width * height];
 +            var d = depth.GetPixelSpan();
++            var depthStride = depth.RowBytes;
              for (var y = 0; y < height; y++)
-                 for (var x = 0; x < width; x++)
+-                for (var x = 0; x < width; x++)
 -                    bases[y * width + x] = d[y * dStride + x * 4] << 8 | d[y * dStride + x * 4 + 1];
-+                    bases[y * width + x] = d[y * depth.RowBytes + x * 4] << 8 | d[y * depth.RowBytes + x * 4 + 1];
++            {
++                var row = d.Slice(y * depthStride, width * 4);
++                var into = bases.AsSpan(y * width, width);
++                for (var x = 0; x < into.Length; x++) into[x] = row[x * 4] << 8 | row[x * 4 + 1];
++            }
 +            depth.Dispose();
-         }
++        }
 +        objects = AsRgba(objects);
 +        var stride = objects.RowBytes;
 +        var alpha = new byte[width * height];
 +        var solid = objects.GetPixelSpan();
 +        for (var y = 0; y < height; y++)
-+            for (var x = 0; x < width; x++)
-+                alpha[y * width + x] = solid[y * stride + x * 4 + 3];
++        {
++            var row = solid.Slice(y * stride, width * 4);
++            var into = alpha.AsSpan(y * width, width);
++            for (var x = 0; x < into.Length; x++) into[x] = row[x * 4 + 3];
+         }
  
          var pieces = ParkLayerCut.Split(alpha, width, height, bases).Select(piece =>
          {
 +            var source = objects.GetPixelSpan();
              var pixels = new byte[piece.Width * piece.Height * 4];
++            var from = MemoryMarshal.Cast<byte, int>(source);
++            var into = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
              foreach (var i in piece.Pixels)
              {
-                 int x = i % width, y = i / width;
+-                int x = i % width, y = i / width;
 -                Array.Copy(source, y * stride + x * 4, pixels, ((y - piece.Top) * piece.Width + x - piece.Left) * 4, 4);
-+                source.Slice(y * stride + x * 4, 4).CopyTo(pixels.AsSpan(((y - piece.Top) * piece.Width + x - piece.Left) * 4));
++                int y = i / width, x = i - y * width;
++                into[(y - piece.Top) * piece.Width + x - piece.Left] = from[y * (stride / 4) + x];
              }
 -            return new Piece(Bitmap(piece.Width, piece.Height, alphaType, pixels), piece.Left, piece.Top, piece.Base);
 +            return new Piece(Bitmap(piece.Width, piece.Height, objects.AlphaType, pixels), piece.Left, piece.Top, piece.Base);
          }).ToArray();
  
 -        var shadows = new byte[width * height * 4];
-+        // What is left once the solid pixels are out is the shadows, painted onto the ground.
-+        var left = objects.GetPixels();
-         for (var i = 0; i < alpha.Length; i++)
+-        for (var i = 0; i < alpha.Length; i++)
 -            if (alpha[i] is > 0 and < 255)
 -                Array.Copy(source, i / width * stride + i % width * 4, shadows, i * 4, 4);
 -        return new() { Ground = ground, Shadows = Bitmap(width, height, alphaType, shadows), Pieces = pieces };
-+            if (alpha[i] == 255)
-+                Marshal.WriteInt32(left + i / width * stride + i % width * 4, 0);
++        // What is left once the solid pixels are out is the shadows, painted onto the ground.
++        var left = objects.GetPixels();
++        var line = new int[width];
++        for (var y = 0; y < height; y++)
++        {
++            Marshal.Copy(left + y * stride, line, 0, width);
++            var solids = alpha.AsSpan(y * width, width);
++            for (var x = 0; x < line.Length; x++) if (solids[x] == 255) line[x] = 0;
++            Marshal.Copy(line, 0, left + y * stride, width);
++        }
 +        objects.NotifyPixelsChanged();
 +        ground = AsRgba(ground);
 +        using (var canvas = new SKCanvas(ground))
 +            canvas.DrawBitmap(objects, 0, 0);
 +        objects.Dispose();
++        // Drawing a bitmap that can still change copies all of it first: 5.5 MB a frame for the ground.
++        ground.SetImmutable();
 +        return new() { Ground = ground, Pieces = pieces };
      }
  
@@ -138,6 +161,14 @@ index e11ad79..b551638 100644
      }
  
      private static SKBitmap Bitmap(int width, int height, SKAlphaType alphaType, byte[] pixels)
+@@ -103,6 +130,7 @@ public sealed class ParkArt
+         for (var y = 0; y < height; y++)
+             Marshal.Copy(pixels, y * width * 4, target + y * bitmap.RowBytes, width * 4);
+         bitmap.NotifyPixelsChanged();
++        bitmap.SetImmutable();
+         return bitmap;
+     }
+ }
 -- 
 2.43.0
 

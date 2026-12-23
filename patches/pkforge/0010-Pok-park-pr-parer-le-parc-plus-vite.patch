@@ -1,0 +1,124 @@
+From c5bd5466624691b0613c3f78809a880e4cb3b4bd Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Wed, 23 Dec 2026 16:20:03 +0000
+Subject: [PATCH 10/10] =?UTF-8?q?Pok=C3=A9park=20:=20pr=C3=A9parer=20le=20?=
+ =?UTF-8?q?parc=20plus=20vite?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Le premier écran attendait le calcul des chemins de toute la carte. Les cases touchées par
+un pas sont les mêmes partout : elles sont calculées une fois par direction. Mêmes chemins,
+vérifiés sur les quinze façons de se déplacer. La découpe des objets évite des divisions.
+---
+ src/PKForge.Domain/ParkLayerCut.cs  | 15 +++++++++-
+ src/PKForge.Domain/ParkNavigator.cs | 44 ++++++++++++++++++++++++++++-
+ 2 files changed, 57 insertions(+), 2 deletions(-)
+
+diff --git a/src/PKForge.Domain/ParkLayerCut.cs b/src/PKForge.Domain/ParkLayerCut.cs
+index 6deb79b..9fea8e4 100644
+--- a/src/PKForge.Domain/ParkLayerCut.cs
++++ b/src/PKForge.Domain/ParkLayerCut.cs
+@@ -21,6 +21,8 @@ public static class ParkLayerCut
+         var pieces = new List<ParkPiece>();
+         var stack = new Stack<int>();
+         var pixels = new List<int>();
++        // The eight neighbours, in reading order: away from the edges they need no test.
++        ReadOnlySpan<int> around = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
+         for (var start = 0; start < alpha.Length; start++)
+         {
+             if (seen[start] || alpha[start] != 255) continue;
+@@ -32,9 +34,20 @@ public static class ParkLayerCut
+             while (stack.TryPop(out var i))
+             {
+                 pixels.Add(i);
+-                int x = i % width, y = i / width;
++                int y = i / width, x = i - y * width; // one division: some processors have none
+                 left = Math.Min(left, x); right = Math.Max(right, x);
+                 top = Math.Min(top, y); bottom = Math.Max(bottom, y);
++                if (x > 0 && y > 0 && x < width - 1 && y < height - 1)
++                {
++                    foreach (var step in around)
++                    {
++                        var n = i + step;
++                        if (seen[n] || alpha[n] != 255 || !bases.IsEmpty && bases[n] != depth) continue;
++                        seen[n] = true;
++                        stack.Push(n);
++                    }
++                    continue;
++                }
+                 for (var dy = -1; dy <= 1; dy++)
+                 for (var dx = -1; dx <= 1; dx++)
+                 {
+diff --git a/src/PKForge.Domain/ParkNavigator.cs b/src/PKForge.Domain/ParkNavigator.cs
+index bdf7afc..39d368d 100644
+--- a/src/PKForge.Domain/ParkNavigator.cs
++++ b/src/PKForge.Domain/ParkNavigator.cs
+@@ -42,6 +42,12 @@ public sealed class ParkNavigator
+             var center = Center(i);
+             _open[i] = map.CanOccupy(center.X, center.Y, allowed, Radius);
+         }
++        var passable = new bool[_open.Length];
++        for (var i = 0; i < passable.Length; i++)
++        {
++            var center = Center(i);
++            passable[i] = (ParkMap.TraversalFor(map.TerrainAt(center.X, center.Y)) & allowed) != 0;
++        }
+         _edges = new int[_open.Length][];
+         for (var i = 0; i < _open.Length; i++)
+         {
+@@ -57,7 +63,7 @@ public sealed class ParkNavigator
+                     if (!_open[next]) continue;
+                     // No corner cutting: a diagonal needs both of its side cells open.
+                     if (dx != 0 && dy != 0 && (!_open[y * _columns + x + dx] || !_open[(y + dy) * _columns + x])) continue;
+-                    if (Clear(Center(i), Center(next))) edges.Add(next);
++                    if (StepClear(passable, x, y, (dy + 1) * 3 + dx + 1)) edges.Add(next);
+                 }
+             }
+             _edges[i] = edges.ToArray();
+@@ -79,6 +85,42 @@ public sealed class ParkNavigator
+         OpenCells = Enumerable.Range(0, _open.Length).Where(i => _open[i]).ToArray();
+     }
+ 
++    // The cells the feet touch on the way from a cell's centre to each neighbour's, as offsets from
++    // that cell. They are the same wherever the cell is, so they are worked out once: testing each
++    // step of the map with Clear held up the first frame of the park for seconds on slow devices.
++    private static readonly (int X, int Y)[][] StepCells = Enumerable.Range(0, 9).Select(k => CellsOnStep(k % 3 - 1, k / 3 - 1)).ToArray();
++
++    private static (int X, int Y)[] CellsOnStep(int dx, int dy)
++    {
++        const int home = 4; // far enough from 0 for every offset
++        const float middle = home * ParkMap.Cell + ParkMap.Cell / 2f;
++        var cells = new HashSet<(int, int)>();
++        void Feet(float x, float y)
++        {
++            // As CanOccupy reads them.
++            int left = (int)MathF.Floor(x - Radius), right = (int)MathF.Ceiling(x + Radius) - 1;
++            int top = (int)MathF.Floor(y - Radius * .6f), bottom = (int)MathF.Ceiling(y + Radius * .3f) - 1;
++            for (var cy = top / ParkMap.Cell; cy <= bottom / ParkMap.Cell; cy++)
++            for (var cx = left / ParkMap.Cell; cx <= right / ParkMap.Cell; cx++)
++                cells.Add((cx - home, cy - home));
++        }
++        // Eight points a pixel: finer than any stretch between two crossings of a cell line.
++        const int points = ParkMap.Cell * 8;
++        for (var i = 0; i <= points; i++)
++            Feet(middle + dx * ParkMap.Cell * i / (float)points, middle + dy * ParkMap.Cell * i / (float)points);
++        return [.. cells];
++    }
++
++    private bool StepClear(bool[] passable, int x, int y, int direction)
++    {
++        foreach (var (ox, oy) in StepCells[direction])
++        {
++            int cx = x + ox, cy = y + oy;
++            if (cx < 0 || cy < 0 || cx >= _columns || cy >= _rows || !passable[cy * _columns + cx]) return false;
++        }
++        return true;
++    }
++
+     public ParkPoint Center(int cell) => new(cell % _columns * ParkMap.Cell + ParkMap.Cell / 2f, cell / _columns * ParkMap.Cell + ParkMap.Cell / 2f);
+ 
+     public bool CanStand(float x, float y) => _map.CanOccupy(x, y, Allowed, Radius);
+-- 
+2.43.0
+
