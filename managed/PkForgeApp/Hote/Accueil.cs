@@ -86,9 +86,9 @@ public static partial class Programme
             Verifier(!modele.ShowWizard, "bienvenue");
         }
         Verifier(modele.Groups.Count > 0, "cartouches");
-        Verifier(SavesGardees(), "saves gardees");
-        Verifier(ListeAllongee(), "liste allongee puis defilee");
-        Verifier(SonEntier(), "son du badge");
+        Verifier(Tenter(SavesGardees, "saves gardees"), "saves gardees");
+        Verifier(Tenter(ListeAllongee, "liste allongee puis defilee"), "liste allongee puis defilee");
+        Verifier(Tenter(SonEntier, "son du badge"), "son du badge");
 
         Jouer("choisir une cartouche", 1, PadButton.Right);
         Calmer("cartouche", 10_000);
@@ -146,6 +146,17 @@ public static partial class Programme
             Verifier(Devant is T, $"ouvrir {nom}");
             Ecran.Capturer($"accueil-6-{nom}.png");
             Revenir(nom); // l'accueil remet le curseur sur l'étagère
+        }
+    }
+
+    /// <summary>Un essai qui lève une exception est un échec de plus, pas la fin du scénario.</summary>
+    private static bool Tenter(Func<bool> essai, string nom)
+    {
+        try { return essai(); }
+        catch (Exception e)
+        {
+            PkProbe.Out.Log($"ERREUR : {nom} : {e.GetBaseException()}");
+            return false;
         }
     }
 
