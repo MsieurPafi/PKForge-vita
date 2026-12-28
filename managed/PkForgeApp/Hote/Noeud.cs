@@ -231,6 +231,8 @@ public sealed partial class Noeud : IViewHandler
     private void Defiler(double x, double y)
     {
         var contenu = ((IScrollView)Vue).ContentSize;
+        // Une hauteur fixée depuis la dernière mise en page (Liste.cs) compte déjà.
+        if (Vue is ScrollView { Content.HeightRequest: >= 0 and var h } v) contenu.Height = h + v.Padding.VerticalThickness + v.Content.Margin.VerticalThickness;
         var (nx, ny) = (Math.Clamp(x, 0, Math.Max(0, contenu.Width - _cadre.Width)), Math.Clamp(y, 0, Math.Max(0, contenu.Height - _cadre.Height)));
         if (nx == _defilX && ny == _defilY) return;
         (_defilX, _defilY) = (nx, ny);
