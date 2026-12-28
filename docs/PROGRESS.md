@@ -1,5 +1,22 @@
 # Journal
 
+## 28/12/2026 (suite) — Les sons et le démarrage, hors console
+
+La Vita est prise par un autre projet. Rien n'a tourné sur la console.
+
+- **Sons (D45) :** fanfares, cris et musique passent par le code de PKForge. En G0, l'enregistrement du mélange contient la fanfare du badge, les musiques MP3 et FLAC à la suite, et un cri à l'ouverture d'une fiche. Un fichier illisible est sauté. La fanfare d'évolution n'a pas été essayée à part.
+- **Démarrage (D46) :** pilote graphique ouvert à part, 55 .dll ouvertes au lieu de 72, 183 méthodes au JIT au lieu de 285.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, compilation Vita (71,8 Mo de code).
+- **Pas de gain mesuré au démarrage :** `qemu-arm` n'a ni disque lent ni pilote de la Vita. Gain attendu sur la console : 3 à 4 s sur 14,6.
+- **À décider avec Côme :** comment mettre les cris sur la Vita.
+
+### Prochain run, quand Côme dira que la Vita est libre
+
+- **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement, avec un nouveau paquet (celui du run 56 est dépassé).
+- **À voir dans le log :** `gpu : pilote ouvert en … ms, a cote`, puis `gpu : pilote attendu` proche de 0 ; `premiere image` vers 11 s au lieu de 14,6 ; `son du badge : OK`, et la fanfare dans le haut-parleur ; `ACCUEIL: OK`.
+- **À essayer à la main :** l'explorateur de dossiers, une musique, le Poképark.
+- **Échec :** un écran noir ou `gpu : ERREUR` (relancer avec `PKPROBE_GPU_FIL=0`), un dump, un son haché.
+
 ## 28/12/2026 — Fenêtres plus rapides à la première ouverture, hors console
 
 Le run 55 (Poképark plus fluide) est préparé mais pas lancé : Côme préfère un essai groupé. Rien n'a tourné sur la Vita dans cette session.

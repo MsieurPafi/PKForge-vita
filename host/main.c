@@ -706,6 +706,11 @@ probe_run (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	// Le pilote met plus de 2 s à s'ouvrir (run 54) : il commence tout de suite (D46).
+	if (getenv ("PKPROBE_GPU"))
+		gpu_prepare ();
+#endif
 	// <App>.preload : .dll à charger d'avance. PKPROBE_NO_PRELOAD=1 pour comparer.
 	if (!getenv ("PKPROBE_NO_PRELOAD")) {
 		char list[256];
@@ -863,6 +868,11 @@ probe_run (int argc, char **argv)
 		if (aot) {
 			int n = probe_aot_register ();
 			probe_log ("mode d'execution : AOT (%d modules) et JIT", n);
+			// Un seul wrapper pour lancer une méthode depuis le runtime, au lieu d'un par
+			// signature et par assembly, tous compilés par le JIT (patch 0029, D46).
+			extern int32_t mini_parse_debug_option (const char *option);
+			if (!mini_parse_debug_option ("dyn-runtime-invoke"))
+				probe_log ("ERREUR : option dyn-runtime-invoke inconnue de Mono");
 			if (getenv ("PKPROBE_AOT_LOG")) {
 				mono_trace_set_level_string ("debug");
 				mono_trace_set_mask_string ("aot");
@@ -872,7 +882,9 @@ probe_run (int argc, char **argv)
 		probe_log ("mode d'execution : JIT");
 		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
 		// SIGSEGV pour lever NullReferenceException (D25).
-		mono_jit_parse_options (1, (char *[]) { "--explicit-null-checks" });
+		// Sans la seconde option, un module AOT ouvre toutes les .dll qu'il cite :
+		// l'app attendait ses 72 .dll (20 Mo) avant Main (D46). PKPROBE_DLL_TOUT=1 : comme avant.
+		mono_jit_parse_options (getenv ("PKPROBE_DLL_TOUT") ? 1 : 2, (char *[]) { "--explicit-null-checks", "--aot-lazy-assembly-load" });
 	} else {
 		probe_log ("mode d'execution : interpreteur");
 		mono_jit_set_aot_mode (MONO_AOT_MODE_INTERP_ONLY);

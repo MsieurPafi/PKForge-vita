@@ -2,6 +2,9 @@
 // En G0 : Mesa, sans fenêtre (pbuffer 960×544).
 #pragma once
 
+// Ouvre le pilote dans un autre fil ; gpu_init attend qu'il ait fini.
+void gpu_prepare (void);
+
 // Charge les modules du pilote (Vita), crée la fenêtre EGL 960×544 et rend le
 // contexte courant dans le thread appelant. 0 si tout va bien. Idempotent.
 int gpu_init (void);

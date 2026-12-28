@@ -394,3 +394,16 @@
 - **Décodage :** miniaudio 0.11.26 (`tools/fetch-miniaudio.sh`, archive figée et vérifiée), pour WAV, MP3, FLAC et Ogg Vorbis. Pas d'AAC : les deux fanfares, en `.m4a`, sont converties en WAV à la construction, par ffmpeg ou par `afconvert` sur macOS. Une musique en `.m4a` affiche une erreur et passe à la suivante.
 - **Les cris :** PKForge les télécharge au premier usage, et la Vita n'a pas de réseau (D39). L'app les joue s'ils sont dans `data/cries/latest/` et `data/cries/legacy/`. Comment les y mettre reste à décider avec Côme.
 - **État :** vérifié hors console en réécoutant le mélange (`PKPROBE_SON=<fichier.wav>`), pas encore sur la Vita.
+
+## D46 — Un démarrage plus court
+
+- **Contexte :** au run 54, la première image arrive à 14,6 s. Trois causes se voient dans le log : Mono ouvre les 72 .dll (environ 20 Mo) avant de lancer `Main`, à 3,7 s ; l'écran attend 2,2 s l'ouverture du pilote graphique ; environ 285 méthodes sont encore compilées sur place.
+- **Options :** cacher l'attente derrière un écran de chargement ; ouvrir MAUI plus tard (contraire à D34) ; enlever les attentes inutiles.
+- **Choix :** la troisième.
+  - Le pilote, la surface et le contexte sont ouverts dans un fil à part, dès le lancement (`gpu_prepare`, `host/gpu.c`). Le fil de l'app prend ensuite le contexte. `PKPROBE_GPU_FIL=0` remet l'ancien ordre.
+  - Une .dll n'est ouverte que si l'app s'en sert (`--aot-lazy-assembly-load`, une option de Mono) : 55 au lieu de 72. `PKPROBE_DLL_TOUT=1` remet l'ancien comportement. `PkForgeApp.preload` suit le nouvel ordre.
+  - `patches/runtime/0029` : un seul wrapper pour les appels venus du runtime, au lieu d'un par signature et par assembly. Mono le réserve à l'AOT complet.
+- **Résultat sous `qemu-arm` :** 183 méthodes au JIT au lieu de 285, dans le même scénario. Pas de gain de temps mesurable : `qemu-arm` n'a ni l'attente du disque ni celle du pilote.
+- **Gain attendu sur la Vita :** 2 s pour le pilote et au moins 1,5 s pour les .dll, d'après les durées du run 54. C'est une estimation.
+- **Risque :** ce pilote n'a jamais été ouvert hors du fil principal sur la console.
+- **État :** vérifié hors console, pas encore sur la Vita.
