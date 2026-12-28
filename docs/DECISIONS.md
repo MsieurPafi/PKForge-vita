@@ -392,7 +392,8 @@
 - **Choix :** la seconde (`managed/PkForgeApp/Sons.cs`). `GameSound`, `CryService` et `MusicPlayer` sont compilés sans changement. `CryService` ne joue que sous `#if ANDROID` : le csproj compile son texte avec ce symbole, pour lui seul.
 - **Côté console :** `host/son.c`, un fil qui mélange jusqu'à six sons vers `sceAudioOut`, et qui dort quand rien ne joue. Il ne dépend pas de Mono, donc un ramassage mémoire ne coupe pas la musique.
 - **Décodage :** miniaudio 0.11.26 (`tools/fetch-miniaudio.sh`, archive figée et vérifiée), pour WAV, MP3, FLAC et Ogg Vorbis. Pas d'AAC : les deux fanfares, en `.m4a`, sont converties en WAV à la construction, par ffmpeg ou par `afconvert` sur macOS. Une musique en `.m4a` affiche une erreur et passe à la suivante.
-- **Les cris :** PKForge les télécharge au premier usage, et la Vita n'a pas de réseau (D39). L'app les joue s'ils sont dans `data/cries/latest/` et `data/cries/legacy/`. Comment les y mettre reste à décider avec Côme.
+- **Les cris :** PKForge les télécharge au premier usage, et la Vita n'a pas de réseau (D39). `tools/fetch-cris.sh` télécharge les 2 024 cris (environ 29 Mo) sur le Mac et les regroupe dans `cris.pak`. À l'adresse que demande `CryService`, `Reseau.cs` répond avec le contenu du paquet, et PKForge garde le cri dans `data/cries/` comme sur Android. Un seul fichier, car des centaines figent le FTP de la Vita (run 44).
+- **Pourquoi les deux jeux de cris :** PKForge joue les cris rétro (Pokémon 1 à 649) pour les saves des générations 1 à 5, et les cris modernes pour les générations 6 à 9 et le Poképark. Sans le bon fichier, c'est le silence, sans repli d'un jeu sur l'autre. Les cris rétro seuls (6 Mo) laisseraient ces écrans muets.
 - **État :** vérifié hors console en réécoutant le mélange (`PKPROBE_SON=<fichier.wav>`), pas encore sur la Vita.
 
 ## D46 — Un démarrage plus court

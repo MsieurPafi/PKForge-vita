@@ -62,6 +62,7 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/echantillons.py` — range par fonction les échantillons du fil principal (`PKPROBE_SAMPLE`, machine de dev et `qemu-arm`).
 - `tools/pack-dll.sh` — compresse les .dll à envoyer en LZ4 (D28). Appelé par `tools/build-host.sh` ; LZ4 vient de `tools/fetch-lz4.sh`.
 - `tools/fetch-miniaudio.sh` — sources de miniaudio et de stb_vorbis, à une version figée, pour les sons (D45). Appelé par `tools/build-host.sh`.
+- `tools/fetch-cris.sh` — les cris de PokeAPI (environ 29 Mo), regroupés dans `cris.pak` (D45). Facultatif, à lancer avant `tools/build-host.sh`.
 - `tools/pack-assets.py` — regroupe les ressources de PKForge dans `assets.pak`. Appelé par `tools/appdata.sh`.
 - `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.

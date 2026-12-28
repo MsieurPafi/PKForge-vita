@@ -54,10 +54,11 @@
     <ProjectReference Include="../../external/PKForge/src/PKForge.Engine/PKForge.Engine.csproj" />
     <ProjectReference Include="../../external/PKForge/src/PKForge.Infrastructure/PKForge.Infrastructure.csproj" />
   </ItemGroup>
-  <!-- CryService ne joue que sous « #if ANDROID » : on compile le même texte, avec ce symbole pour lui seul. -->
+  <!-- CryService ne joue que sous « #if ANDROID » : on compile le même texte, avec ce symbole pour lui seul.
+       Il ne demande un cri que s'il se croit connecté : CrisLivres (Reseau.cs) répond pour cris.pak. -->
   <Target Name="CrisCommeAndroid" BeforeTargets="CoreCompile" Inputs="$(AppSrc)/Services/CryService.cs;$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)CryService.cs">
     <!-- Pas WriteLinesToFile : MSBuild y changerait les « \ » du texte. -->
-    <Exec Command="{ echo '#define ANDROID'; echo '#line 1 &quot;CryService.cs&quot;'; cat '$(AppSrc)/Services/CryService.cs'; } &gt; '$(IntermediateOutputPath)CryService.cs'" />
+    <Exec Command="{ echo '#define ANDROID'; echo 'using Connectivity = PKForge.App.CrisLivres;'; echo '#line 1 &quot;CryService.cs&quot;'; cat '$(AppSrc)/Services/CryService.cs'; } &gt; '$(IntermediateOutputPath)CryService.cs'" />
   </Target>
   <Target Name="CompilerLesCris" BeforeTargets="CoreCompile" AfterTargets="CrisCommeAndroid">
     <ItemGroup><Compile Include="$(IntermediateOutputPath)CryService.cs" /></ItemGroup>

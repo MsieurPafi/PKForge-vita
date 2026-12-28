@@ -33,4 +33,9 @@ copy_appdata() {
     python3 "$ROOT/tools/pack-assets.py" "$dest/assets" "$dest/assets.pak"
     rm -rf "$dest/assets"
   fi
+  # Les cris, si tools/fetch-cris.sh a tourné (D45). Sans eux, les fiches sont muettes.
+  if [ "$app" = PkForgeApp ]; then
+    if [ -f "$ROOT/external/cris/cris.pak" ]; then cp "$ROOT/external/cris/cris.pak" "$dest/"
+    else printf '[appdata] pas de cris (tools/fetch-cris.sh)\n'; fi
+  fi
 }

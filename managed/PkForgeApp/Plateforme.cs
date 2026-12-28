@@ -73,7 +73,7 @@ public static class FileSystem
     private static readonly Lazy<Ressources> Paquet = new(() => new Ressources("assets.pak"));
 
     /// <summary>Le fichier de tools/pack-assets.py : un index en texte, puis les fichiers bout à bout.</summary>
-    private sealed class Ressources
+    internal sealed class Ressources
     {
         private readonly FileStream _fichier;
         private readonly Dictionary<string, (long Position, int Taille)> _index = new(StringComparer.Ordinal);

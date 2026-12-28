@@ -4,11 +4,11 @@
 
 La Vita est prise par un autre projet. Rien n'a tourné sur la console.
 
-- **Sons (D45) :** fanfares, cris et musique passent par le code de PKForge. En G0, l'enregistrement du mélange contient la fanfare du badge, les musiques MP3 et FLAC à la suite, et un cri à l'ouverture d'une fiche. Un fichier illisible est sauté. La fanfare d'évolution n'a pas été essayée à part.
+- **Sons (D45) :** fanfares, cris et musique passent par le code de PKForge. En G0, l'enregistrement du mélange contient la fanfare du badge, les musiques MP3 et FLAC à la suite, et un cri à l'ouverture d'une fiche. Un fichier illisible est sauté. Celle de l'évolution est jouée dans le scénario des boîtes.
 - **Démarrage (D46) :** pilote graphique ouvert à part, 55 .dll ouvertes au lieu de 72, 183 méthodes au JIT au lieu de 285.
 - **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, compilation Vita (71,8 Mo de code).
 - **Pas de gain mesuré au démarrage :** `qemu-arm` n'a ni disque lent ni pilote de la Vita. Gain attendu sur la console : 3 à 4 s sur 14,6.
-- **À décider avec Côme :** comment mettre les cris sur la Vita.
+- **Cris :** les cris rétro et modernes partent dans `cris.pak` (`tools/fetch-cris.sh`, à lancer sur le Mac avant de préparer le paquet). Vérifié en G0 avec des cris factices ; le script n'a téléchargé aucun vrai cri.
 
 ### Prochain run, quand Côme dira que la Vita est libre
 
