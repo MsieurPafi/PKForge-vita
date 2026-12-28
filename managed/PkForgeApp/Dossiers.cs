@@ -7,7 +7,8 @@
 //
 // Une save n'est jamais réécrite (CLAUDE.md, règle 9). C'est Coffre qui le garantit, pour
 // tous les chemins d'écriture : les octets vont dans « x.out.sav », à côté, qui est ensuite
-// lu à la place de l'original.
+// lu à la place de l'original, tant que celui-ci n'est pas plus récent (partie continuée dans
+// l'émulateur).
 using PKForge.App.Views;
 using PKForge.Domain;
 using PKForge.Infrastructure;
@@ -29,12 +30,39 @@ namespace PKForge.App.Hote
         /// <summary>Un fichier que PKForge pourrait lire comme une save : il n'est ni réécrit, ni effacé.</summary>
         public static bool EstSave(string chemin) => EmulatorSaveHeuristics.IsCandidateFileName(Path.GetFileName(chemin));
 
-        /// <summary>Le fichier à lire : la version écrite par PKForge si elle existe.</summary>
-        public static string ALire(string chemin) => EstSave(chemin) && Sortie(chemin) is var sortie && File.Exists(sortie) ? sortie : chemin;
+        /// <summary>Le fichier à lire : la version écrite par PKForge, sauf si l'original a changé depuis.</summary>
+        public static string ALire(string chemin) =>
+            EstSave(chemin) && !EstSortie(chemin) && Sortie(chemin) is var sortie && File.Exists(sortie) && !Depassee(chemin, sortie) ? sortie : chemin;
 
         /// <summary>Le fichier où écrire. Un fichier neuf (absent ou vide) s'écrit sous son nom.</summary>
-        public static string AEcrire(string chemin) =>
-            EstSave(chemin) && new FileInfo(chemin) is { Exists: true, Length: > 0 } ? Sortie(chemin) : chemin;
+        public static string AEcrire(string chemin)
+        {
+            if (!EstSave(chemin) || new FileInfo(chemin) is not { Exists: true, Length: > 0 }) return chemin;
+            var sortie = Sortie(chemin);
+            Garder(chemin, sortie);
+            return sortie;
+        }
+
+        /// <summary>
+        /// À appeler avant d'écrire la sortie. Si l'original est plus récent, c'est lui qui a été lu :
+        /// la sortie d'avant contient d'autres changements, et elle est mise de côté.
+        /// </summary>
+        public static void Garder(string save, string sortie)
+        {
+            if (sortie == save || !File.Exists(sortie) || !File.Exists(save) || !Depassee(save, sortie)) return;
+            Ecarter(sortie);
+        }
+
+        /// <summary>Renomme un fichier pour qu'il ne soit plus une save, ni un fichier à synchroniser (caché).</summary>
+        public static void Ecarter(string chemin)
+        {
+            string dossier = Path.GetDirectoryName(chemin)!, nom = $".{Path.GetFileName(chemin)}.{DateTime.Now:yyyyMMdd-HHmmss}", vers = Path.Combine(dossier, nom + ".old");
+            for (int n = 2; File.Exists(vers); n++) vers = Path.Combine(dossier, $"{nom}-{n}.old");
+            File.Move(chemin, vers);
+            PkProbe.Out.Log($"save mise de cote : {Path.GetFileName(vers)}");
+        }
+
+        private static bool Depassee(string save, string sortie) => File.GetLastWriteTimeUtc(save) > File.GetLastWriteTimeUtc(sortie);
     }
 
     /// <summary>Lecture et écriture d'une save par son chemin.</summary>
@@ -47,6 +75,7 @@ namespace PKForge.App.Hote
         {
             var sortie = Coffre.Sortie(documentId);
             File.WriteAllBytes(sortie + ".part", bytes.ToArray());
+            Coffre.Garder(documentId, sortie);
             File.Move(sortie + ".part", sortie, overwrite: true);
             PkProbe.Out.Log($"save ecrite dans {Path.GetFileName(sortie)} ({bytes.Length} octets), original intact");
             return default;
@@ -229,8 +258,8 @@ namespace Android.Provider
             var chemin = uri.ToString();
             if (PKForge.App.Hote.Coffre.EstSave(chemin))
             {
-                PkProbe.Out.Log($"save gardee, pas effacee : {chemin}");
-                return false;
+                PKForge.App.Hote.Coffre.Ecarter(chemin); // jamais effacée, et PKForge ne la voit plus
+                return true;
             }
             File.Delete(chemin);
             return true;

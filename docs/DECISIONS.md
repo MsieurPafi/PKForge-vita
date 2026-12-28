@@ -359,7 +359,7 @@
 - **Contexte :** l'app ouvrait `BoxBrowserPage` avec une save fixée. L'accueil d'Android passe par le sélecteur de dossiers du système et par des `Uri`, qui n'existent pas sur la Vita.
 - **Options :** réécrire la recherche de saves pour la Vita ; garder celle de PKForge, et lui fournir les quelques types Android qu'elle appelle, posés sur des chemins.
 - **Choix :** la seconde (`managed/PkForgeApp/Dossiers.cs`). Le sélecteur est un explorateur fait avec le menu de PKForge (`ux0:`, `uma0:`, `imc0:`, `xmc0:`, `ur0:`). Le dossier `saves/` de l'app est relié au premier lancement.
-- **Les saves d'origine ne sont jamais écrites.** Ouvrir `a.sav` et l'enregistrer écrit `a.out.sav`, relu à l'ouverture suivante. Le reste de l'app ne voit que `a.sav`.
+- **Les saves d'origine ne sont jamais écrites.** Ouvrir `a.sav` et l'enregistrer écrit `a.out.sav`, relu à l'ouverture suivante. Le reste de l'app ne voit que `a.sav`. Si `a.sav` a changé depuis (partie continuée dans l'émulateur), c'est lui qui est lu, et l'ancienne sortie est renommée en `.a.out.sav.<date>.old` au prochain enregistrement. Une save que PKForge veut effacer est renommée de la même façon.
 - **La liste :** `CollectionView` de MAUI demande un contrôle natif. `Liste.cs` la remplace, avec une colonne et seulement les lignes visibles.
 - **Le Poképark :** le patch 0009 garde une seule copie de la carte, au lieu de quatre.
 - **Lancement :** `--accueil`. Sans cet argument, l'app ouvre toujours la boîte d'une save donnée, pour comparer les runs.
@@ -381,6 +381,6 @@
 
 - **Contexte :** sur la Vita, une ligne de `log.txt` prend environ 5 ms (écriture, puis `fflush`), et l'ouverture d'une fenêtre en écrit quatre.
 - **Options :** loguer moins, et perdre les mesures ; vider le fichier moins souvent, et perdre la fin en cas de crash ; écrire dans un autre fil.
-- **Choix :** la troisième (`host/main.c`). Le fil écrit dès qu'une ligne arrive. Une ligne `ERREUR` ou une exception non gérée attend que le fichier soit écrit, comme la sortie de l'app.
+- **Choix :** la troisième (`host/main.c`). Le fil écrit dès qu'une ligne arrive. Une ligne qui contient `ERREUR`, ou une exception non gérée, attend que le fichier soit écrit, comme la sortie de l'app.
 - **Limite :** un crash natif peut emporter les dernières lignes. Elles restent dans le dump (`g_log.text`).
 - **État :** vérifié hors console, pas encore sur la Vita.

@@ -86,6 +86,8 @@ public static partial class Programme
             Verifier(!modele.ShowWizard, "bienvenue");
         }
         Verifier(modele.Groups.Count > 0, "cartouches");
+        Verifier(SavesGardees(), "saves gardees");
+        Verifier(ListeAllongee(), "liste allongee puis defilee");
 
         Jouer("choisir une cartouche", 1, PadButton.Right);
         Calmer("cartouche", 10_000);
@@ -144,5 +146,58 @@ public static partial class Programme
             Ecran.Capturer($"accueil-6-{nom}.png");
             Revenir(nom); // l'accueil remet le curseur sur l'étagère
         }
+    }
+
+    /// <summary>La plus récente des deux versions est lue, et aucune n'est perdue (fichiers d'essai, pas de vraie save).</summary>
+    private static bool SavesGardees()
+    {
+        var dossier = Path.GetFullPath(Path.Combine("data", "essai-saves"));
+        if (Directory.Exists(dossier)) Directory.Delete(dossier, recursive: true);
+        Directory.CreateDirectory(dossier);
+        string save = Path.Combine(dossier, "a.srm"), sortie = Coffre.Sortie(save);
+        var acces = new FichiersDeSave();
+        string Lire() => System.Text.Encoding.UTF8.GetString(acces.ReadAsync(save).Result.Span);
+        void Ecrire(string texte) => acces.WriteAtomicallyAsync(save, System.Text.Encoding.UTF8.GetBytes(texte)).AsTask().Wait();
+        string[] Cotes() => Directory.GetFiles(dossier, ".*.old");
+        var hier = DateTime.UtcNow.AddDays(-1);
+
+        File.WriteAllText(save, "emulateur 1");
+        File.SetLastWriteTimeUtc(save, hier);
+        Ecrire("pkforge 1");
+        bool bon = Lire() == "pkforge 1" && File.ReadAllText(save) == "emulateur 1" && Cotes().Length == 0;
+        // La partie continue dans l'émulateur : l'original redevient le plus récent.
+        File.SetLastWriteTimeUtc(sortie, hier);
+        File.WriteAllText(save, "emulateur 2");
+        bon &= Lire() == "emulateur 2";
+        Ecrire("pkforge 2");
+        // L'écart entre les deux écritures peut être sous la précision du système de fichiers.
+        File.SetLastWriteTimeUtc(save, hier);
+        bon &= Lire() == "pkforge 2" && File.ReadAllText(save) == "emulateur 2" && Cotes() is [var cote] && File.ReadAllText(cote) == "pkforge 1";
+        // PKForge demande d'effacer une save : elle est mise de côté.
+        Android.Provider.DocumentsContract.DeleteDocument(new Android.Content.ContentResolver(), Android.Net.Uri.Parse(save));
+        bon &= !File.Exists(save) && Cotes().Length == 2;
+        Directory.Delete(dossier, recursive: true);
+        return bon;
+    }
+
+    /// <summary>Une liste qui s'allonge et défile dans le même appui (EventFlagsEditor).</summary>
+    private static bool ListeAllongee()
+    {
+        var liste = new CollectionView
+        {
+            ItemsSource = Enumerable.Range(0, 5).ToArray(),
+            ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "ligne" }),
+        };
+        var page = new ContentPage { Content = liste };
+        _ = s_pile.PushAsync(page, false);
+        Calmer("liste", 5_000);
+        liste.ItemsSource = Enumerable.Range(0, 200).ToArray();
+        liste.ScrollTo(150, position: ScrollToPosition.MakeVisible, animate: false);
+        double y = ((ScrollView)liste.Content).ScrollY, attendu = 151 * 40 - liste.Height;
+        Calmer("liste defilee", 5_000);
+        _ = s_pile.PopAsync(false);
+        Calmer("liste fermee", 5_000);
+        PkProbe.Out.Log($"liste : defilee a {y:F0}, attendu {attendu:F0}");
+        return Math.Abs(y - attendu) < 1;
     }
 }
