@@ -9,6 +9,9 @@ Le run 55 (Poképark plus fluide) est préparé mais pas lancé : Côme préfèr
 - **D44 :** `log.txt` est écrit par un fil à part. Gain attendu : 15 à 20 ms par ouverture de fenêtre.
 - **Vérifié en G0 :** `ACCUEIL: OK` et `R1: OK`, sans erreur, `log.txt` identique à la sortie standard. Compilation Vita : 72,1 Mo de code (71,0 avant).
 - **Pas de gain mesuré :** la première ouverture des boîtes, environ 1,3 s sous `qemu-arm` avant comme après.
+- **Deuxième visite d'un écran :** Bank passe de 417 ms à 154 ms à la quatrième ouverture, Saves de 531 à 237 ms à la troisième. Le profil n'a plus de point chaud : la suite demande des mesures sur la console.
+- **Relecture de la PR 15 :** quatre défauts corrigés. Une save plus récente que sa sortie `.out.sav` est maintenant lue à sa place ; une liste qui s'allonge défile jusqu'au bon endroit ; toute ligne d'erreur attend d'être écrite ; une save que PKForge veut effacer est renommée. Le scénario de l'accueil vérifie les deux premiers et le dernier.
+- **La Vita est prise par un autre projet :** le paquet du run 56 est à refaire avec ces corrections avant de le lancer.
 - **Prochain run (56), un seul lancement :** les correctifs du Poképark et ceux-ci. À voir dans le log : `ACCUEIL: OK`, `methodes :` avec moins de 1 000 au JIT (2 642 au run 54), des premières ouvertures plus courtes, et le Poképark prêt en moins de 5 s. Échec : un dump, une ligne `ERREUR`, moins de 8 Mo libres, ou un log coupé.
 
 ## 23/12/2026 — Run console 54 : `ACCUEIL: OK`, l'accueil de PKForge marche sur la Vita
