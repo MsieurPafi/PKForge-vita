@@ -50,6 +50,9 @@ enum { PRET = 0, JOUE = 1, FINI = 2 };
 
 typedef struct {
 	int used, state;
+	int seeking;	// un fil déplace le lecteur : personne d'autre n'y touche
+	int closing;	// fermé pendant ce temps : c'est ce fil qui libère
+	int target_ms;
 	uint32_t generation;
 	float gain;
 	FILE *file;
@@ -64,7 +67,9 @@ static int g_thread; // 0 pas lancé, 1 en marche, -1 refusé
 static ma_result
 on_read (ma_decoder *d, void *out, size_t want, size_t *got)
 {
-	*got = fread (out, 1, want, (FILE *) d->pUserData);
+	Voice *v = d->pUserData;
+	// Un son fermé pendant un déplacement : faire croire à la fin du fichier l'interrompt.
+	*got = __atomic_load_n (&v->closing, __ATOMIC_RELAXED) ? 0 : fread (out, 1, want, v->file);
 	return *got ? MA_SUCCESS : MA_AT_END;
 }
 
@@ -72,7 +77,7 @@ static ma_result
 on_seek (ma_decoder *d, ma_int64 offset, ma_seek_origin origin)
 {
 	int from = origin == ma_seek_origin_start ? SEEK_SET : origin == ma_seek_origin_current ? SEEK_CUR : SEEK_END;
-	return fseek ((FILE *) d->pUserData, (long) offset, from) == 0 ? MA_SUCCESS : MA_ERROR;
+	return fseek (((Voice *) d->pUserData)->file, (long) offset, from) == 0 ? MA_SUCCESS : MA_ERROR;
 }
 
 // Ajoute au mélange ce que chaque lecteur en marche a à dire. 0 : silence partout.
@@ -87,6 +92,8 @@ mix (int32_t *sum)
 		if (!v->used || v->state != JOUE)
 			continue;
 		playing = 1;
+		if (v->seeking)
+			continue; // muet en attendant, sans couper les autres
 		ma_uint64 frames = 0;
 		ma_result r = ma_decoder_read_pcm_frames (&v->decoder, part, GRAIN, &frames);
 		int gain = (int) (v->gain * 4096 + 0.5f);
@@ -197,7 +204,7 @@ static Voice *
 voice_of (int32_t id)
 {
 	int i = id & 0xff;
-	if (id < 0 || i >= VOICES || !g_voices [i].used || g_voices [i].generation != (uint32_t) id >> 8)
+	if (id < 0 || i >= VOICES || !g_voices [i].used || g_voices [i].closing || g_voices [i].generation != (uint32_t) id >> 8)
 		return NULL;
 	return &g_voices [i];
 }
@@ -227,6 +234,7 @@ icall_sound_open (MonoString *path)
 		generation = (generation + 1) & 0x7fffff;
 		g_voices [slot].used = 1;
 		g_voices [slot].state = PRET;
+		g_voices [slot].seeking = g_voices [slot].closing = 0;
 		g_voices [slot].generation = generation;
 		g_voices [slot].gain = 1;
 		g_voices [slot].file = f;
@@ -240,7 +248,7 @@ icall_sound_open (MonoString *path)
 	// Hors du verrou : lire l'en-tête peut prendre du temps, et personne d'autre n'a ce lecteur.
 	Voice *v = &g_voices [slot];
 	ma_decoder_config config = ma_decoder_config_init (ma_format_s16, 2, RATE);
-	ma_result r = ma_decoder_init (on_read, on_seek, f, &config, &v->decoder);
+	ma_result r = ma_decoder_init (on_read, on_seek, v, &config, &v->decoder);
 	if (r != MA_SUCCESS) {
 		fclose (f);
 		pthread_mutex_lock (&g_lock);
@@ -304,10 +312,47 @@ icall_sound_position (int32_t id)
 	ma_uint64 frames = 0;
 	pthread_mutex_lock (&g_lock);
 	Voice *v = voice_of (id);
-	if (v)
+	if (v && v->seeking)
+		frames = (ma_uint64) v->target_ms * RATE / 1000;
+	else if (v)
 		ma_decoder_get_cursor_in_pcm_frames (&v->decoder, &frames);
 	pthread_mutex_unlock (&g_lock);
 	return (int32_t) (frames * 1000 / RATE);
+}
+
+// À appeler avec le verrou.
+static void
+release (Voice *v)
+{
+	ma_decoder_uninit (&v->decoder);
+	fclose (v->file);
+	v->used = 0;
+}
+
+// Un MP3 n'a pas de table de positions : miniaudio le décode depuis le début, ce qui
+// peut prendre des secondes. Ni l'app ni les autres sons ne doivent l'attendre.
+static void *
+seek_thread (void *arg)
+{
+	Voice *v = arg;
+#ifdef __vita__
+	sceKernelChangeThreadPriority (0, 0x10000100 + 16); // après l'app
+#endif
+	pthread_mutex_lock (&g_lock);
+	int done = -1;
+	while (!v->closing && done != v->target_ms) {
+		done = v->target_ms;
+		pthread_mutex_unlock (&g_lock);
+		ma_result r = ma_decoder_seek_to_pcm_frame (&v->decoder, (ma_uint64) done * RATE / 1000);
+		pthread_mutex_lock (&g_lock);
+		if (r != MA_SUCCESS && !v->closing)
+			probe_log ("son : deplacement a %d ms refuse", done);
+	}
+	v->seeking = 0;
+	if (v->closing)
+		release (v);
+	pthread_mutex_unlock (&g_lock);
+	return NULL;
 }
 
 static void
@@ -315,8 +360,20 @@ icall_sound_seek (int32_t id, int32_t ms)
 {
 	pthread_mutex_lock (&g_lock);
 	Voice *v = voice_of (id);
-	if (v && ma_decoder_seek_to_pcm_frame (&v->decoder, (ma_uint64) (ms < 0 ? 0 : ms) * RATE / 1000) != MA_SUCCESS)
-		probe_log ("son : deplacement a %d ms refuse", (int) ms);
+	if (v) {
+		v->target_ms = ms < 0 ? 0 : ms;
+		if (!v->seeking) {
+			pthread_attr_t attr;
+			pthread_t t;
+			pthread_attr_init (&attr);
+			pthread_attr_setstacksize (&attr, 256 * 1024);
+			v->seeking = pthread_create (&t, &attr, seek_thread, v) == 0;
+			if (v->seeking)
+				pthread_detach (t);
+			else
+				probe_log ("ERREUR : fil de deplacement du son refuse");
+		}
+	}
 	pthread_mutex_unlock (&g_lock);
 }
 
@@ -325,11 +382,10 @@ icall_sound_close (int32_t id)
 {
 	pthread_mutex_lock (&g_lock);
 	Voice *v = voice_of (id);
-	if (v) {
-		ma_decoder_uninit (&v->decoder);
-		fclose (v->file);
-		v->used = 0;
-	}
+	if (v && v->seeking)
+		__atomic_store_n (&v->closing, 1, __ATOMIC_RELAXED);
+	else if (v)
+		release (v);
 	pthread_mutex_unlock (&g_lock);
 }
 

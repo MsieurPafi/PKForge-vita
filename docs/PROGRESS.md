@@ -13,6 +13,7 @@ La Vita est prise par un autre projet. Rien n'a tourné sur la console.
 ### Prochain run, quand Côme dira que la Vita est libre
 
 - **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement, avec un nouveau paquet (celui du run 56 est dépassé).
+- **Relecture de la PR 15 :** reprendre une longue musique MP3 aurait figé l'app (un fil à part s'en charge maintenant), et un essai du scénario qui lève une exception compte un échec au lieu de tout arrêter.
 - **À voir dans le log :** `gpu : pilote ouvert en … ms, a cote`, puis `gpu : pilote attendu` proche de 0 ; `premiere image` vers 11 s au lieu de 14,6 ; `son du badge : OK`, et la fanfare dans le haut-parleur ; `ACCUEIL: OK`.
 - **À essayer à la main :** l'explorateur de dossiers, une musique, le Poképark.
 - **Échec :** un écran noir ou `gpu : ERREUR` (relancer avec `PKPROBE_GPU_FIL=0`), un dump, un son haché.
