@@ -16,6 +16,7 @@
 
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
+#define MA_NO_RUNTIME_LINKING // pas de dlopen sur la Vita
 #define MA_NO_DEVICE_IO
 #define MA_NO_THREADING
 #define MA_NO_ENCODING
@@ -29,6 +30,7 @@
 #include "stb_vorbis.c"
 
 #include <mono/metadata/loader.h>
+#include <mono/utils/mono-publib.h>
 #include <mono/metadata/object.h>
 
 #include "son.h"

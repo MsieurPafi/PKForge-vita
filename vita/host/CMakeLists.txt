@@ -59,6 +59,8 @@ include("${PKPROBE_ROOT}/host/dllpack.cmake")
 pkprobe_link_dllpack(pkprobe)
 include("${PKPROBE_ROOT}/host/compression.cmake")
 pkprobe_link_compression(pkprobe "${PKPROBE_ROOT}/vita/native")
+include("${PKPROBE_ROOT}/host/son.cmake")
+pkprobe_link_son(pkprobe)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)
