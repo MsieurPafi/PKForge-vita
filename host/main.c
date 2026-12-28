@@ -41,6 +41,7 @@
 #include "dllpreload.h"
 #include "echantillons.h"
 #include <fcntl.h>
+#include <pthread.h>
 #ifdef PKPROBE_HAVE_AOT
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
@@ -59,7 +60,6 @@ static void tls_probe (void);
 
 #ifdef __vita__
 #include <malloc.h>
-#include <pthread.h>
 #include <sys/stat.h>
 #include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
@@ -114,6 +114,81 @@ now_ms (void)
 
 static double g_t0;
 
+// Écriture de log.txt par un fil à part (D44) : sur la Vita, une ligne coûte
+// environ 5 ms (écriture et fflush), et chaque ouverture de fenêtre en logue
+// plusieurs. Le fil écrit dès qu'une ligne arrive : un crash n'emporte que ce
+// qui était en cours d'écriture, et cela reste lisible dans le dump (g_log).
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t more, done;
+	char text[32 * 1024];
+	size_t start, len;
+	int started, writing;
+} g_log = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, { 0 }, 0, 0, 0, 0 };
+
+static void *
+log_thread (void *arg)
+{
+	(void) arg;
+	static char out[4096];
+	pthread_mutex_lock (&g_log.lock);
+	for (;;) {
+		while (!g_log.len)
+			pthread_cond_wait (&g_log.more, &g_log.lock);
+		size_t n = sizeof (g_log.text) - g_log.start;
+		if (n > g_log.len)
+			n = g_log.len;
+		if (n > sizeof (out))
+			n = sizeof (out);
+		memcpy (out, g_log.text + g_log.start, n);
+		g_log.start = (g_log.start + n) % sizeof (g_log.text);
+		g_log.len -= n;
+		g_log.writing = 1;
+		pthread_mutex_unlock (&g_log.lock);
+		fwrite (out, 1, n, g_log_file);
+		fflush (g_log_file);
+		pthread_mutex_lock (&g_log.lock);
+		g_log.writing = 0;
+		pthread_cond_broadcast (&g_log.done);
+	}
+	return NULL;
+}
+
+static void
+log_queue (const char *line, size_t n)
+{
+	pthread_mutex_lock (&g_log.lock);
+	if (!g_log.started) {
+		pthread_t t;
+		g_log.started = pthread_create (&t, NULL, log_thread, NULL) == 0 ? 1 : -1;
+		if (g_log.started == 1)
+			pthread_detach (t);
+	}
+	if (g_log.started < 0) { // pas de fil : comme avant
+		fwrite (line, 1, n, g_log_file);
+		fflush (g_log_file);
+	} else {
+		// File pleine : on attend, aucune ligne n'est perdue.
+		while (sizeof (g_log.text) - g_log.len < n)
+			pthread_cond_wait (&g_log.done, &g_log.lock);
+		for (size_t i = 0; i < n; i++)
+			g_log.text[(g_log.start + g_log.len + i) % sizeof (g_log.text)] = line[i];
+		g_log.len += n;
+		pthread_cond_signal (&g_log.more);
+	}
+	pthread_mutex_unlock (&g_log.lock);
+}
+
+// Attend que tout soit dans log.txt : avant une sortie, et après une erreur.
+static void
+probe_log_flush (void)
+{
+	pthread_mutex_lock (&g_log.lock);
+	while (g_log.started == 1 && (g_log.len || g_log.writing))
+		pthread_cond_wait (&g_log.done, &g_log.lock);
+	pthread_mutex_unlock (&g_log.lock);
+}
+
 void
 probe_log (const char *fmt, ...)
 {
@@ -131,8 +206,12 @@ probe_log (const char *fmt, ...)
 	fflush (stdout);
 #endif
 	if (g_log_file) {
-		fprintf (g_log_file, "[%9.1f] %s\n", t, buf);
-		fflush (g_log_file); // un crash ne doit pas emporter les dernières lignes
+		char line[sizeof (buf) + 32];
+		int n = snprintf (line, sizeof (line), "[%9.1f] %s\n", t, buf);
+		log_queue (line, n);
+		// Une erreur peut précéder un crash : elle va dans le fichier tout de suite.
+		if (!strncmp (buf, "ERREUR", 6) || !strncmp (buf, "EXCEPTION", 9))
+			probe_log_flush ();
 	}
 }
 
@@ -172,6 +251,8 @@ static void
 mono_log_cb (const char *domain, const char *level, const char *message, mono_bool fatal, void *user_data)
 {
 	probe_log ("mono[%s:%s] %s", domain ? domain : "-", level ? level : "-", message);
+	if (fatal || (level && (!strcmp (level, "error") || !strcmp (level, "critical"))))
+		probe_log_flush ();
 	if (fatal)
 		abort ();
 }
@@ -1015,6 +1096,7 @@ main (void)
 	pthread_join (thread, NULL);
 	probe_log ("fin : code %d. Appuie sur une touche pour quitter (sortie seule dans 30 s).", run.rv);
 	pinvoke_report ();
+	probe_log_flush ();
 	if (g_log_file)
 		fclose (g_log_file);
 	g_log_file = NULL;
@@ -1042,6 +1124,7 @@ main (int argc, char **argv)
 		return 1;
 	}
 	int rv = probe_run (argc, argv);
+	probe_log_flush ();
 	if (g_log_file)
 		fclose (g_log_file);
 	fflush (stdout);
