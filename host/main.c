@@ -210,7 +210,7 @@ probe_log (const char *fmt, ...)
 		int n = snprintf (line, sizeof (line), "[%9.1f] %s\n", t, buf);
 		log_queue (line, n);
 		// Une erreur peut précéder un crash : elle va dans le fichier tout de suite.
-		if (!strncmp (buf, "ERREUR", 6) || !strncmp (buf, "EXCEPTION", 9))
+		if (strstr (buf, "ERREUR") || !strncmp (buf, "EXCEPTION", 9))
 			probe_log_flush ();
 	}
 }
