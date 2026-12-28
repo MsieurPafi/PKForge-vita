@@ -364,3 +364,23 @@
 - **Le Poképark :** le patch 0009 garde une seule copie de la carte, au lieu de quatre.
 - **Lancement :** `--accueil`. Sans cet argument, l'app ouvre toujours la boîte d'une save donnée, pour comparer les runs.
 - **État :** validé au run 54, sauf l'explorateur de dossiers, pas encore essayé sur la console.
+
+## D43 — Pas de code généré à l'exécution, et des profils AOT entiers
+
+- **Contexte :** au run 54, l'app compile encore 2 642 méthodes au JIT, surtout à la première ouverture de chaque fenêtre (230 à 820 ms, contre 90 ms pour une fenêtre déjà vue).
+- **D'où elles viennent :** `System.Text.Json` et la réflexion fabriquent du code (`DynamicMethod`), que l'AOT ne peut pas connaître ; nos objets AOT ne contiennent pas les wrappers du runtime, que Mono réserve à l'AOT complet ; un profil perd les génériques dont un type vient d'une assembly que celle en cours ne référence pas.
+- **Options :** l'AOT complet (`full` ou `hybrid`), qui ajoute toutes les instances et tous les wrappers, pour un eboot bien plus gros ; élargir encore les profils, sans effet sur ces trois causes ; traiter chaque cause.
+- **Choix :** la troisième.
+  - `RuntimeFeature.IsDynamicCodeSupported` est à `false`, comme sur iOS et en NativeAOT. .NET prend alors ses chemins sans génération de code. `PKPROBE_DYNAMIC_CODE=1` remet l'ancien comportement, pour comparer.
+  - `patches/runtime/0028` ajoute l'option `wrappers` à `mono-aot-cross` : les wrappers courants vont dans les objets, et un profil charge les assemblies qui lui manquent. Pas pour CoreLib : elle prendrait les instances de toutes les autres, et l'app plantait au démarrage.
+- **Résultat sous `qemu-arm` :** 1 654 méthodes au JIT, puis 998, puis 331, pour 1,1 Mo de code en plus.
+- **Limite :** sous `qemu-arm`, la première ouverture des boîtes ne gagne rien : le code de PKForge va deux fois plus vite, mais la peinture qui suit est plus lente, sans point chaud. Cause non trouvée.
+- **État :** vérifié hors console, pas encore sur la Vita.
+
+## D44 — Le journal s'écrit dans un fil à part
+
+- **Contexte :** sur la Vita, une ligne de `log.txt` prend environ 5 ms (écriture, puis `fflush`), et l'ouverture d'une fenêtre en écrit quatre.
+- **Options :** loguer moins, et perdre les mesures ; vider le fichier moins souvent, et perdre la fin en cas de crash ; écrire dans un autre fil.
+- **Choix :** la troisième (`host/main.c`). Le fil écrit dès qu'une ligne arrive. Une ligne `ERREUR` ou une exception non gérée attend que le fichier soit écrit, comme la sortie de l'app.
+- **Limite :** un crash natif peut emporter les dernières lignes. Elles restent dans le dump (`g_log.text`).
+- **État :** vérifié hors console, pas encore sur la Vita.

@@ -1,5 +1,16 @@
 # Journal
 
+## 28/12/2026 — Fenêtres plus rapides à la première ouverture, hors console
+
+Le run 55 (Poképark plus fluide) est préparé mais pas lancé : Côme préfère un essai groupé. Rien n'a tourné sur la Vita dans cette session.
+
+- **Constat (log du run 54) :** une fenêtre déjà vue prend 90 ms, plus les 160 ms d'animation voulues. À la première ouverture, 230 à 820 ms, avec des dizaines de méthodes compilées sur place.
+- **D43 :** 1 654 méthodes au JIT, puis 331, dans le même scénario sous `qemu-arm`. L'accueil est prêt en 4,0 s au lieu de 4,8.
+- **D44 :** `log.txt` est écrit par un fil à part. Gain attendu : 15 à 20 ms par ouverture de fenêtre.
+- **Vérifié en G0 :** `ACCUEIL: OK` et `R1: OK`, sans erreur, `log.txt` identique à la sortie standard. Compilation Vita : 72,1 Mo de code (71,0 avant).
+- **Pas de gain mesuré :** la première ouverture des boîtes, environ 1,3 s sous `qemu-arm` avant comme après.
+- **Prochain run (56), un seul lancement :** les correctifs du Poképark et ceux-ci. À voir dans le log : `ACCUEIL: OK`, `methodes :` avec moins de 1 000 au JIT (2 642 au run 54), des premières ouvertures plus courtes, et le Poképark prêt en moins de 5 s. Échec : un dump, une ligne `ERREUR`, moins de 8 Mo libres, ou un log coupé.
+
 ## 23/12/2026 — Run console 54 : `ACCUEIL: OK`, l'accueil de PKForge marche sur la Vita
 
 Un lancement de 343 s, dont 4 min 20 de jeu (184 appuis), sans plantage, dump ni erreur. Les saves présentes ont gardé leur sha256.
