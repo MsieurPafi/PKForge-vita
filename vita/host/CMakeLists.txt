@@ -51,7 +51,7 @@ target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
 # Toujours au moins 16 Ko entre le code et les données, pour les données SCE
 # de vita-elf-create (voir sce-reserve.ld).
 target_link_options(pkprobe PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce-reserve.ld")
-target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub)
+target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub SceAudio_stub)
 # AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)

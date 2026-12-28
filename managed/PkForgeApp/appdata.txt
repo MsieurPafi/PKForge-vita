@@ -1,8 +1,11 @@
 # Ressources de PKForge pour l'accueil et les boîtes, rangées comme les MauiAsset du
 # csproj de PKForge.App (voir Plateforme.cs, FileSystem), regroupées dans assets.pak.
-# Tous les petits sprites y sont ; pas les bannières des jeux (écran du bas), ni les sons.
+# Tous les petits sprites y sont ; pas les bannières des jeux (écran du bas).
+# « wav: » : un son AAC, que la Vita reçoit en WAV sous le même nom (D45).
 # Un motif copie dans un dossier ; « pkhex: » = external/PKHeX du sous-module.
 Fonts/*.ttf fonts/
+wav:Sounds/evolution.m4a sounds/evolution.m4a
+wav:Sounds/gym-badge.m4a sounds/gym-badge.m4a
 Showdown/icons.png assets/showdown/icons.png
 Showdown/unknown.png assets/showdown/unknown.png
 AppIcon/pkforge.png assets/ui/logo.png

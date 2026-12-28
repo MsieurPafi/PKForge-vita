@@ -39,6 +39,7 @@
 #include "dllpack.h"
 #include "entrees.h"
 #include "dllpreload.h"
+#include "son.h"
 #include "echantillons.h"
 #include <fcntl.h>
 #include <pthread.h>
@@ -915,6 +916,7 @@ probe_run (int argc, char **argv)
 #endif
 
 	mono_add_internal_call ("PkProbe.Native::Log", (const void *) icall_log);
+	probe_son_register ();
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);

@@ -88,6 +88,7 @@ public static partial class Programme
         Verifier(modele.Groups.Count > 0, "cartouches");
         Verifier(SavesGardees(), "saves gardees");
         Verifier(ListeAllongee(), "liste allongee puis defilee");
+        Verifier(SonEntier(), "son du badge");
 
         Jouer("choisir une cartouche", 1, PadButton.Right);
         Calmer("cartouche", 10_000);
@@ -178,6 +179,17 @@ public static partial class Programme
         bon &= !File.Exists(save) && Cotes().Length == 2;
         Directory.Delete(dossier, recursive: true);
         return bon;
+    }
+
+    /// <summary>La fanfare du badge (3,84 s) va jusqu'au bout, et sa fin est annoncée à PKForge (D45).</summary>
+    private static bool SonEntier()
+    {
+        long t = Stopwatch.GetTimestamp();
+        var fin = PKForge.App.Services.GameSound.Achievement.PlayAsync();
+        int images = 0;
+        while (!fin.IsCompleted && Vite.Ms(t) < 10_000) { Tour(); images++; Thread.Sleep(4); }
+        PkProbe.Out.Log($"son du badge : fini apres {Vite.Ms(t):F0} ms, {images} tours");
+        return Vite.Ms(t) is > 3_800 and < 4_900;
     }
 
     /// <summary>Une liste qui s'allonge et défile dans le même appui (EventFlagsEditor).</summary>

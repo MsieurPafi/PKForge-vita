@@ -105,58 +105,6 @@ namespace PKForge.App.Services
         private static bool step_(VsyncLoop boucle, float ms) => boucle.Pas(ms);
         private bool Pas(float ms) => step(ms);
     }
-
-    public sealed class GameSound
-    {
-        public static GameSound Achievement { get; } = new("achievement_sound");
-        public static GameSound Evolution { get; } = new("evolution_sound");
-        private readonly string _key;
-        private GameSound(string key) => _key = key;
-
-        public bool IsOn
-        {
-            get => Preferences.Default.Get(_key, true);
-            set => Preferences.Default.Set(_key, value);
-        }
-
-        public Task PlayAsync() { Absent.Dire("sons"); return Task.CompletedTask; }
-        public Task<Task?> StartAsync() { Absent.Dire("sons"); return Task.FromResult<Task?>(null); }
-        public void Stop() { }
-        public static void PauseForBackground() { }
-        public static void ResumeFromBackground() { }
-    }
-}
-
-namespace PKForge.App.Platforms.Android
-{
-    /// <summary>Le lecteur de musique : une bibliothèque toujours vide, jamais de son.</summary>
-    public sealed class MusicPlayer : IMusicPlayer
-    {
-        public IReadOnlyList<MusicTrack> Library => [];
-        public bool IsPlaying => false;
-        public bool IsOn => false;
-        public int? CurrentIndex => null;
-        public MusicOrder Order => default;
-        public MusicPlace Place { get; private set; }
-        public int Add(IReadOnlyList<PickedDocument> documents) { Absent.Dire("musique"); return 0; }
-        public void Remove(int index) { }
-        public void Clear() { }
-        public void Play() => Absent.Dire("musique");
-        public void Pause() { }
-        public void Skip() { }
-        public void SetOrder(MusicOrder order) { }
-        public void SetAutostart(bool on) { }
-        public bool Autostart => false;
-        public MusicSource SourceFor(MusicPlace place) => MusicSource.Parse("");
-        public void SetSource(MusicPlace place, MusicSource source) => Absent.Dire("musique");
-        public void EnterPlace(MusicPlace place) => Place = place;
-        public int Volume => 0;
-        public void SetVolume(int volume) { }
-        public void MaybeAutostart() { }
-        public void PauseForBackground() { }
-        public void ResumeFromBackground() { }
-        public string? LastError => null;
-    }
 }
 
 namespace PKForge.App.Services
@@ -224,11 +172,6 @@ namespace Android.Util
         public static void Warn(string tag, string message) => PkProbe.Out.Log($"{tag} : {message}");
         public static void Error(string tag, string message) => PkProbe.Out.Log($"{tag} : {message}");
     }
-}
-
-namespace Java.Lang
-{
-    public class Exception : System.Exception;
 }
 
 namespace Android.Views

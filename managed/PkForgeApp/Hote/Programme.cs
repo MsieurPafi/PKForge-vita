@@ -316,6 +316,7 @@ public static partial class Programme
         VsyncLoop.Image();
         Clavier.Image();
         Tactile.Image();
+        Android.Media.MediaPlayer.Image();
         return Ecran.Image();
     }
 

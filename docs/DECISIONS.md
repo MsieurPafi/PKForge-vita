@@ -384,3 +384,13 @@
 - **Choix :** la troisième (`host/main.c`). Le fil écrit dès qu'une ligne arrive. Une ligne qui contient `ERREUR`, ou une exception non gérée, attend que le fichier soit écrit, comme la sortie de l'app.
 - **Limite :** un crash natif peut emporter les dernières lignes. Elles restent dans le dump (`g_log.text`).
 - **État :** vérifié hors console, pas encore sur la Vita.
+
+## D45 — Les sons de PKForge
+
+- **Contexte :** PKForge joue deux fanfares (badge, évolution), les cris des Pokémon et la musique choisie par le joueur, tous avec le `MediaPlayer` d'Android. Sur la Vita, tout était muet.
+- **Options :** réécrire les trois services pour la Vita ; ou fournir le `MediaPlayer` qu'ils appellent.
+- **Choix :** la seconde (`managed/PkForgeApp/Sons.cs`). `GameSound`, `CryService` et `MusicPlayer` sont compilés sans changement. `CryService` ne joue que sous `#if ANDROID` : le csproj compile son texte avec ce symbole, pour lui seul.
+- **Côté console :** `host/son.c`, un fil qui mélange jusqu'à six sons vers `sceAudioOut`, et qui dort quand rien ne joue. Il ne dépend pas de Mono, donc un ramassage mémoire ne coupe pas la musique.
+- **Décodage :** miniaudio 0.11.26 (`tools/fetch-miniaudio.sh`, archive figée et vérifiée), pour WAV, MP3, FLAC et Ogg Vorbis. Pas d'AAC : les deux fanfares, en `.m4a`, sont converties en WAV à la construction, par ffmpeg ou par `afconvert` sur macOS. Une musique en `.m4a` affiche une erreur et passe à la suivante.
+- **Les cris :** PKForge les télécharge au premier usage, et la Vita n'a pas de réseau (D39). L'app les joue s'ils sont dans `data/cries/latest/` et `data/cries/legacy/`. Comment les y mettre reste à décider avec Côme.
+- **État :** vérifié hors console en réécoutant le mélange (`PKPROBE_SON=<fichier.wav>`), pas encore sur la Vita.

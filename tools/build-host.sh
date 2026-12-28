@@ -81,6 +81,7 @@ if [ "${AOT:-0}" = 1 ]; then
   "$ROOT/tools/build-aot.sh" "$OUT/app" "$AOT_DIR"
 fi
 
+"$ROOT/tools/fetch-miniaudio.sh"
 if [ "${PACK_DLL:-1}" = 1 ]; then
   # Après l'AOT, qui lit les .dll d'origine.
   "$ROOT/tools/pack-dll.sh" "$OUT/app" "$OUT/app/lib"

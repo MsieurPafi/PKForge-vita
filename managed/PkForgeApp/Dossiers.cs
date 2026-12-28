@@ -278,6 +278,8 @@ namespace Android.Content
     {
         public ContentResolver ContentResolver { get; } = new();
         public PackageManager PackageManager { get; } = new();
+        public const string AudioService = "audio";
+        public object? GetSystemService(string nom) => nom == AudioService ? new Android.Media.AudioManager() : null;
         public string PackageName => "org.pkforge.vita";
     }
 

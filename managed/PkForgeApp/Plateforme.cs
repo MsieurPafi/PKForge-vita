@@ -60,7 +60,8 @@ public static class FileSystem
     {
         if (Paquet.Value.Lire(nom) is { } octets) return Task.FromResult<Stream>(new MemoryStream(octets, writable: false));
         // Une police déclarée par MauiFont est à la racine du paquet Android.
-        try { return Task.FromResult<Stream>(File.OpenRead(Path.Combine("fonts", nom))); }
+        // Les sons sont à part, en WAV (tools/appdata.sh).
+        try { return Task.FromResult<Stream>(File.OpenRead(nom.StartsWith("sounds/", StringComparison.Ordinal) ? nom : Path.Combine("fonts", nom))); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
             if (Absents.TryAdd(nom, 0)) PkProbe.Out.Log($"ressource absente : {nom}");
