@@ -711,6 +711,7 @@ probe_run (int argc, char **argv)
 		"RUNTIME_IDENTIFIER",
 		"System.Globalization.Invariant",
 		"System.Diagnostics.Tracing.EventSource.IsSupported",
+		"System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported",
 		"PINVOKE_OVERRIDE",
 		"PKPROBE_PLATFORM",
 		"PKPROBE_EXEC",
@@ -724,6 +725,9 @@ probe_run (int argc, char **argv)
 		// D11 : pas d'EventPipe dans cette config. Sans ce switch, le premier
 		// ArrayPool.Rent lève une NullReferenceException (G0, voir PHASE0.md).
 		"false",
+		// D43 : pas de code fabriqué à l'exécution. System.Text.Json et l'injection
+		// de dépendances en écrivaient, et le JIT compilait chaque morceau.
+		getenv ("PKPROBE_DYNAMIC_CODE") ? "true" : "false",
 		pinvoke_ptr,
 		// Lu par le code managé (AppContext.GetData) pour les tests qui
 		// dépendent de la plateforme, ex. les verrous simulés sur la Vita.

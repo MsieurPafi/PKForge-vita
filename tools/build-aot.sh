@@ -44,7 +44,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 # Une assembly dépend de la disposition des types des autres : tout est refait
 # dès que l'une d'elles, ou le compilateur, change.
-stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0}"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
+stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0} wrappers"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
 if [ "$(cat "$OUT/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   log "objets AOT à jour ($stamp)"
   exit 0
@@ -54,7 +54,9 @@ rm -f "$OUT"/*.o "$OUT"/*.log "$OUT/.stamp"
 # Profils de tools/g0-arm.sh profile : ils ajoutent les instances génériques
 # vues à l'exécution. AOT_PROFILE_ONLY=1 ne garde que les méthodes du profil
 # (image bien plus petite, le reste passe par le JIT).
-opts="static,nodebug"
+# wrappers (patch 0028) : les passerelles vers le natif et les aides du runtime, que le
+# mode normal laissait toutes au JIT (D43).
+opts="static,nodebug,wrappers"
 for p in "$ROOT"/managed/*/*.aotprofile; do
   if [ -f "$p" ]; then opts="$opts,profile=$p"; log "profil : ${p#$ROOT/}"; fi
 done
