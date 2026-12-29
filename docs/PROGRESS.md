@@ -1,5 +1,30 @@
 # Journal
 
+## Prochain run (64) — ouverture des fenêtres, heure locale, parc dézoomé
+
+Un lancement sur la deuxième Vita, par-dessus le run 63. À demander à Côme avant.
+
+**À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`. `pmd.pak`, `cris.pak`, `assets.pak` et les saves ne bougent pas. Renommer l'ancien `jit.txt` s'il existe.
+
+**Ce qu'on doit voir :**
+
+- `heure : locale = UTC +60 minutes` au démarrage, puis l'heure de Paris sur la ligne `heure de l'app` (D51).
+- La mesure du parc dézoomé, sans `FAUSSE` : les runs 59 et 61 donnaient 36 et 24 images par seconde.
+- `entree d'une fenetre : N ms de preparation (peindre, flush, envoi et copie, methodes compilees)`. N était de 112 à 322 ms au run 62 ; on attend moins de 160 ms.
+- À la fin, `jit : N methodes hors AOT`. Le run 62 et le run 63 en compilaient 943 à 1 141.
+- `jit.txt` à rapporter avec `log.txt`.
+
+**Signes d'échec :** une ligne `ERREUR` ou `veille`, un crash au démarrage (l'eboot contient de nouveau code AOT et deux patchs de Mono), moins de 30 Mo libres à la fin.
+
+**Questions pour Côme :** les fenêtres s'ouvrent-elles plus vite ? L'heure du parc est-elle la bonne ?
+
+## 29/12/2026 — Hors console : moins de code compilé pendant le jeu
+
+- **Fenêtres (D52) :** quatre à cinq fois moins de méthodes compilées par le JIT, sur des suites de boutons jamais capturées.
+- **Heure locale (D51) :** vérifiée en G0.
+- **Crédits du parc :** l'auteur du portrait est cité même quand le sprite a le sien (relecture, point 12).
+- **`tools/fetch-pmd.sh`** distingue les 404 des autres échecs et refuse un PNG coupé (point 13). Relancé sur le paquet du run 63 : il était complet, le nouveau est identique.
+
 ## 29/12/2026 — Run console 63 : portraits et animations du parc
 
 Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 62. 593 s, dont environ 50 s de jeu dans le parc (49 appuis). Code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. Les deux saves ont gardé leur sha256.

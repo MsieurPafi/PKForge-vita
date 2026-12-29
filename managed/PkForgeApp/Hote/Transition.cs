@@ -16,6 +16,7 @@ public static class Transition
     private const float Depart = 0.92f;
 
     private static Noeud? s_demandee;
+    private static string s_detail = "";
     // PKPROBE_UI_TRANSITION=0 : fenêtres sans animation, si la copie de l'écran gênait le pilote.
     private static bool s_refusee = Environment.GetEnvironmentVariable("PKPROBE_UI_TRANSITION") == "0";
 
@@ -62,7 +63,7 @@ public static class Transition
             }
         }
         finally { Cachee = null; }
-        PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation, puis {images} images en {Vite.Ms(t):F0} ms");
+        PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation ({s_detail}), puis {images} images en {Vite.Ms(t):F0} ms");
     }
 
     private static readonly SKSamplingOptions Lisse = new(SKFilterMode.Linear, SKMipmapMode.None);
@@ -76,10 +77,15 @@ public static class Transition
     private static SKImage? Photo(GRContext gr, SKCanvas canvas)
     {
         int l = DeviceDisplay.Largeur, h = DeviceDisplay.Hauteur;
+        long t = Stopwatch.GetTimestamp();
+        int jit = PkProbe.Native.JitCount();
         Peindre(canvas);
+        double peindre = Vite.Ms(t);
         gr.Flush();
+        double vider = Vite.Ms(t);
         gr.Submit(false);
         uint texture = PkProbe.Native.GpuCopyScreen(l, h);
+        s_detail = $"peindre {peindre:F0}, flush {vider - peindre:F0}, envoi et copie {Vite.Ms(t) - vider:F0}, {PkProbe.Native.JitCount() - jit} methodes compilees";
         gr.ResetContext();
         if (texture == 0) return null;
         using var dos = new GRBackendTexture(l, h, false, new GRGlTextureInfo(0x0DE1, texture, 0x8058));

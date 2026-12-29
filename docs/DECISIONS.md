@@ -457,3 +457,18 @@
 - **Choix :** la seconde. `host/main.c` lit l'écart entre l'heure locale et UTC (`sceRtcConvertUtcToLocalTime`), `Hote/Heure.cs` en fait le fuseau local de .NET au démarrage. Il passe par deux champs privés de `TimeZoneInfo`, car aucune API ne le permet ; la version de .NET est figée (règle 3).
 - **Limite :** l'écart est lu au lancement. Un changement d'heure pendant une partie n'est vu qu'au lancement suivant.
 - **État :** vérifié en G0 avec un écart de 60 minutes. La lecture de l'horloge n'est que compilée, à valider sur la console.
+
+## D52 — Compléter les profils AOT, et savoir ce que la console compile encore
+
+- **Contexte :** au run 62, une fenêtre s'ouvre en 0,3 à 1 s. Quand rien ne reste à compiler, préparer sa première image prend 112 à 155 ms ; avec 6 à 26 méthodes compilées par le JIT, 195 à 322 ms. La Vita compile environ 1 000 méthodes par partie.
+- **Causes, vues avec la liste des méthodes compilées :**
+  - Le profileur de Mono oubliait toute instance générique sur un tableau (`Dictionary<string, (byte[], X)>`), et ne notait que le dernier parent d'une classe imbriquée deux fois (la machine à états d'une lambda `async`).
+  - Cinq assemblies peu utilisées n'étaient pas compilées du tout (`System.Threading.Channels`, `System.Net.Http`…).
+  - Les profils venaient de l'ancien parcours et de `qemu-arm`, qui ne passe pas par le GPU.
+- **Choix :**
+  - `patches/runtime/0033` corrige le profileur et le compilateur AOT.
+  - Cinq nouveaux profils (`gpu0` à `gpu4.aotprofile`), pris en G0 avec le GPU et le JIT : l'accueil complet, et quatre suites de boutons tirées au hasard. Il faut un `host-gl` construit avec `-DPKPROBE_AOT_PROFILER=ON`, et `PKPROBE_AOT_PROFILE=<fichier>`.
+  - Les cinq assemblies sont compilées, mais seulement pour les méthodes des profils (`AOT_BCL_PROFIL`).
+  - `patches/runtime/0032` et `host/jitnote.c` : l'app écrit dans `jit.txt` chaque méthode encore compilée et sa durée.
+- **Résultat sous `qemu-arm`,** sur quatre suites de boutons qui n'ont pas servi aux profils : de 278-379 méthodes compilées à 53-76, de 1,03-1,30 s de compilation à 0,24-0,34 s. L'eboot grossit de 0,5 Mo.
+- **État :** à mesurer sur la console. `jit.txt` dira ce qui lui manque encore.

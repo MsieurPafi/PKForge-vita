@@ -15,6 +15,7 @@
 #   AOT_PREFIX  préfixe des binutils ($VITASDK/bin/arm-vita-eabi- par défaut)
 #   AOT_BCL     assemblies de lib/ à compiler (défaut ci-dessous) ; toutes
 #               celles des apps le sont
+#   AOT_BCL_PROFIL  celles dont on ne compile que les méthodes des profils
 #   JOBS        compilations en parallèle (nombre de cœurs par défaut)
 set -euo pipefail
 
@@ -25,8 +26,9 @@ CROSS="${AOT_CROSS:-$ROOT/build/aot/cross/mono/mini/mono-aot-cross}"
 PREFIX="${AOT_PREFIX:-${VITASDK:-}/bin/arm-vita-eabi-}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 # BCL réellement chargée par Battery, PkProbe et PkForgeApp, hors façades sans code.
-# (System.Private.Xml et System.Net.* : à peine touchées par PkForgeApp, laissées au JIT.)
 AOT_BCL="${AOT_BCL:-System.Private.CoreLib System.Collections System.Collections.Concurrent System.Linq System.Memory System.Text.Json System.Text.Encodings.Web System.Text.RegularExpressions System.Private.Uri System.IO.Pipelines System.ObjectModel System.ComponentModel.Primitives System.Collections.Immutable System.Runtime.Numerics System.ComponentModel System.ComponentModel.TypeConverter System.Collections.NonGeneric System.IO.Compression}"
+# À peine touchées par PkForgeApp : seulement leurs méthodes vues dans les profils.
+AOT_BCL_PROFIL="${AOT_BCL_PROFIL-System.Threading.Channels System.Diagnostics.DiagnosticSource System.Net.Http System.Net.Primitives System.Security.Cryptography}"
 log() { printf '[build-aot] %s\n' "$*"; }
 
 [ -x "$CROSS" ] || { echo "ERREUR : $CROSS absent, lance tools/build-aot-cross.sh" >&2; exit 1; }
@@ -34,7 +36,7 @@ log() { printf '[build-aot] %s\n' "$*"; }
 sha() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 dlls=()
-for n in $AOT_BCL; do
+for n in $AOT_BCL $AOT_BCL_PROFIL; do
   [ -f "$APP/lib/$n.dll" ] || { echo "ERREUR : $n.dll absent de lib/" >&2; exit 1; }
   dlls+=("$APP/lib/$n.dll")
 done
@@ -44,7 +46,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 # Une assembly dépend de la disposition des types des autres : tout est refait
 # dès que l'une d'elles, ou le compilateur, change.
-stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0} wrappers cle"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
+stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0} $AOT_BCL_PROFIL wrappers cle"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
 if [ "$(cat "$OUT/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   log "objets AOT à jour ($stamp)"
   exit 0
@@ -65,10 +67,11 @@ done
 compile_one() {
   local dll="$1" name rc=0
   name="$(basename "$dll" .dll)"
-  local tmp="$OUT/tmp-$name"
+  local tmp="$OUT/tmp-$name" seul=""
+  case " $AOT_BCL_PROFIL " in *" $name "*) seul=",profile-only" ;; esac
   mkdir -p "$tmp"
   MONO_PATH="$APP/lib:$APP" "$CROSS" \
-    "--aot=$opts,tool-prefix=$PREFIX,temp-path=$tmp,outfile=$OUT/$name.o" "$dll" \
+    "--aot=$opts$seul,tool-prefix=$PREFIX,temp-path=$tmp,outfile=$OUT/$name.o" "$dll" \
     > "$OUT/$name.log" 2>&1 || rc=$?
   rm -rf "$tmp"
   if [ $rc != 0 ] || [ ! -f "$OUT/$name.o" ]; then
@@ -80,7 +83,7 @@ compile_one() {
     "$(grep -o 'Compiled: .*' "$OUT/$name.log")" "$("${PREFIX}size" "$OUT/$name.o" | awk 'NR==2 {print int($4/1024)}')"
 }
 export -f compile_one
-export APP OUT CROSS PREFIX opts
+export APP OUT CROSS PREFIX AOT_BCL_PROFIL opts
 log "${#dlls[@]} assemblies, $JOBS en parallèle"
 printf '%s\0' "${dlls[@]}" | xargs -0 -P "$JOBS" -I{} bash -c 'compile_one "$1"' _ {}
 

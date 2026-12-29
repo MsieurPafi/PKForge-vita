@@ -40,6 +40,7 @@
 #include "entrees.h"
 #include "veille.h"
 #include "chauffe.h"
+#include "jitnote.h"
 #include "dllpreload.h"
 #include "son.h"
 #include "echantillons.h"
@@ -494,6 +495,8 @@ icall_chauffer (int32_t quoi)
 		chauffe_start ();
 	else
 		chauffe_save (quoi == 2);
+	if (quoi == 2)
+		jitnote_save (); // en jeu, le fil de chauffe_save s'en charge
 #else
 	(void) quoi;
 #endif
@@ -917,6 +920,7 @@ probe_run (int argc, char **argv)
 			const char *chauffe = getenv ("PKPROBE_CHAUFFE");
 			if (!chauffe || strcmp (chauffe, "0"))
 				chauffe_open (probe_aot_cle);
+			jitnote_start ();
 			probe_log ("mode d'execution : AOT (%d modules) et JIT", n);
 			// Un seul wrapper pour lancer une méthode depuis le runtime, au lieu d'un par
 			// signature et par assembly, tous compilés par le JIT (patch 0029, D46).

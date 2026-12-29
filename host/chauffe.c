@@ -6,6 +6,7 @@
 // chauffe.txt : la clé du build AOT, puis « =module » et ses numéros de méthode, un par ligne.
 // Une méthode n'y est qu'une fois ; l'ordre n'a pas d'importance.
 #include "chauffe.h"
+#include "jitnote.h"
 
 #include <mono/jit/jit.h>
 #include <mono/metadata/appdomain.h>
@@ -187,6 +188,7 @@ static void *
 ecrire (void *arg)
 {
 	(void) arg;
+	jitnote_save ();
 	pthread_mutex_lock (&verrou);
 	int de_plus = nouvelles, n = module_count;
 	nouvelles = 0;
