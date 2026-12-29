@@ -1,0 +1,16 @@
+diff --git a/runtime/core/dn2cpp_tasks.cpp b/runtime/core/dn2cpp_tasks.cpp
+index e8b9614d..02b93e33 100644
+--- a/runtime/core/dn2cpp_tasks.cpp
++++ b/runtime/core/dn2cpp_tasks.cpp
+@@ -2088,7 +2088,11 @@ struct Dn2CppTimer
+ 
+     int64_t due_at(const Dn2CppSchedulerClock* clock, Dn2CppTaskClock::time_point now) const
+     {
++        // PKForge : toujours le temps réel. L'horloge virtuelle fait expirer
++        // Task.WaitAsync(délai) et rendre Task.Delay sans attendre dès qu'un fil bloque.
++#ifdef DN2CPP_VIRTUAL_TIME
+         if (mode != Dn2CppResumeMode::Cooperative)
++#endif
+         {
+             if (now < wall_due)
+                 return INT64_MAX;

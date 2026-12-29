@@ -1,5 +1,5 @@
 diff --git a/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs b/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
-index 9f401bf..452606d 100644
+index 9f401bf..274a8da 100644
 --- a/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
 +++ b/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
 @@ -226,7 +226,7 @@ public ModifyResult TryModify(TObject entity, IEnumerable<StringInstruction> fil
@@ -11,7 +11,18 @@ index 9f401bf..452606d 100644
          var localProps = selector(type);
          foreach (var p in localProps)
              dict.TryAdd(p.Name, p);
-@@ -487,10 +487,10 @@ private static bool TryApplyBinaryIntegerOperationCore<T>(InstructionOperation o
+@@ -362,7 +362,9 @@ private static bool TryGetNumericType(Type type, out Type numericType)
+     {
+         numericType = Nullable.GetUnderlyingType(type) ?? type;
+         // bool isNullable = type != numericType;
+-        return numericType.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(INumber<>));
++        // dn2cpp : GetInterfaces() ne rend pas INumber<> pour les types de base.
++        return !numericType.IsEnum && (Type.GetTypeCode(numericType) is >= TypeCode.SByte and <= TypeCode.Decimal
++            || numericType == typeof(nint) || numericType == typeof(nuint) || numericType == typeof(Int128) || numericType == typeof(UInt128) || numericType == typeof(Half));
+     }
+ 
+     private static bool TryApplyNumericOperation(Type numericType, InstructionOperation operation, object currentValue, object operandValue, [NotNullWhen(true)] out object? result)
+@@ -487,10 +489,10 @@ private static bool TryApplyBinaryIntegerOperationCore<T>(InstructionOperation o
                      result = left ^ right;
                      return true;
                  case InstructionOperation.BitwiseShiftLeft:
@@ -24,6 +35,19 @@ index 9f401bf..452606d 100644
                      return true;
                  default:
                      result = default;
+diff --git a/PKHeX.Core/Editing/Bulk/Entity/BatchMods.cs b/PKHeX.Core/Editing/Bulk/Entity/BatchMods.cs
+index 24662d5..03cd3ab 100644
+--- a/PKHeX.Core/Editing/Bulk/Entity/BatchMods.cs
++++ b/PKHeX.Core/Editing/Bulk/Entity/BatchMods.cs
+@@ -55,7 +55,7 @@ public static class BatchMods
+         new ComplexSuggestion(PROP_MOVEPLUS, (_, value, info) => BatchModifications.SetSuggestedMovePlusData(info, value)),
+     ];
+ 
+-    private static DateOnly ParseDate(ReadOnlySpan<char> val) => DateOnly.ParseExact(val, "yyyyMMdd", CultureInfo.InvariantCulture);
++    private static DateOnly ParseDate(ReadOnlySpan<char> val) => DateOnly.TryParseExact(val.ToString(), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new FormatException();
+ 
+     public static readonly List<IComplexSet> ComplexMods =
+     [
 diff --git a/PKHeX.Core/Legality/RNG/PIDIV.cs b/PKHeX.Core/Legality/RNG/PIDIV.cs
 index 8415e53..63b923b 100644
 --- a/PKHeX.Core/Legality/RNG/PIDIV.cs
@@ -89,3 +113,50 @@ index 4782dd8..3fe925b 100644
              for (ushort species = 1; species < speciesList.Length; species++)
              {
                  var key = speciesList[species];
+diff --git a/PKHeX.Core/Util/StringUtil.cs b/PKHeX.Core/Util/StringUtil.cs
+index 8380a64..0ac3a71 100644
+--- a/PKHeX.Core/Util/StringUtil.cs
++++ b/PKHeX.Core/Util/StringUtil.cs
+@@ -96,7 +96,7 @@ static int DecodeChar(char x)
+         {
+             if (char.IsAsciiDigit(x))
+                 return (byte)(x - '0');
+-            if (char.IsAsciiHexDigitUpper(x))
++            if (x is >= 'A' and <= 'F')
+                 return (byte)(x - 'A' + 10);
+             throw new ArgumentOutOfRangeException(nameof(_0));
+         }
+diff --git a/PKHeX.Core/Util/Util.cs b/PKHeX.Core/Util/Util.cs
+index 13cb33e..f7ad569 100644
+--- a/PKHeX.Core/Util/Util.cs
++++ b/PKHeX.Core/Util/Util.cs
+@@ -71,12 +71,12 @@ public static uint GetHexValue(ReadOnlySpan<char> value)
+                 result <<= 4;
+                 result |= (uint)(c - '0');
+             }
+-            else if (char.IsAsciiHexDigitUpper(c))
++            else if (c is >= 'A' and <= 'F')
+             {
+                 result <<= 4;
+                 result |= (uint)(c - 'A' + 10);
+             }
+-            else if (char.IsAsciiHexDigitLower(c))
++            else if (c is >= 'a' and <= 'f')
+             {
+                 result <<= 4;
+                 result |= (uint)(c - 'a' + 10);
+@@ -103,12 +103,12 @@ public static ulong GetHexValue64(ReadOnlySpan<char> value)
+                 result <<= 4;
+                 result |= (uint)(c - '0');
+             }
+-            else if (char.IsAsciiHexDigitUpper(c))
++            else if (c is >= 'A' and <= 'F')
+             {
+                 result <<= 4;
+                 result |= (uint)(c - 'A' + 10);
+             }
+-            else if (char.IsAsciiHexDigitLower(c))
++            else if (c is >= 'a' and <= 'f')
+             {
+                 result <<= 4;
+                 result |= (uint)(c - 'a' + 10);

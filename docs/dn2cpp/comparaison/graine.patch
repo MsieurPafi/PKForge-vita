@@ -1,0 +1,14 @@
+diff --git a/PKHeX.Core/Util/RandUtil.cs b/PKHeX.Core/Util/RandUtil.cs
+index 84e1165..b3a6580 100644
+--- a/PKHeX.Core/Util/RandUtil.cs
++++ b/PKHeX.Core/Util/RandUtil.cs
+@@ -5,7 +5,8 @@ namespace PKHeX.Core;
+ public static partial class Util
+ {
+     /// <inheritdoc cref="Random.Shared"/>
+-    public static Random Rand => Random.Shared;
++    public static Random Rand => Fixe ?? Random.Shared;
++    public static Random? Fixe;
+ 
+     /// <inheritdoc cref="Rand32(Random)"/>
+     /// <remarks>Uses <see cref="Random.Shared"/> to generate the random number.</remarks>

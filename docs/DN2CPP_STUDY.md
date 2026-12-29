@@ -21,7 +21,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 
 Ce qui retient :
 
-1. **Une différence silencieuse trouvée, et corrigeable** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. dn2cpp l'a déjà corrigé, mais pas la version que Radical utilise (voir l'étape 1). Le vrai risque est qu'il en reste d'autres, que l'oracle ne voit pas.
+1. **Une différence silencieuse trouvée, et corrigeable** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. dn2cpp l'a déjà corrigé, mais pas la version que Radical utilise (voir l'étape 1). La comparaison plus dure en a trouvé cinq autres, dont une qui faussait la signature des saves Soleil et Lune en 32 bits. Toutes sont contournées, mais il peut en rester là où aucun test ne passe.
 2. **PKForge doit être modifié** (JSON par réflexion, `GetAlternateLookup`), contre D34 qui veut ses sources telles quelles.
 3. **Treize méthodes de l'app ne se traduisent pas**, et MAUI fait planter le convertisseur dans son mode normal.
 4. **L'eboot de l'app grossirait**, d'environ 84 à 105 Mo, ce qui mange une bonne partie de la mémoire gagnée.
@@ -52,7 +52,7 @@ La save est une Émeraude **synthétique et légale** (six Pokémon dans l'équi
 | `GetAlternateLookup<ReadOnlySpan<char>>()` lève une exception avec le comparateur par défaut. Défaut de dn2cpp, reproduit dans un programme minimal, aussi sur son dernier commit | passer `StringComparer.Ordinal`, à cinq endroits |
 | `System.Text.Json` par réflexion : constructeurs supprimés | contextes générés à la compilation |
 
-**Pas testé :** la conversion entre générations. `PKM.TransferPropertiesWithReflection` est signalée comme réflexion non reconnue, donc un échec y est possible.
+La conversion entre générations est vérifiée plus loin (« Comparaison plus dure »).
 
 **La différence silencieuse**, que `compare-oracle.sh` n'a pas vue :
 
@@ -130,6 +130,36 @@ Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon
 
 **Et la mémoire totale ?** Avec Mono : 84 Mo d'eboot, jusqu'à 133 Mo de tas et 24 Mo de .dll hors du tas (run 51, après D40), soit environ 241 Mo. Avec dn2cpp, les 48 Mo de .dll partent et l'eboot grossit d'une vingtaine : **gain possible d'environ 27 Mo**, si le reste du tas ne change pas. C'est un calcul, pas une mesure. Le gain peut être plus grand (les structures internes de Mono partent aussi) ou disparaître (réflexion, fragmentation). Il est en tout cas bien plus faible, en proportion, que sur PkProbe.
 
+## Comparaison plus dure (29/12/2026)
+
+Les propres tests de PKForge et de PKHeX, exécutés sous .NET puis sous dn2cpp, avec la même sortie attendue ligne à ligne. `docs/dn2cpp/comparaison/comparer.sh` refait tout. Xunit repose sur la réflexion : un petit lanceur généré le remplace.
+
+| Suite | Cas | PC | `qemu-arm` |
+|---|---|---|---|
+| `PKHeX.Core.Tests` | 605 | identique | identique |
+| `PKForge.Engine.Tests` | 2 214 | identique | en cours |
+| `PKForge.Domain.Tests` | 1 926 | identique | en cours |
+| Corpus, octet par octet | 5 104 lignes | identique | identique |
+
+- 14 cas échouent aussi sous .NET dans ce montage (sans ICU, entre autres). Ils échouent de la même façon. Un quinzième cas, `AForeignSession…`, utilise `DispatchProxy` et a été retiré.
+- Le corpus : 209 Pokémon de toutes les générations lus, rapport de légalité en trois langues, texte Showdown, conversion vers 18 formats, puis une save vierge de chaque jeu remplie, écrite et relue. Hasard à graine fixe. Les saves Let's Go enregistrent l'heure : six octets et la somme de contrôle changent aussi entre deux passages .NET.
+- **Limite :** les saves vierges des générations 3 et 4 n'ont pas de fichier, PKHeX ne peut donc pas les écrire. Seules leurs boîtes sont comparées. L'écriture d'une vraie save Émeraude est couverte par PkProbe, sur la console. Aucune vraie save des générations 4 à 9 n'a été essayée.
+
+**Défauts de dn2cpp trouvés.** Seul le premier type d'erreur se voit ; les autres sont silencieux ou trompeurs.
+
+| Défaut | Effet | Correction |
+|---|---|---|
+| `System.Text.Json` par réflexion | exception | `PKForge.JsonSerializer` prend la place de celui de .NET et passe par des contextes générés (`pkforge.patch`). Même format sur disque |
+| Membres non gardés pour la réflexion | exception | `link.xml` pour les `PKM`, `--reflection-root` pour les saves et `System.Enum` |
+| **CoreLib x64 utilisée pour une cible 32 bits** : `BitOperations.LeadingZeroCount(nuint)` compte sur 64 bits | `BigInteger.ModPow` et `ToByteArray` faux, donc **signature fausse dans les saves Soleil, Lune, Ultra-Soleil et Ultra-Lune** | convertir avec une CoreLib 32 bits (`linux-arm` pour qemu, `win-x86` pour la Vita) |
+| Horloge virtuelle : une attente bloquante saute à la prochaine échéance | `Task.WaitAsync(délai)` expire aussitôt, `Task.Delay` n'attend pas | `temps-reel.patch`, une ligne |
+| `typeof(uint).GetInterfaces()` ne contient pas `INumber<>` | l'édition par lot refuse les opérations sur les nombres | liste de types explicite (`pkhex.patch`) |
+| `new UTF8Encoding(false, throwOnInvalidBytes: true)` ne lève rien | un QR code abîmé est accepté | vérification explicite (`pkforge.patch`) |
+
+`char.IsAsciiHexDigitUpper/Lower` et `DateOnly.ParseExact` n'ont pas de traduction (échec à la conversion) : écrits autrement dans `pkhex.patch`.
+
+**Vitesse sur PC :** de l'ordre de .NET, sauf un test de résistance du Poképark, environ six fois plus lent. Une dizaine d'échantillons de pile y tombent dans `snprintf` (des `float` convertis en texte pour les messages), sans mesure plus fine.
+
 ## À quoi cet outil pourrait servir
 
 **Ce qu'il apporterait à l'app**
@@ -147,7 +177,7 @@ Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon
 
 1. **Reprendre l'idée sans l'outil.** 16,4 Mo de ressources de PKHeX sont en mémoire, dans PKHeX.Core.dll côté Mono. Les lire dans un fichier, seulement quand elles servent, profiterait à l'app actuelle. Les contextes JSON générés à la compilation aussi : ils évitent de la réflexion au démarrage.
 2. **Un run console de PkProbe en dn2cpp.** Fait, et réussi (voir la fin).
-3. **Un oracle plus dur.** Avant de confier une save à dn2cpp : toutes les générations, les conversions, l'édition par lot, et toutes les chaînes formatées, comparées à CoreCLR.
+3. **Un oracle plus dur.** Fait sur PC et sous `qemu-arm`, voir « Comparaison plus dure ».
 4. **Alléger le code généré**, la condition pour que l'app y gagne vraiment. `-Os` sur les fichiers froids, génériques partagés une fois le plantage corrigé, réflexion gardée seulement pour les types utiles (`link.xml`).
 5. **Porter l'app entière.** À n'envisager qu'après 2 et 3. Il faudrait rebrancher Skia, le GPU, le son et les entrées de `host/`, et accepter des patchs sur PKForge, donc revoir D34.
 
@@ -163,7 +193,8 @@ Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et d
 # dn2cpp 8c1bb5a + dn2cpp-radical.patch + docs/dn2cpp/dn2cpp.patch, .NET 11
 dotnet dn2cpp.dll PkProbe.dll -r PKHeX.Core.dll -r PKForge.Engine.dll -r PKForge.Domain.dll \
   -r PKHeX.Core.AutoMod.dll --auto-ref -o gen
-# Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll), puis
+# Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll). À remplacer
+# par une CoreLib 32 bits, voir « Comparaison plus dure ». Puis
 cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release -DRADICAL=<radical> -DDN2CPP_ROOT=<dn2cpp> -DGENERATED=<gen>
 ```

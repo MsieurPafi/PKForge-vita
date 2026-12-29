@@ -1,3 +1,192 @@
+diff --git a/src/PKForge.App/Services/AppLog.cs b/src/PKForge.App/Services/AppLog.cs
+index d20d804..803f63c 100644
+--- a/src/PKForge.App/Services/AppLog.cs
++++ b/src/PKForge.App/Services/AppLog.cs
+@@ -38,11 +38,7 @@ public static class AppLog
+         _installed = true;
+         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+             WriteCrash("Unhandled .NET exception", args.ExceptionObject as Exception, args.ExceptionObject?.ToString());
+-        TaskScheduler.UnobservedTaskException += (_, args) =>
+-        {
+-            Error("task", "Unobserved task exception", args.Exception);
+-            args.SetObserved();
+-        };
++        // dn2cpp ne connaît pas TaskScheduler.UnobservedTaskException : ces erreurs ne sont pas journalisées.
+ #if ANDROID
+         Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, args) =>
+         {
+diff --git a/src/PKForge.App/Services/CryService.cs b/src/PKForge.App/Services/CryService.cs
+index b3996da..2a4b365 100644
+--- a/src/PKForge.App/Services/CryService.cs
++++ b/src/PKForge.App/Services/CryService.cs
+@@ -231,13 +231,20 @@ public sealed class CryService
+         var done = 0;
+         var failed = 0;
+         progress.Report((0, wanted.Count));
+-        await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellation }, async (cry, token) =>
++        // dn2cpp ne traduit pas Parallel.ForEachAsync : quatre files qui se partagent la liste.
++        var reste = new System.Collections.Concurrent.ConcurrentQueue<CryFile>(wanted);
++        async Task File4()
++        {
++            while (reste.TryDequeue(out var cry)) { cancellation.ThrowIfCancellationRequested(); await Un(cry, cancellation); }
++        }
++        async Task Un(CryFile cry, CancellationToken token)
+         {
+             _failed.TryRemove(cry.CachePath, out _);
+             var ok = await DownloadAsync(cry, Path.Combine(Root, cry.CachePath), token);
+             if (!ok) Interlocked.Increment(ref failed);
+             progress.Report((Interlocked.Increment(ref done), wanted.Count));
+-        });
++        }
++        await Task.WhenAll([File4(), File4(), File4(), File4()]);
+         AppLog.Info("cries", $"Download all ({(legacy ? "legacy" : "latest")}): {wanted.Count - failed} fetched, {failed} missing");
+         return failed;
+     }
+diff --git a/src/PKForge.App/Services/PokeparkDaycareService.cs b/src/PKForge.App/Services/PokeparkDaycareService.cs
+index cb06309..b4d24e0 100644
+--- a/src/PKForge.App/Services/PokeparkDaycareService.cs
++++ b/src/PKForge.App/Services/PokeparkDaycareService.cs
+@@ -24,7 +24,7 @@ public sealed class PokeparkDaycareService(PokeparkService park, IBankService ba
+     /// <summary>EXP per hour of stay: about a walk's worth of steps.</summary>
+     public const uint ExpPerHour = 500;
+ 
+-    private sealed record State(ParkStay[] Stays, string[]? Egg);
++    internal sealed record State(ParkStay[] Stays, string[]? Egg);
+ 
+     private State Load()
+     {
+diff --git a/src/PKForge.App/Services/ProtectionStore.cs b/src/PKForge.App/Services/ProtectionStore.cs
+index cd1dbf3..b52ca99 100644
+--- a/src/PKForge.App/Services/ProtectionStore.cs
++++ b/src/PKForge.App/Services/ProtectionStore.cs
+@@ -9,8 +9,8 @@ namespace PKForge.App.Services;
+ /// </summary>
+ public sealed class ProtectionStore
+ {
+-    private sealed record LockedMon(int Box, int Slot, uint Pid);
+-    private sealed record DocumentProtection(HashSet<int> LockedBoxes, List<LockedMon> LockedMons);
++    internal sealed record LockedMon(int Box, int Slot, uint Pid);
++    internal sealed record DocumentProtection(HashSet<int> LockedBoxes, List<LockedMon> LockedMons);
+ 
+     private readonly Dictionary<string, DocumentProtection> _cache = [];
+ 
+diff --git a/src/PKForge.App/Views/StatusToast.cs b/src/PKForge.App/Views/StatusToast.cs
+index 390b969..f3de4b3 100644
+--- a/src/PKForge.App/Views/StatusToast.cs
++++ b/src/PKForge.App/Views/StatusToast.cs
+@@ -114,7 +114,10 @@ internal sealed class StatusToast : Border
+             IsVisible = true;
+             TranslationY = motion == Services.MotionLevel.Full ? -8 : 0;
+             if (motion == Services.MotionLevel.Off) Opacity = 1;
+-            else await Task.WhenAll(this.FadeToAsync(1, 120, Easing.CubicOut), this.TranslateToAsync(0, 0, 120, Easing.CubicOut));
++            else {
++                Task montre = this.FadeToAsync(1, 120, Easing.CubicOut), descend = this.TranslateToAsync(0, 0, 120, Easing.CubicOut);
++                await Task.WhenAll([montre, descend]);
++            }
+         }
+         else
+         {
+diff --git a/src/PKForge.Domain/HomeWidgets.cs b/src/PKForge.Domain/HomeWidgets.cs
+index ab2d1ef..c15f994 100644
+--- a/src/PKForge.Domain/HomeWidgets.cs
++++ b/src/PKForge.Domain/HomeWidgets.cs
+@@ -60,13 +60,13 @@ public sealed record HomeWidgetSettings(
+     };
+ 
+     /// <summary>The settings as kept in the app's files.</summary>
+-    public string ToJson() => System.Text.Json.JsonSerializer.Serialize(this);
++    public string ToJson() => PKForge.JsonSerializer.Serialize(this);
+ 
+     /// <summary>Reads the kept settings; anything unreadable gives the defaults (never throws).</summary>
+     public static HomeWidgetSettings FromJson(string? json)
+     {
+         if (string.IsNullOrWhiteSpace(json)) return new();
+-        try { return System.Text.Json.JsonSerializer.Deserialize<HomeWidgetSettings>(json) ?? new(); }
++        try { return PKForge.JsonSerializer.Deserialize<HomeWidgetSettings>(json) ?? new(); }
+         catch (System.Text.Json.JsonException) { return new(); }
+         catch (NotSupportedException) { return new(); }
+     }
+diff --git a/src/PKForge.Domain/PkJson.cs b/src/PKForge.Domain/PkJson.cs
+new file mode 100644
+index 0000000..092fe66
+--- /dev/null
++++ b/src/PKForge.Domain/PkJson.cs
+@@ -0,0 +1,49 @@
++using System.Collections.Concurrent;
++using System.Runtime.CompilerServices;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using System.Text.Json.Serialization.Metadata;
++
++namespace PKForge;
++
++/// <summary>
++/// dn2cpp ne garde pas la réflexion de System.Text.Json. Ce type prend la place de
++/// System.Text.Json.JsonSerializer dans tous les espaces de noms PKForge.*, et passe par les
++/// contextes générés que chaque assembly déclare. Même format sur disque.
++/// </summary>
++public static class JsonSerializer
++{
++    private static readonly object Gate = new();
++    private static IJsonTypeInfoResolver[] _resolvers = [DomainJson.Default];
++    private static readonly ConcurrentDictionary<JsonSerializerOptions, JsonSerializerOptions> Known = new(ReferenceEqualityComparer.Instance);
++    private static readonly JsonSerializerOptions Plain = new();
++
++    /// <summary>À appeler par l'initialiseur de module de chaque assembly.</summary>
++    public static void Register(IJsonTypeInfoResolver context)
++    {
++        lock (Gate) { _resolvers = [.. _resolvers, context]; Known.Clear(); }
++    }
++
++    private static JsonTypeInfo<T> Info<T>(JsonSerializerOptions? options) =>
++        (JsonTypeInfo<T>)Known.GetOrAdd(options ?? Plain, static o => o.TypeInfoResolver is null
++            ? new JsonSerializerOptions(o) { TypeInfoResolver = JsonTypeInfoResolver.Combine(_resolvers) } : o).GetTypeInfo(typeof(T));
++
++    public static string Serialize<T>(T value, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.Serialize(value, Info<T>(options));
++    public static byte[] SerializeToUtf8Bytes<T>(T value, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, Info<T>(options));
++    public static void Serialize<T>(Stream stream, T value, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.Serialize(stream, value, Info<T>(options));
++    public static T? Deserialize<T>(string json, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.Deserialize(json, Info<T>(options));
++    public static T? Deserialize<T>(ReadOnlySpan<byte> json, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.Deserialize(json, Info<T>(options));
++    public static T? Deserialize<T>(Stream stream, JsonSerializerOptions? options = null) => System.Text.Json.JsonSerializer.Deserialize(stream, Info<T>(options));
++
++    public static string Serialize<T>(T value, JsonTypeInfo<T> info) => System.Text.Json.JsonSerializer.Serialize(value, info);
++    public static byte[] SerializeToUtf8Bytes<T>(T value, JsonTypeInfo<T> info) => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, info);
++    public static T? Deserialize<T>(string json, JsonTypeInfo<T> info) => System.Text.Json.JsonSerializer.Deserialize(json, info);
++    public static T? Deserialize<T>(ReadOnlySpan<byte> json, JsonTypeInfo<T> info) => System.Text.Json.JsonSerializer.Deserialize(json, info);
++    public static T? Deserialize<T>(Stream stream, JsonTypeInfo<T> info) => System.Text.Json.JsonSerializer.Deserialize(stream, info);
++}
++
++[JsonSerializable(typeof(List<Domain.WatchedRoot>)), JsonSerializable(typeof(Domain.HomeWidgetSettings)), JsonSerializable(typeof(Domain.ParkChronicle)),
++ JsonSerializable(typeof(Domain.ParkOfflineJournalState)), JsonSerializable(typeof(string[])), JsonSerializable(typeof(List<string>)),
++ JsonSerializable(typeof(Dictionary<int, string>)), JsonSerializable(typeof(Dictionary<string, int>)), JsonSerializable(typeof(Dictionary<string, string[]>)),
++ JsonSerializable(typeof(Domain.WalkerState)), JsonSerializable(typeof(Domain.ParkPlace)), JsonSerializable(typeof(Domain.BankEntryInfo))]
++internal partial class DomainJson : JsonSerializerContext;
+diff --git a/src/PKForge.Domain/QrEntity.cs b/src/PKForge.Domain/QrEntity.cs
+index 7feea6a..29fa6d2 100644
+--- a/src/PKForge.Domain/QrEntity.cs
++++ b/src/PKForge.Domain/QrEntity.cs
+@@ -68,6 +68,8 @@ public static class QrEntityCodec
+         if (length == 0 || HeaderSize + length + 1 > payload.Length) return null;
+         var nameLength = payload[HeaderSize + length];
+         if (HeaderSize + length + 1 + nameLength != payload.Length) return null; // trailing bytes mean corruption
++        // dn2cpp ignore throwOnInvalidBytes : la vérification est faite ici.
++        if (!System.Text.Unicode.Utf8.IsValid(payload.Slice(HeaderSize + length + 1, nameLength))) return null;
+         string name;
+         try
+         {
+diff --git a/src/PKForge.Engine/BankAchievementCache.cs b/src/PKForge.Engine/BankAchievementCache.cs
+index d5e3242..0083b02 100644
+--- a/src/PKForge.Engine/BankAchievementCache.cs
++++ b/src/PKForge.Engine/BankAchievementCache.cs
+@@ -19,7 +19,7 @@ public sealed class BankAchievementCache(string directory)
+     /// <summary>Files of earlier shapes, removed when the cache first loads.</summary>
+     private static readonly string[] Outdated = ["achievement-bank-facts.json", "achievement-bank-facts.v2.json"];
+ 
+-    private sealed record Cached(Guid Id, BankEntryInfo Info, BankMonFacts Facts);
++    internal sealed record Cached(Guid Id, BankEntryInfo Info, BankMonFacts Facts);
+ 
+     private readonly Lock _gate = new();
+     private Dictionary<Guid, Cached>? _cache;
 diff --git a/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs b/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs
 index acd2fd7..6e5077b 100644
 --- a/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs
@@ -87,10 +276,10 @@ index 0897c1b..32967a4 100644
          public string Name { get; set; } = string.Empty;
 diff --git a/src/PKForge.Engine/EtudeJson.cs b/src/PKForge.Engine/EtudeJson.cs
 new file mode 100644
-index 0000000..d1e2d41
+index 0000000..897f144
 --- /dev/null
 +++ b/src/PKForge.Engine/EtudeJson.cs
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,21 @@
 +using System.Text.Json.Serialization;
 +using PKForge.Engine.Expansion; using PKForge.Engine.EliteRedux; using PKForge.Engine.BoundlessBlack2; using PKForge.Engine.SoulGold;
 +namespace PKForge.Engine;
@@ -106,6 +295,12 @@ index 0000000..d1e2d41
 +[JsonSerializable(typeof(Dictionary<int, SoulGoldData.SpeciesEntry>)), JsonSerializable(typeof(Dictionary<int, SoulGoldData.MoveEntry>)),
 + JsonSerializable(typeof(Dictionary<int, SoulGoldData.ItemEntry>)), JsonSerializable(typeof(Dictionary<int, SoulGoldData.AbilityEntry>)), JsonSerializable(typeof(Dictionary<int, string>))]
 +internal partial class SoulGoldJson : JsonSerializerContext;
++[JsonSerializable(typeof(List<BankAchievementCache.Cached>))]
++internal partial class EngineJson : JsonSerializerContext
++{
++#pragma warning disable CA2255
++    [System.Runtime.CompilerServices.ModuleInitializer] internal static void Enregistrer() => PKForge.JsonSerializer.Register(Default);
++}
 diff --git a/src/PKForge.Engine/Expansion/ExpansionData.cs b/src/PKForge.Engine/Expansion/ExpansionData.cs
 index b3bec77..5b5b55d 100644
 --- a/src/PKForge.Engine/Expansion/ExpansionData.cs
@@ -198,3 +393,78 @@ index a790756..1bfa399 100644
          return JsonSerializer.Deserialize<Dictionary<int, T>>(stream, options)
                 ?? throw new InvalidOperationException($"soulgold.{file} is empty.");
      }
+diff --git a/src/PKForge.Infrastructure/FileBankService.cs b/src/PKForge.Infrastructure/FileBankService.cs
+index f56e3ce..a8a60f3 100644
+--- a/src/PKForge.Infrastructure/FileBankService.cs
++++ b/src/PKForge.Infrastructure/FileBankService.cs
+@@ -461,12 +461,12 @@ public sealed class FileBankService : IBankService
+ 
+     // MigrationVersion, LockedBoxes and BoxGroups are absent from older indexes and read as
+     // 0 / null (no locks, no groups); older app versions ignore all three, so none needs a migration.
+-    private sealed record IndexFile(int BoxCount, List<BankEntry> Entries, int MigrationVersion = 0,
++    internal sealed record IndexFile(int BoxCount, List<BankEntry> Entries, int MigrationVersion = 0,
+         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? LockedBoxes = null,
+         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<IndexGroup>? BoxGroups = null);
+ 
+     /// <summary>A group as the index stores it: its name and its boxes (0-based, like entries).</summary>
+-    private sealed record IndexGroup(string Name, List<int> Boxes);
++    internal sealed record IndexGroup(string Name, List<int> Boxes);
+ 
+     /// <summary>Runs one mutation of the in-memory index (the caller holds the gate); if it throws,
+     /// typically because the index write failed, memory is put back to match the disk.</summary>
+diff --git a/src/PKForge.Infrastructure/MirrorSources.cs b/src/PKForge.Infrastructure/MirrorSources.cs
+index 39b3cd5..173de43 100644
+--- a/src/PKForge.Infrastructure/MirrorSources.cs
++++ b/src/PKForge.Infrastructure/MirrorSources.cs
+@@ -251,16 +251,11 @@ public sealed class BankMirrorSource(
+     {
+         var entries = bank.GetAll().OrderBy(e => e.Box).ThenBy(e => e.Slot).ToList();
+         var boxes = entries.Select(e => e.Box).Distinct()
+-            .Select(box => new { box = box + 1, name = names.Get(box), folder = BoxFolder(box) }).ToList();
+-        var mapping = new
+-        {
+-            version = 1,
+-            boxes,
+-            lockedBoxes = bank.LockedBoxes.Order().Select(box => box + 1).ToList(),
+-            // Groups live only here (and in the index): the box folders stay flat.
+-            groups = bank.BoxGroups.Select(g => new { name = g.Name, boxes = g.Boxes.Select(box => box + 1).ToList() }).ToList(),
+-            entries = entries.Select(e => new { path = PathOf(e)[Root.Length..], id = e.Id, box = e.Box + 1, slot = e.Slot + 1, format = e.Info.Format }).ToList(),
+-        };
++            .Select(box => new MapBox(box + 1, names.Get(box), BoxFolder(box))).ToList();
++        // Groups live only here (and in the index): the box folders stay flat.
++        var mapping = new Mapping(1, boxes, bank.LockedBoxes.Order().Select(box => box + 1).ToList(),
++            bank.BoxGroups.Select(g => new MapGroup(g.Name, g.Boxes.Select(box => box + 1).ToList())).ToList(),
++            entries.Select(e => new MapEntry(PathOf(e)[Root.Length..], e.Id, e.Box + 1, e.Slot + 1, e.Info.Format)).ToList());
+         return [(MappingPath, JsonSerializer.SerializeToUtf8Bytes(mapping, new JsonSerializerOptions { WriteIndented = true }))];
+     }
+ }
+@@ -548,3 +543,8 @@ public sealed class HistoryMirrorSource(FilePokemonHistoryStore store, RecentlyR
+         return ValueTask.FromResult(File.Exists(local) ? File.ReadAllBytes(local) : null);
+     }
+ }
++
++internal sealed record MapBox(int box, string? name, string folder);
++internal sealed record MapGroup(string name, List<int> boxes);
++internal sealed record MapEntry(string path, Guid id, int box, int slot, string? format);
++internal sealed record Mapping(int version, List<MapBox> boxes, List<int> lockedBoxes, List<MapGroup> groups, List<MapEntry> entries);
+diff --git a/src/PKForge.Infrastructure/PkJson.cs b/src/PKForge.Infrastructure/PkJson.cs
+new file mode 100644
+index 0000000..316bffb
+--- /dev/null
++++ b/src/PKForge.Infrastructure/PkJson.cs
+@@ -0,0 +1,15 @@
++using System.Runtime.CompilerServices;
++using System.Text.Json.Serialization;
++using PKForge.Domain;
++
++namespace PKForge.Infrastructure;
++
++[JsonSerializable(typeof(BankArchiveManifest)), JsonSerializable(typeof(DataArchiveManifest)), JsonSerializable(typeof(IReadOnlyList<PreferenceValue>)),
++ JsonSerializable(typeof(List<PreferenceValue>)), JsonSerializable(typeof(List<SaveIdentity>)), JsonSerializable(typeof(BackupInfo)),
++ JsonSerializable(typeof(FileBankService.IndexFile)), JsonSerializable(typeof(PokemonHistoryRecord)), JsonSerializable(typeof(Dictionary<string, MirrorRecord>)),
++ JsonSerializable(typeof(IReadOnlyDictionary<string, MirrorRecord>)), JsonSerializable(typeof(RecentlyRemovedStore.Item)), JsonSerializable(typeof(Mapping))]
++internal partial class InfrastructureJson : JsonSerializerContext
++{
++#pragma warning disable CA2255
++    [ModuleInitializer] internal static void Enregistrer() => PKForge.JsonSerializer.Register(Default);
++}

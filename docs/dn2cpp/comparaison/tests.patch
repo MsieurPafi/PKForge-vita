@@ -1,0 +1,90 @@
+diff --git a/tests/PKForge.Domain.Tests/AchievementBookUnionTests.cs b/tests/PKForge.Domain.Tests/AchievementBookUnionTests.cs
+index 9e569a7..b235db5 100644
+--- a/tests/PKForge.Domain.Tests/AchievementBookUnionTests.cs
++++ b/tests/PKForge.Domain.Tests/AchievementBookUnionTests.cs
+@@ -174,7 +174,7 @@ public sealed class AchievementBookUnionTests
+ 
+             Assert.Empty(store.Read().Unlocks);
+             Assert.True(File.Exists(store.FilePath + ".damaged"));
+-            Assert.True(store.MergeIn(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { unlocks = new Dictionary<string, object> { ["shiny-first"] = new { at = 5 } } }))));
++            Assert.True(store.MergeIn(System.Text.Encoding.UTF8.GetBytes("{\"unlocks\":{\"shiny-first\":{\"at\":5}}}")));
+             Assert.Equal(5, new AchievementStore(root).Read().Unlocks["shiny-first"].At);
+             Assert.Equal("{ broken", File.ReadAllText(store.FilePath + ".damaged"));
+         }
+diff --git a/tests/PKForge.Domain.Tests/ParkPlaceTests.cs b/tests/PKForge.Domain.Tests/ParkPlaceTests.cs
+index 3737550..9b657a8 100644
+--- a/tests/PKForge.Domain.Tests/ParkPlaceTests.cs
++++ b/tests/PKForge.Domain.Tests/ParkPlaceTests.cs
+@@ -63,7 +63,7 @@ public sealed class ParkPlaceTests
+     public void A_picked_place_survives_a_round_trip_through_the_settings()
+     {
+         var place = ParkRealWeather.ParsePlaces(Springfields)[1];
+-        var back = System.Text.Json.JsonSerializer.Deserialize<ParkPlace>(System.Text.Json.JsonSerializer.Serialize(place));
++        var back = PKForge.JsonSerializer.Deserialize<ParkPlace>(PKForge.JsonSerializer.Serialize(place));
+         Assert.Equal(place, back);
+     }
+ }
+diff --git a/tests/PKForge.Domain.Tests/WalkerRulesTests.cs b/tests/PKForge.Domain.Tests/WalkerRulesTests.cs
+index 5e04822..791b219 100644
+--- a/tests/PKForge.Domain.Tests/WalkerRulesTests.cs
++++ b/tests/PKForge.Domain.Tests/WalkerRulesTests.cs
+@@ -214,7 +214,7 @@ public sealed class WalkerRulesTests
+     public void An_old_walk_file_without_a_boot_reads_as_unknown()
+     {
+         var json = """{"Walk":null,"Watts":5,"LifetimeWatts":5,"StepRemainder":0,"LifetimeSteps":100,"SyncedCourses":null,"NationalDex":false,"SensorLast":1000,"UnsyncedSteps":0,"Homecoming":null}""";
+-        var state = System.Text.Json.JsonSerializer.Deserialize<WalkerState>(json)!;
++        var state = PKForge.JsonSerializer.Deserialize<WalkerState>(json)!;
+         Assert.Equal(1000, state.SensorLast);
+         Assert.Null(state.SensorBoot);
+     }
+@@ -257,7 +257,7 @@ public sealed class WalkerRulesTests
+              "Watts":61,"LifetimeWatts":61,"StepRemainder":14,"LifetimeSteps":1234,"SyncedCourses":null,"NationalDex":false,
+              "SensorLast":null,"StrollLast":"2026-11-12T11:00:00+00:00","UnsyncedSteps":1234,"StrollDay":"2026-11-12","StrollToday":1234,"Homecoming":null}
+             """;
+-        var state = System.Text.Json.JsonSerializer.Deserialize<WalkerState>(json)!;
++        var state = PKForge.JsonSerializer.Deserialize<WalkerState>(json)!;
+         Assert.Equal(1234, state.Walk!.Steps);
+         Assert.Equal(61, state.Watts);
+         // Hours pass: nothing comes from the clock any more.
+diff --git a/tests/PKForge.Engine.Tests/HackBankRoundTripTests.cs b/tests/PKForge.Engine.Tests/HackBankRoundTripTests.cs
+index c894d70..33aa37d 100644
+--- a/tests/PKForge.Engine.Tests/HackBankRoundTripTests.cs
++++ b/tests/PKForge.Engine.Tests/HackBankRoundTripTests.cs
+@@ -189,7 +189,7 @@ public sealed class HackBankRoundTripTests(ITestOutputHelper output) : IDisposab
+ 
+     private static string Fields(SoulGoldMon m) =>
+         $"{m.Pid} {m.Otid} {m.Species} {m.Nickname} {m.OriginalTrainerName} {m.HeldItem} {m.Ball} {m.Experience} {m.Friendship} {m.AbilitySlot} {m.PpBonuses} " +
+-        $"{string.Join('/', m.Ivs)} {string.Join('/', m.Evs)} {m.OtGender} {m.Nature} {m.IsShiny} {string.Join('/', m.Moves)} {string.Join('/', m.HyperTrained)} " +
++        $"{string.Join('/', m.Ivs)} {string.Join('/', m.Evs)} {m.OtGender} {m.Nature} {m.IsShiny} {string.Join('/', m.Moves)} {string.Join('/', m.HyperTrained.Select(b => b.ToString()))} " +
+         $"{m.MetLevel} {m.MetLocation} {m.IsEggFlag} {m.TeraType}";
+ 
+     [Fact]
+diff --git a/tests/PKForge.Engine.Tests/HeldItemFlagTests.cs b/tests/PKForge.Engine.Tests/HeldItemFlagTests.cs
+index 92fe550..ea675ca 100644
+--- a/tests/PKForge.Engine.Tests/HeldItemFlagTests.cs
++++ b/tests/PKForge.Engine.Tests/HeldItemFlagTests.cs
+@@ -108,9 +108,9 @@ public sealed class HeldItemFlagTests
+         var old = new BankEntryInfo(25, 0, false, "Pikachu", 30, 8, "Sword", nameof(PK8));
+         Assert.Null(old.HeldItem);
+         Assert.False(old.HasItem);
+-        var json = System.Text.Json.JsonSerializer.Serialize(old with { HeldItem = ExpShare });
++        var json = PKForge.JsonSerializer.Serialize(old with { HeldItem = ExpShare });
+         Assert.DoesNotContain("HasItem", json);
+-        Assert.Equal(ExpShare, System.Text.Json.JsonSerializer.Deserialize<BankEntryInfo>(json)!.HeldItem);
++        Assert.Equal(ExpShare, PKForge.JsonSerializer.Deserialize<BankEntryInfo>(json)!.HeldItem);
+     }
+ 
+     public static TheoryData<string> RomHacks => new() { "unbound", "radicalred", "gschronicles" };
+diff --git a/tests/PKForge.Engine.Tests/LivingDexAutopilotTests.cs b/tests/PKForge.Engine.Tests/LivingDexAutopilotTests.cs
+index 4ac5cac..047e0b6 100644
+--- a/tests/PKForge.Engine.Tests/LivingDexAutopilotTests.cs
++++ b/tests/PKForge.Engine.Tests/LivingDexAutopilotTests.cs
+@@ -218,7 +218,7 @@ public sealed class LivingDexAutopilotTests : IDisposable
+         var plan = Plan(world);
+         using var staging = await world.Executor.StageAsync(plan, world.Saves);
+         using var cancel = new CancellationTokenSource();
+-        await cancel.CancelAsync();
++        cancel.Cancel();
+ 
+         var result = await world.Executor.CommitAsync(staging, cancellationToken: cancel.Token);
+ 
