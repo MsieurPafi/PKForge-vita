@@ -16,7 +16,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | parcours complet identique à .NET sur PC, pas encore lancée sur console |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, pas encore lancée sur console |
 | App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
@@ -180,6 +180,9 @@ Ce qu'il a fallu en plus des tests :
 - `docs/dn2cpp/app/hote.cpp` remplace l'hôte Mono. L'écran, les entrées et le cache de shaders de `host/` servent sans changement.
 - **clang pour le code produit :** 15 minutes au lieu de 2 heures avec GCC, parce que l'en-tête fait 230 Mo. Il faut `-fshort-enums -fsigned-char`, comme GCC de VitaSDK.
 - **lld pour le lien :** 20 secondes. Le `ld` de GNU n'avait pas fini après 7 minutes. `--target2=rel` est indispensable, sinon la première exception C++ plante.
+- **Sous `qemu-arm`**, cette conversion joue le scénario en entier (`R1: OK`). Les captures ne s'écartent de .NET x64 que d'arrondis de Skia (4 sur 255 au plus), du tirage au sort et du défilement sur son élan.
+- **Eboot :** 37 Mo à envoyer (32,8 pour l'app Mono), 117 Mo en mémoire : 58 de code, 46 de constantes, 8 de tables d'exceptions, 4 de données. Les constantes contiennent les ressources de PKHeX, que Mono compte à part dans ses `.dll`.
+- **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
 ## À quoi cet outil pourrait servir

@@ -1,5 +1,16 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : comparaison plus dure et app complète, hors console (branche `dn2cpp`)
+
+- **Fait :** les 4 745 tests de PKForge et de PKHeX, et 5 104 lignes de comparaison octet par octet, donnent les mêmes résultats que .NET sur PC et sous `qemu-arm`. L'app complète joue son scénario sur PC et sous `qemu-arm` (`R1: OK`). Le paquet Vita est construit (`docs/dn2cpp/app/`), pas encore lancé.
+- **Détails, défauts trouvés et tailles :** `docs/DN2CPP_STUDY.md`.
+- **Prochain run, à demander à Côme :** `VITA_IP=… ./deployer.sh`, titre `PKDN00002`. On doit voir `premiere_image`, puis `R1: OK` et `fin : code 0`. Un échec : `ERREUR`, `ECHEC`, `PINVOKE REFUSE`, ou pas de fin en 15 minutes.
+
+```
+[ 122117.2] PkForgeApp : scenario fini, memoire 294 Mo, GC 28 Mo     (qemu-arm)
+[ 122117.4] R1: OK
+```
+
 ## 29/12/2026 — dn2cpp : étude, puis PkProbe sur la console (branche `dn2cpp`)
 
 Étude de dn2cpp à la place de Mono, demandée par Côme : `docs/DN2CPP_STUDY.md`. Le runtime actuel n'a pas changé.

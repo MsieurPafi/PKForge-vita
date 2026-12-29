@@ -49,8 +49,11 @@ void pkh_keyboard_close(void);
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
 // Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
-unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
-unsigned int sceLibcHeapSize = 64 * 1024 * 1024;  // le pilote graphique, comme host/main.c
+unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
+// Le pilote graphique : 64 Mo au plus, pris au fur et à mesure (D49, validé au run 62).
+unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
+unsigned int sceLibcHeapExtendedAlloc = 1;
 unsigned int sceUserMainThreadStackSize = 1024 * 1024;
 void* __stack_base__ = nullptr;
 size_t GC_get_heap_size(void);

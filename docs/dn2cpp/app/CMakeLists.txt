@@ -5,6 +5,8 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 set(APP_LIB "" CACHE FILEPATH "libapp_gen.a, faite par compiler-genere.sh")
 set(RADICAL "" CACHE PATH "dépôt Radical")
 get_filename_component(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+# Les fils du pool exécutent du PKHeX : 1 Mo de pile, comme .NET, au lieu des 64 Ko de Radical.
+set(RADICAL_MIN_THREAD_STACK_KB 1024 CACHE STRING "")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS ON)
 include("${RADICAL}/runtime/dn2cpp/dn2cpp_vita.cmake")
