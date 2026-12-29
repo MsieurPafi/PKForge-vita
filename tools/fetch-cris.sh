@@ -12,7 +12,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/external/cris"
 URL="${CRIS_URL:-https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon}"
 log() { printf '[fetch-cris] %s\n' "$*"; }
-est_ogg() { [ -f "$1" ] && [ "$(head -c 4 "$1" | tr -d '\0')" = OggS ]; }
+# Une centaine de ces « .ogg » sont en fait des MP3 ou des WAV : host/son.c regarde
+# le contenu, pas le nom. Une page d'erreur ou un fichier vide, eux, sont refusés.
+est_un_son() {
+  [ -f "$1" ] || return 1
+  case "$(od -An -tx1 -N4 "$1" | tr -d ' \n')" in
+    4f676753|52494646|494433*|ff[ef]*) return 0 ;; # OggS, RIFF, ID3, trame MPEG
+    *) return 1 ;;
+  esac
+}
 
 # Comme PokemonCries.All : les espèces, puis les formes.
 ids="$({ seq 1 649; seq 10001 10024; } | sed 's,^,legacy/,') $({ seq 1 1025; seq 10001 10326; } | sed 's,^,latest/,')"
@@ -22,7 +30,7 @@ config="$DEST/telechargements.txt"
 n=0
 for id in $ids; do
   f="$DEST/ogg/$id.ogg"
-  est_ogg "$f" && continue
+  est_un_son "$f" && continue
   rm -f "$f"
   printf 'url = "%s/%s.ogg"\noutput = "%s"\n' "$URL" "$id" "$f" >> "$config"
   n=$((n + 1))
@@ -35,7 +43,7 @@ fi
 rm -f "$config"
 
 manquants=
-for id in $ids; do est_ogg "$DEST/ogg/$id.ogg" || manquants="$manquants $id"; done
+for id in $ids; do est_un_son "$DEST/ogg/$id.ogg" || manquants="$manquants $id"; done
 [ -z "$manquants" ] || { echo "ERREUR : cris absents ou illisibles :$manquants" >&2; exit 1; }
 python3 "$ROOT/tools/pack-assets.py" "$DEST/ogg" "$DEST/cris.pak"
 log "external/cris/cris.pak prêt"
