@@ -49,18 +49,30 @@ public static partial class Programme
         if (PkProbe.Out.OnMono) PkProbe.Native.Chauffer(1);
 
         var modele = services.GetRequiredService<SavePickerViewModel>();
-        // Le lecteur de saves travaille sur son fil : celui de l'interface prépare les pages.
-        Avance.Pages(services, contexte);
-        Attendre(() => { Avance.Tour(true); return !modele.IsBusy; }, 120_000);
+        Attendre(() => !modele.IsBusy, 120_000);
         Calmer("accueil", 30_000);
         Etape("etagere_prete", t);
         Avance.Save(services);
+        // Après l'étagère, et non pendant : les pages la retardaient de 1,5 s (run 59).
+        Avance.Pages(services, contexte);
         PkProbe.Out.Log($"accueil : {modele.Groups.Count} jeu(x), {modele.Saves.Count} save(s) ({modele.Status})");
         Ecran.Capturer("accueil-1.png");
-        if (args.Contains("--boutons")) Rejouer(args);
+        if (args.Contains("--boutons"))
+        {
+            Pages();
+            Rejouer(args);
+        }
         else Scenario(modele);
         if (args.Contains("--libre")) Libre();
         return 0;
+    }
+
+    /// <summary>Le scénario mesure ce que voit un joueur qui a regardé l'accueil quelques secondes.</summary>
+    private static void Pages()
+    {
+        long t = Stopwatch.GetTimestamp();
+        while (!Avance.Finie && Vite.Ms(t) < 30_000) if (!Tour().Dessinee) Thread.Sleep(4);
+        PkProbe.Out.Log($"pages {(Avance.Finie ? "pretes" : "PAS pretes")} apres {Vite.Ms(t):F0} ms de plus");
     }
 
     private static void Scenario(SavePickerViewModel modele)
@@ -89,6 +101,7 @@ public static partial class Programme
             Calmer("bienvenue finie", 10_000);
             Verifier(!modele.ShowWizard, "bienvenue");
         }
+        Pages();
         Verifier(modele.Groups.Count > 0, "cartouches");
         Verifier(Tenter(SavesGardees, "saves gardees"), "saves gardees");
         Verifier(Tenter(ListeAllongee, "liste allongee puis defilee"), "liste allongee puis defilee");
@@ -114,6 +127,17 @@ public static partial class Programme
             Calmer("boites", 60_000);
             Verifier(Devant is BoxBrowserPage, "ouvrir les boites");
             Ecran.Capturer($"accueil-4-boites-{tour}.png");
+            if (tour == 2)
+            {
+                // Une carte de l'équipe soulevée, 225 ms par image au run 59 ; Rond la repose sans rien écrire.
+                Jouer("vers l'equipe", 1, PadButton.L);
+                Calmer("equipe", 2_000);
+                Jouer("soulever", 1, PadButton.A);
+                Cadence("equipe, carte soulevee", 0);
+                Ecran.Capturer("accueil-5-equipe.png");
+                Jouer("reposer", 1, PadButton.B);
+                Calmer("reposer", 2_000);
+            }
             Revenir($"boites, tour {tour}");
         }
         Memoire("les deux tours");
@@ -133,10 +157,11 @@ public static partial class Programme
         void Revenir(string nom)
         {
             // Le premier appui peut fermer un message : le parc raconte ce qui s'est passé en l'absence du joueur.
-            for (int appui = 0; appui < 3 && Devant is not HomePage; appui++)
+            // Trois appuis n'ont pas suffi au run 59 : un appui finit la phrase, le suivant la ferme, et une annonce peut suivre.
+            for (int appui = 0; appui < 12 && Devant is not HomePage; appui++)
             {
                 Jouer($"retour ({nom})", 1, PadButton.B);
-                Attendre(() => Devant is HomePage, 5_000);
+                Attendre(() => Devant is HomePage, 2_000);
             }
             Calmer("retour", 15_000);
             Verifier(Devant is HomePage, $"retour a l'accueil ({nom})");

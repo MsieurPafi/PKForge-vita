@@ -10,6 +10,7 @@
 // HomePage.PrebuildParkAsync). La vraie page est toujours construite à l'ouverture.
 using System.Diagnostics;
 using System.Reflection;
+using PKForge.App.Services;
 using PKForge.App.ViewModels;
 using PKForge.App.Views;
 using PKForge.Chrome;
@@ -23,7 +24,9 @@ public static class Avance
     // PKPROBE_AVANCE=0 : pour comparer.
     private static readonly bool Refusee = Environment.GetEnvironmentVariable("PKPROBE_AVANCE") == "0";
 
-    /// <summary>L'accueil est affiché, l'étagère se remplit encore.</summary>
+    public static bool Finie => s_pages.Count == 0;
+
+    /// <summary>L'étagère est prête : les pages se construisent quand le joueur ne fait rien.</summary>
     public static void Pages(IServiceProvider services, IMauiContext contexte)
     {
         if (Refusee) return;
@@ -51,6 +54,7 @@ public static class Avance
                 SaveDexDigest.Read(session);
                 session.GetTrainer();
                 PkProbe.Out.Log($"avance : premiere save ouverte a part en {Vite.Ms(t):F0} ms");
+                Cri();
             }
             catch (Exception e)
             {
@@ -58,6 +62,30 @@ public static class Avance
                 PkProbe.Out.Log($"avance : {e.GetType().Name} {e.Message}");
             }
         }, 1024 * 1024) { IsBackground = true, Name = "avance" }.Start();
+    }
+
+    /// <summary>
+    /// Un cri téléchargé puis ouvert, sans être joué : le premier du run 59 a figé le parc 2 s
+    /// (la liste de cris.pak, et 154 méthodes compilées). Par la vraie méthode de PKForge, dans un
+    /// dossier à part.
+    /// </summary>
+    private static void Cri()
+    {
+        if (PokemonCries.Resolve(25, 0, 0, CryStyle.Latest) is not { } cri || !CrisLivres.Est(cri.Url) || CrisLivres.Current.NetworkAccess != NetworkAccess.Internet) return;
+        long t = Stopwatch.GetTimestamp();
+        string chemin = Path.Combine(FileSystem.CacheDirectory, "avance.ogg");
+        var charger = typeof(CryService).GetMethod("DownloadAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (charger?.Invoke(new CryService(), [cri, chemin, CancellationToken.None]) is not Task<bool> tache || !tache.GetAwaiter().GetResult())
+        {
+            PkProbe.Out.Log("ERREUR : avance, cri non charge");
+            return;
+        }
+        var lecteur = new Android.Media.MediaPlayer();
+        lecteur.SetDataSource(chemin);
+        lecteur.Prepare();
+        lecteur.Release();
+        File.Delete(chemin);
+        PkProbe.Out.Log($"avance : cri charge a part en {Vite.Ms(t):F0} ms");
     }
 
     private static readonly Queue<Action> s_pages = new();
@@ -69,7 +97,7 @@ public static class Avance
         if (s_pages.Count == 0) return;
         if (!auRepos) { s_calme = 0; return; }
         if (s_calme == 0) s_calme = Stopwatch.GetTimestamp();
-        if (Vite.Ms(s_calme) < 250) return;
+        if (Vite.Ms(s_calme) < 400) return;
         s_pages.Dequeue()();
         s_calme = 0;
     }
