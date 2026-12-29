@@ -102,8 +102,41 @@ public static class Avance
             PkProbe.Out.Log("ERREUR : avance, PadMenu.IconOf introuvable");
             return;
         }
-        foreach (var e in PksmIconCatalog.Entries) icone.Invoke(null, [e.Name]);
+        SKImage? Une(string nom) => (SKImage?)icone.Invoke(null, [nom]);
+        s_repetition = [.. MenuPokemon.Select(l => new PadMenuLine(l.Texte, l.Detail, Une(l.Icone)))];
+        foreach (var e in PksmIconCatalog.Entries) Une(e.Name);
         PkProbe.Out.Log($"avance : {PksmIconCatalog.Entries.Count} icones de menu a part en {Vite.Ms(t):F0} ms");
+    }
+
+    // Les lignes du menu d'un Pokémon (BoxBrowserPage.ShowMonActionsAsync). Une ligne qui
+    // changerait de texte coûterait seulement ses lettres à la première ouverture.
+    private static readonly (string Texte, string Icone, string? Detail)[] MenuPokemon =
+    [
+        ("Summary", "info", null), ("Compare with…", "info", null), ("Edit", "editor", null), ("Evolve…", "evolve", null),
+        ("Send to Poképark", "park", "It stays in this save too."), ("Set as widget partner", "park", "Shown by the home-screen widget."),
+        ("Move", "move", null), ("Duplicate", "copy", "Into the next empty slot."), ("Send to Bank", "bank", "It leaves this save."),
+        ("Copy to Bank", "copy", "The original stays here."), ("Send to another game…", "send", "It leaves this save."),
+        ("Export .pk file", "export", null), ("Show as Showdown set", "script", null), ("Show as QR code", "qr", "Its Showdown set."),
+        ("Show as .pk QR", "qr", "To scan with PKForge."), ("RNG / IVs", "dice", null), ("Lock / Unlock release", "padlock", null),
+        ("Release", "release", null), ("Release to the Wilds", "release", "It may visit your Poképark."),
+    ];
+    private static volatile PadMenuLine[]? s_repetition;
+
+    /// <summary>
+    /// Ce menu dessiné une fois au GPU, sans l'afficher : ses lettres et ses icônes restent dans
+    /// les caches de Skia. Son premier affichage prenait 1 s au run 66.
+    /// </summary>
+    private static void Repeter(PadMenuLine[] lignes)
+    {
+        long t = Stopwatch.GetTimestamp();
+        var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur);
+        Ecran.Repeter(canvas =>
+        {
+            // Le haut puis le bas de la liste.
+            foreach (int rangee in (int[])[0, 4])
+                PadMenuPaint.Paint(canvas, info, new PadMenuScene("POKeMON", null, lignes, 2, 0, rangee, "Back"), BoxBrowserPage.PixelTypeface());
+        });
+        PkProbe.Out.Log($"avance : menu d'un Pokemon repete en {Vite.Ms(t):F0} ms");
     }
 
     private static readonly Queue<Action> s_pages = new();
@@ -112,6 +145,7 @@ public static class Avance
     /// <summary>À chaque tour de boucle : construit la page suivante si l'accueil est au repos.</summary>
     public static void Tour(bool auRepos)
     {
+        if (s_repetition is { } lignes) { s_repetition = null; s_pages.Enqueue(() => Repeter(lignes)); }
         if (s_pages.Count == 0) return;
         if (!auRepos) { s_calme = 0; return; }
         if (s_calme == 0) s_calme = Stopwatch.GetTimestamp();

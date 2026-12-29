@@ -1,13 +1,28 @@
 # Journal
 
-## Prochain run (66) — défilement de la fiche, suite, et premier menu
+## Prochain run (67) — défilement rapide, et premier menu d'un Pokémon
 
-Un lancement sur la deuxième Vita, par-dessus le run 65. À demander à Côme avant.
+Un lancement sur la deuxième Vita, par-dessus le run 66. À demander à Côme avant.
 
 - **À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`.
-- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : … moyenne …` nettement sous les 50,6 ms du run 65, avec « positions » sous 3 ms ; `avance : 129 icones de menu a part` ; au premier START sur un Pokémon, plus de `travail en file` de 660 ms.
-- **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement.
-- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? Le premier menu d'un Pokémon (START) s'ouvre-t-il plus vite ?
+- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : les 20 dernieres, 1 copies du fond`, nettement sous les 37,2 ms du run 66 ; `avance : menu d'un Pokemon repete` ; `menu du Pokemon, fois 1 : ouvert en …` proche de `fois 2`, et « entree d'une fenetre » sous les 389 ms de préparation du run 66.
+- **Signes d'échec :** `ERREUR` ou `veille` ; plus de deux copies du fond pour un geste ; une partie de l'écran figée ou fausse pendant ou après un défilement (la copie du fond).
+- **Questions pour Côme :** la fiche saccade-t-elle encore quand tu vas vite ? Le menu START s'ouvre-t-il plus vite ?
+
+## 29/12/2026 — Run console 66 : défilement à 27 images par seconde
+
+Un lancement sur la deuxième Vita, par-dessus le run 65. 175,6 s, 6 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
+
+- **Côme :** défilement « infiniment mieux », mais « ça saccade un poil quand je vais vite ». Le menu START ne s'ouvre « pas vraiment plus vite ».
+- **Défilement :** 37,2 ms par image au lieu de 50,6. Positions 1,3 ms (14,4). Suite : D54.
+- **Premier menu :** le travail en file passe de 661 à 68 ms, mais l'image prend 958 ms : première mise en page de la fiche (227), toiles (122), préparation de l'entrée (389 : lettres et icônes jamais dessinées), puis l'entrée elle-même (169). `Avance` dessine maintenant ce menu une fois au GPU, sans l'afficher. Le scénario l'ouvre deux fois et note les durées.
+- **JIT :** 110 méthodes. **Mémoire :** 36 Mo libres à la fin.
+
+```
+fiche au doigt : 39 images, moyenne 37.2 ms = mise en page 0.0 + positions 1.3 + toiles 2.5 + dessin 16.7 + affichage 16.6
+[  96412.9] entree d'une fenetre : 389 ms de preparation (peindre 158, flush 157, envoi et copie 70, 0 methodes compilees), puis 5 images en 169 ms
+[  96447.2]   tour lent de 1069 ms (1 appuis, 111 ms de code de PKForge, 68 ms de travail en file, 0 methodes compilees), dont l'image : 958.3 ms
+```
 
 ## 29/12/2026 — Run console 65 : la fiche défile encore lentement
 

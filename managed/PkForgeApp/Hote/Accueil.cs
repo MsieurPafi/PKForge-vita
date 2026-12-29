@@ -141,6 +141,19 @@ public static partial class Programme
                 Jouer("vers la fiche", 2, PadButton.Right, PadButton.Left);
                 Calmer("fiche", 1_000);
                 Defilement("fiche au doigt", new(760, 430));
+                // Le menu d'un Pokémon : 1 s à sa première ouverture au run 66.
+                for (int fois = 1; fois <= 2; fois++)
+                {
+                    int avant = Fenetres();
+                    long appui = Stopwatch.GetTimestamp();
+                    Jouer($"menu du Pokemon, fois {fois}", 1, PadButton.Start);
+                    Attendre(() => Fenetres() > avant, 5_000);
+                    PkProbe.Out.Log($"menu du Pokemon, fois {fois} : ouvert en {Vite.Ms(appui):F0} ms");
+                    Verifier(Fenetres() > avant, "menu du Pokemon");
+                    Calmer("menu", 1_000);
+                    Jouer("fermer le menu", 1, PadButton.B);
+                    Attendre(() => Fenetres() == avant, 5_000);
+                }
             }
             Revenir($"boites, tour {tour}");
         }

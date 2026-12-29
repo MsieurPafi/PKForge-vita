@@ -481,4 +481,13 @@
 - **Choix :** la seconde. Une vue défilante a un `_glissement` en pixels entiers, ajouté à la matrice de ses enfants. Leur rectangle ne change plus, leurs peintures restent. Une garde contient donc aussi ce qui est hors de l'écran. Un nœud à demi transparent, aplati au CPU, suit le défilement s'il tient dans l'écran.
 - **Vérifié en G0 :** 13 à 25 vues redessinées par image au lieu de 95. Captures identiques au pixel près, pendant et après le défilement. Un bouton de la fiche défilée répond au bon endroit. `ACCUEIL: OK`.
 - **Run 65 :** 50,6 ms par image quand la fiche défile (dessin 17, affichage 16,7, positions 14,4, toiles 2,6). Trop encore. Le temps restant vient de `Positionner`, qui relisait les propriétés MAUI de chaque vue de la fiche, et d'une peinture gardée qui contient maintenant toute la fiche, visible ou non.
-- **Suite :** quand un parent n'a fait que défiler, `Decaler` ajoute l'écart aux places connues sans rien relire. Les peintures gardées ont un index des zones (`BeginRecording(…, useRTree)`) : Skia ne rejoue que ce qui touche l'écran. Captures identiques au pixel près en G0. À mesurer sur la console.
+- **Suite :** quand un parent n'a fait que défiler, `Decaler` ajoute l'écart aux places connues sans rien relire. Les peintures gardées ont un index des zones (`BeginRecording(…, useRTree)`) : Skia ne rejoue que ce qui touche l'écran. Captures identiques au pixel près en G0. Run 66 : 37,2 ms par image, positions 1,3, mais dessin et affichage toujours à 17 chacun.
+
+## D54 — Pendant un défilement, garder le reste de l'écran en texture
+
+- **Contexte :** au run 66, la fiche défile à 27 images par seconde et saccade « un poil » quand Côme va vite. Sans tampon gardé d'une image à l'autre (D37), chaque image repeint aussi la grille des boîtes et ses sprites, qui ne bougent pas.
+- **Options :** une texture de rendu, refusée par le pilote (run 45) ; un tampon d'affichage conservé, que PVR_PSP2 ne promet pas ; la copie de l'écran en texture, qui sert déjà à l'entrée des fenêtres (D37).
+- **Choix :** la copie (`Hote/Decor.cs`). Après quatre images d'un même défilement, l'écran est copié une fois, environ 66 ms. Les images suivantes posent cette copie et ne peignent que la vue qui défile. Toute autre zone abîmée rend la copie caduque. Au plus une copie par seconde.
+- **Contrepartie :** une toile animée hors de la vue (la carte de l'équipe, toutes les 45 ms) attend la fin du défilement, 200 ms après le dernier mouvement. Sinon la copie serait refaite sans arrêt.
+- **Vérifié en G0 :** avec `PKPROBE_UI_VERIFIER`, chaque image posée sur la copie est comparée à l'écran entièrement repeint : 232 images, aucune différence. `PKPROBE_UI_FOND=0` coupe la copie.
+- **État :** à mesurer sur la console, ligne `fiche au doigt : les 20 dernieres`.

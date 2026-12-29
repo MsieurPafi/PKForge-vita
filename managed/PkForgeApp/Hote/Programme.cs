@@ -426,6 +426,8 @@ public static partial class Programme
         Calmer(nom, 3_000);
         if (images.Count == 0) { PkProbe.Out.Log($"{nom} : rien n'a defile"); return; }
         Decrire($"{nom} : {images.Count} images, moyenne", Moyenne(images));
+        // Les images d'après la copie du fond (Decor.cs) : la vitesse d'un défilement qui dure.
+        if (images.Count > 20) Decrire($"{nom} : les 20 dernieres, {Decor.Copies} copies du fond, {Ecran.FondsVerifies} images verifiees, moyenne", Moyenne(images[^20..]));
     }
 
     /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>

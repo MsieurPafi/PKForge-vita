@@ -88,10 +88,13 @@ public static class Ecran
         SurToile?.Invoke($"{(vue as Element)?.Parent?.GetType().Name}/{vue.Frame.Width:F0}x{vue.Frame.Height:F0}", ms);
     }
 
+    /// <summary>Ce qui peut être abîmé : l'écran, ou la vue défilante dont on place les enfants.</summary>
+    public static SKRect Limite { get; set; } = new(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur);
+
     /// <summary>Note une zone à redessiner. Deux zones qui se touchent n'en font qu'une.</summary>
     public static void Abimer(SKRect zone)
     {
-        zone.Intersect(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+        zone.Intersect(Limite);
         if (zone.IsEmpty || zone.Width <= 0 || zone.Height <= 0) return;
         zone = new SKRect(MathF.Floor(zone.Left), MathF.Floor(zone.Top), MathF.Ceiling(zone.Right), MathF.Ceiling(zone.Bottom));
         for (int i = Zones.Count - 1; i >= 0; i--)
@@ -131,8 +134,12 @@ public static class Ecran
             Racine.Positionner(0, 0, SKMatrix.Identity, false);
             if (Noeud.Verifier > 0 && ++s_verifs % Noeud.Verifier == 0) Racine.Comparer(DeviceDisplay.Largeur / d, HauteurUtile / d);
         }
-        foreach (var noeud in ASalir) noeud.NoterContenu();
-        ASalir.Clear();
+        ASalir.RemoveAll(noeud =>
+        {
+            if (Decor.Retarder(noeud)) return false;
+            noeud.NoterContenu();
+            return true;
+        });
         // Seulement une image qui changerait : l'écran au repos reste au repos.
         if (ToutRedessiner && Zones.Count > 0) Abimer(new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
         double positions = Vite.Ms(t1);
@@ -145,12 +152,12 @@ public static class Ecran
         long t2 = Stopwatch.GetTimestamp();
         foreach (var zone in zones) Racine.RefaireToiles(zone);
         double toiles = Vite.Ms(t2);
-        if (!AvecTextures) zones = [new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
-
         long t3 = Stopwatch.GetTimestamp();
+        bool seul = _gr is not null && !AvecTextures && !ToutRedessiner && Animes.Count == 0 && !Transition.Attendue;
         if (_gr is not null) Transition.Jouer(_gr, _scene.Canvas);
         var canvas = _scene.Canvas;
         canvas.RestoreToCount(1); // une erreur a pu couper l'image d'avant
+        if (!AvecTextures) zones = [Decor.Commencer(canvas, zones, seul) ?? new SKRect(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur)];
         float surface = 0;
         foreach (var zone in zones)
         {
@@ -162,6 +169,7 @@ public static class Ecran
             canvas.Restore();
         }
         if (AvecTextures) _ecran.Canvas.DrawSurface(_scene, 0, 0);
+        if (surface < DeviceDisplay.Largeur * DeviceDisplay.Hauteur && !AvecTextures && Noeud.Verifier > 0) VerifierFond();
         double dessin = Vite.Ms(t3);
 
         long t4 = Stopwatch.GetTimestamp();
@@ -169,6 +177,7 @@ public static class Ecran
         {
             _gr.Flush();
             _gr.Submit(false);
+            Decor.Finir(_gr);
             PkProbe.Native.GpuSwap();
         }
         else if (PkProbe.Out.OnMono)
@@ -180,6 +189,32 @@ public static class Ecran
         // Lissé : une seule image longue (premier passage) ne ralentit pas les décorations.
         DerniereMs += (Math.Min(bilan.TotalMs, 200) - DerniereMs) / 4;
         return bilan;
+    }
+
+    /// <summary>L'image posée sur la copie du fond doit être celle qu'on aurait en repeignant tout.</summary>
+    private static void VerifierFond()
+    {
+        var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using SKBitmap avec = new(info), sans = new(info);
+        _gr!.Flush();
+        _ecran.ReadPixels(info, avec.GetPixels(), avec.RowBytes, 0, 0);
+        _ecran.Canvas.Clear(SKColors.Black);
+        Racine.Dessiner(_ecran.Canvas, new SKRect(0, 0, info.Width, info.Height));
+        _gr.Flush();
+        _ecran.ReadPixels(info, sans.GetPixels(), sans.RowBytes, 0, 0);
+        if (!avec.GetPixelSpan().SequenceEqual(sans.GetPixelSpan())) PkProbe.Out.Log("ERREUR : fond garde, image differente");
+        FondsVerifies++;
+    }
+    public static int FondsVerifies { get; private set; }
+
+    /// <summary>Dessine sans afficher : l'image suivante repeint tout l'écran.</summary>
+    public static void Repeter(Action<SKCanvas> peindre)
+    {
+        if (_gr is null || AvecTextures) return;
+        _ecran.Canvas.RestoreToCount(1);
+        peindre(_ecran.Canvas);
+        _gr.Flush();
+        _gr.Submit(false);
     }
 
     /// <summary>Une capture était noire : le scénario a échoué, même s'il va au bout.</summary>

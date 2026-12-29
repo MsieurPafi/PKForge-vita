@@ -20,6 +20,9 @@ public static class Transition
     // PKPROBE_UI_TRANSITION=0 : fenêtres sans animation, si la copie de l'écran gênait le pilote.
     private static bool s_refusee = Environment.GetEnvironmentVariable("PKPROBE_UI_TRANSITION") == "0";
 
+    /// <summary>Une entrée attend d'être jouée.</summary>
+    public static bool Attendue => s_demandee is not null;
+
     /// <summary>La fenêtre absente de l'image en cours de dessin.</summary>
     public static Noeud? Cachee { get; private set; }
 
@@ -84,8 +87,16 @@ public static class Transition
         gr.Flush();
         double vider = Vite.Ms(t);
         gr.Submit(false);
-        uint texture = PkProbe.Native.GpuCopyScreen(l, h);
+        var photo = Copier(gr);
         s_detail = $"peindre {peindre:F0}, flush {vider - peindre:F0}, envoi et copie {Vite.Ms(t) - vider:F0}, {PkProbe.Native.JitCount() - jit} methodes compilees";
+        return photo;
+    }
+
+    /// <summary>L'écran en cours de dessin, déjà envoyé au GPU, dans une texture neuve. Rien si le pilote refuse.</summary>
+    public static SKImage? Copier(GRContext gr)
+    {
+        int l = DeviceDisplay.Largeur, h = DeviceDisplay.Hauteur;
+        uint texture = PkProbe.Native.GpuCopyScreen(l, h);
         gr.ResetContext();
         if (texture == 0) return null;
         using var dos = new GRBackendTexture(l, h, false, new GRGlTextureInfo(0x0DE1, texture, 0x8058));

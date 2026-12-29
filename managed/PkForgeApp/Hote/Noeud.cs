@@ -237,6 +237,7 @@ public sealed partial class Noeud : IViewHandler
         if (nx == _defilX && ny == _defilY) return;
         (_defilX, _defilY) = (nx, ny);
         ((ScrollView)Vue).SetScrolledPosition(nx, ny);
+        Decor.Defiler(this);
         Repositionner();
         Salir();
     }
@@ -503,11 +504,15 @@ public sealed partial class Noeud : IViewHandler
         // Un défilement est une translation : les enfants gardent leurs pixels, donc leurs peintures.
         _glissement = Vue is IScrollView ? new SKPointI((int)Math.Round(_defilX * d), (int)Math.Round(_defilY * d)) : default;
         var dedans = _glissement == default ? monde : SKMatrix.Concat(monde, SKMatrix.CreateTranslation(-_glissement.X, -_glissement.Y));
+        // Hors d'une vue défilante, ses enfants n'abîment rien : elle les rogne.
+        var limite = Ecran.Limite;
+        if (Vue is IScrollView) Ecran.Limite = SKRect.Intersect(limite, propre);
         foreach (var enfant in Enfants)
         {
             var e = enfant.Positionner(x0, y0, dedans, sale);
             if (!e.IsEmpty) _etendue.Union(e);
         }
+        Ecran.Limite = limite;
         if (Rogne) _etendue = SKRect.Intersect(_etendue, propre);
         if (nouvelle && Vue.Opacity < 1 && Fondu) Transition.Demander(this);
         return _etendue;
