@@ -1,19 +1,30 @@
 # Journal
 
-## 29/12/2026 — Prochain run (62) : plus de mémoire, et un log qui nomme ce qui bloque
+## 29/12/2026 — Run console 62 : 38 Mo de mémoire libre, plus de blocage de 3 à 4 s
 
-**À déployer** sur la deuxième Vita (10.0.0.22), par-dessus le run 61 : l'eboot, les .dll de l'app, `chauffe.txt` et `app.txt`. Un lancement, puis Côme joue quelques minutes.
+Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 61. 281 s, 46 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` a gardé son sha256. Commit 108f29e.
 
-**Ce qu'on doit voir :**
-- `gpu : tas de la libc de Sony, 64 Mo au plus, 8 Mo au depart`, puis environ 58 Mo libres au lieu de 34 ;
-- `memoire : tas de la libc de Sony, forme …`, l'usage réel du pilote ;
-- `ACCUEIL: OK`, première image vers 12 s ;
-- pendant le jeu, `acces lent` et `travail en file` avant les « tour lent » de plusieurs secondes. Refaire Croix sur un Pokémon du parc, et écrire une save.
+| | Run 61 | Run 62 |
+|---|---|---|
+| Première image, depuis le lancement | 11,8 s | 11,3 s |
+| Mémoire principale libre à la fin | 6 Mo | 38 Mo |
+| Mémoire de l'app, au plus haut | 146 Mo (558 s) | 125 Mo (281 s) |
+| Croix sur un Pokémon du parc | un blocage de 3,8 s | aucun tour lent autour du cri |
+| Save écrite | un tour de 4,1 s ensuite | 0,46 s |
+| Tour le plus lent | 4,1 s | 1,15 s |
 
-**Ce qui signalerait un échec :**
-- écran noir ou erreur du pilote avant `premiere_image` : relancer avec `PKPROBE_TAS_SONY=32` dans `app.txt` (D49) ;
-- `ERREUR : plus de place`, ou la mémoire libre qui tombe sous 5 Mo ;
-- `malloc_stats_fast … refusee` : sans danger, l'usage du pilote reste inconnu.
+- **D49 est validé.** Le tas de la libc de Sony grandit à la demande et le pilote s'en contente.
+- **Les blocages ne sont pas revenus**, donc leur cause reste inconnue. La partie était deux fois plus courte et moins chargée : ce n'est pas une preuve qu'ils ont disparu.
+- **Les tours de 0,3 à 1 s** restants viennent surtout du premier dessin d'une fenêtre (« dessin » 300 à 500 ms).
+- **Retour de Côme :** Croix dans le parc « fonctionne bien ». Un carré vide en bas à gauche : le portrait du Pokémon, que PKForge télécharge chez PMDCollab. Sans réseau, il manque.
+- **Save :** les attaques changées sur un Pokémon de l'équipe sont dans `emerald.out.sav`.
+
+```
+[    131.3] gpu : tas de la libc de Sony, 64 Mo au plus, 8 Mo au depart
+[    193.3] gpu : module vs0:sys/external/libc.suprx -> 0x8002d013 (status 0)
+[ 253262.3] save ecrite dans emerald.out.sav (131072 octets), original intact
+[ 281308.2] memoire : libre principale 38.0 Mo, CDRAM 66.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
 
 ## 29/12/2026 — Run console 61 : plus d'app figée, première fois en 3.60
 

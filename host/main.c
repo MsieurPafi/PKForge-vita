@@ -91,7 +91,7 @@ int _newlib_heap_size_user = 200 * 1024 * 1024;
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
 // Tas de la libc de Sony, dont se sert le pilote (D49) : 64 Mo au plus, pris au
-// fur et à mesure. host/gpu.c peut changer ces valeurs avant de la charger.
+// fur et à mesure. Lus par le système au chargement de l'eboot (run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
 unsigned int sceLibcHeapExtendedAlloc = 1;

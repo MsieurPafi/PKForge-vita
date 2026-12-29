@@ -76,25 +76,22 @@ load_module (const char *path)
 	return id < 0 ? -1 : 0;
 }
 
-// Tas de la libc de Sony (D49, main.c). Il se règle avant de charger la libc :
-// PKPROBE_TAS_SONY=32 revient à un tas fixe de 32 Mo, réservé d'un coup.
-extern unsigned int sceLibcHeapSize, sceLibcHeapInitialSize, sceLibcHeapExtendedAlloc;
-// Import faible : la libc de Sony n'est pas chargée quand l'eboot démarre.
+// Tas de la libc de Sony (D49, main.c). Comme l'eboot en importe une fonction,
+// le système la charge avant main, avec les réglages de main.c (run 62) : la
+// charger ici rend alors « déjà chargée », ce qui convient.
+extern unsigned int sceLibcHeapSize, sceLibcHeapInitialSize;
 int malloc_stats_fast (void *stats);
 static int g_sony_libc;
 
 static void
 load_sony_libc (void)
 {
-	const char *fixe = getenv ("PKPROBE_TAS_SONY");
-	int mo = fixe ? atoi (fixe) : 0;
-	if (mo > 0) {
-		sceLibcHeapSize = sceLibcHeapInitialSize = (unsigned) mo << 20;
-		sceLibcHeapExtendedAlloc = 0;
-	}
-	probe_log ("gpu : tas de la libc de Sony, %u Mo %s, %u Mo au depart", sceLibcHeapSize >> 20,
-		sceLibcHeapExtendedAlloc ? "au plus" : "fixes", sceLibcHeapInitialSize >> 20);
-	g_sony_libc = load_module ("vs0:sys/external/libc.suprx") == 0;
+	int status = 0;
+	const unsigned deja = 0x8002d013;
+	unsigned id = sceKernelLoadStartModule ("vs0:sys/external/libc.suprx", 0, NULL, 0, NULL, &status);
+	g_sony_libc = (int) id >= 0 || id == deja;
+	probe_log ("gpu : libc de Sony -> 0x%08x%s, tas de %u Mo au depart, %u au plus", id,
+		id == deja ? " (deja chargee)" : "", sceLibcHeapInitialSize >> 20, sceLibcHeapSize >> 20);
 }
 
 // Ce que le pilote utilise vraiment de ce tas. La forme de la réponse n'est pas
