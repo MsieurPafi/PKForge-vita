@@ -1,4 +1,3 @@
-AC=--cut
 Microsoft.Maui.Controls.HybridWebView::EvaluateJavaScriptAsync
 Microsoft.Maui.Controls.HybridWebView::InvokeJavaScriptAsync
 Microsoft.Maui.Controls.VisualTypeConverter::ScanAllAssemblies

@@ -101,3 +101,30 @@ extern "C" int32_t SystemNative_GetSpaceInfoForMountPoint(const char*, Espace* e
   *e = {(uint64_t)i.free_size, (uint64_t)i.free_size, (uint64_t)i.max_size};
   return 0;
 }
+
+// Pas de réseau sur la Vita (comme managed/PkForgeApp/Reseau.cs) : chaque appel échoue, avec un message.
+struct Dn2CppHttp2Call { int vide; };
+#define H(type, nom, args, val) extern "C" type dn2cpp_http2_call_##nom args { return val; }
+extern "C" Dn2CppHttp2Call* dn2cpp_http2_call_open(const char*, const char* url, const char* const*, int32_t, int32_t, const uint8_t*,
+    int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) {
+  static Dn2CppHttp2Call appel;
+  probe_log("[systeme] reseau absent : %s", url ? url : "?");
+  return &appel;
+}
+H(int32_t, write, (Dn2CppHttp2Call*, const uint8_t*, int32_t), 0)
+H(int32_t, await_send_drain, (Dn2CppHttp2Call*), 0)
+H(int32_t, wait_headers, (Dn2CppHttp2Call*), 0)
+H(int32_t, status, (Dn2CppHttp2Call*), 0)
+H(int32_t, http_version, (Dn2CppHttp2Call*), 0)
+H(const char*, reason, (Dn2CppHttp2Call*), "")
+H(const char*, error, (Dn2CppHttp2Call*), "There is no network on this device.")
+H(int32_t, header_count, (Dn2CppHttp2Call*), 0)
+H(const char*, header_name, (Dn2CppHttp2Call*, int32_t), "")
+H(const char*, header_value, (Dn2CppHttp2Call*, int32_t), "")
+H(int32_t, read, (Dn2CppHttp2Call*, uint8_t*, int32_t), -1)
+H(int32_t, trailer_count, (Dn2CppHttp2Call*), 0)
+H(const char*, trailer_name, (Dn2CppHttp2Call*, int32_t), "")
+H(const char*, trailer_value, (Dn2CppHttp2Call*, int32_t), "")
+extern "C" void dn2cpp_http2_call_finish_send(Dn2CppHttp2Call*) {}
+extern "C" void dn2cpp_http2_call_abort(Dn2CppHttp2Call*) {}
+extern "C" void dn2cpp_http2_call_free(Dn2CppHttp2Call*) {}

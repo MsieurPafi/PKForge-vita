@@ -16,15 +16,15 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | convertie, jamais lancée |
-| App complète, taille chargée | 84,1 Mo (run 53) | **environ 105 Mo** (estimation) |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, pas encore lancée sur console |
+| App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
 
 1. **Une différence silencieuse trouvée, et corrigeable** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. dn2cpp l'a déjà corrigé, mais pas la version que Radical utilise (voir l'étape 1). La comparaison plus dure en a trouvé cinq autres, dont une qui faussait la signature des saves Soleil et Lune en 32 bits. Toutes sont contournées, mais il peut en rester là où aucun test ne passe.
 2. **PKForge doit être modifié** (JSON par réflexion, `GetAlternateLookup`), contre D34 qui veut ses sources telles quelles.
 3. **Treize méthodes de l'app ne se traduisent pas**, et MAUI fait planter le convertisseur dans son mode normal.
-4. **L'eboot de l'app grossirait**, d'environ 84 à 105 Mo, ce qui mange une bonne partie de la mémoire gagnée.
+4. **L'eboot de l'app grossirait**, de 84 à 117 Mo, ce qui mange une bonne partie de la mémoire gagnée.
 5. **L'outil est jeune** : premier commit en août 2026, presque un seul auteur. Il demande .NET 11 (nous sommes figés sur 10.0.16), et l'ARM 32 bits n'existe que dans le patch de Radical.
 
 ## Ce qui a été utilisé
@@ -137,8 +137,8 @@ Les propres tests de PKForge et de PKHeX, exécutés sous .NET puis sous dn2cpp,
 | Suite | Cas | PC | `qemu-arm` |
 |---|---|---|---|
 | `PKHeX.Core.Tests` | 605 | identique | identique |
-| `PKForge.Engine.Tests` | 2 214 | identique | en cours |
-| `PKForge.Domain.Tests` | 1 926 | identique | en cours |
+| `PKForge.Engine.Tests` | 2 214 | identique | identique |
+| `PKForge.Domain.Tests` | 1 926 | identique | identique |
 | Corpus, octet par octet | 5 104 lignes | identique | identique |
 
 - 14 cas échouent aussi sous .NET dans ce montage (sans ICU, entre autres). Ils échouent de la même façon. Un quinzième cas, `AForeignSession…`, utilise `DispatchProxy` et a été retiré.
@@ -159,6 +159,28 @@ Les propres tests de PKForge et de PKHeX, exécutés sous .NET puis sous dn2cpp,
 `char.IsAsciiHexDigitUpper/Lower` et `DateOnly.ParseExact` n'ont pas de traduction (échec à la conversion) : écrits autrement dans `pkhex.patch`.
 
 **Vitesse sur PC :** de l'ordre de .NET, sauf un test de résistance du Poképark, environ six fois plus lent. Une dizaine d'échantillons de pile y tombent dans `snprintf` (des `float` convertis en texte pour les messages), sans mesure plus fine.
+
+## L'app complète sur PC (29/12/2026) : `R1: OK`
+
+`PkForgeApp` entier (MAUI, SkiaSharp, vues de PKForge, 98 assemblies, 341 073 méthodes) converti, compilé et lancé sur PC, avec Skia au processeur. Le scénario automatique passe en entier : boîtes, éditeur, Tools, menus, déplacement d'un Pokémon, fiche du dresseur, création, évolution, sac.
+
+- **16 captures sur 17 sont identiques au pixel près** à celles de .NET. La 17e (évolution) ne diffère que par les statistiques : la nature du Pokémon créé est tirée au sort. Pour la même raison, `boites.out.sav` n'est pas identique.
+- De `Main` à la première image : 178 ms, contre 1 079 ms sous .NET (JIT). Mémoire du processus en fin de scénario : 268 Mo contre 351.
+
+Ce qu'il a fallu en plus des tests :
+
+| Problème | Effet | Correction |
+|---|---|---|
+| Une suite d'`await` posée sur le fil de l'interface attend que ce fil se bloque sur une tâche ; notre boucle ne le fait jamais | les écritures de save ne finissaient pas, l'app se redessinait sans arrêt | `dn2cpp_sched_pump()` à chaque tour de boucle (`app/app.patch`, `Native.Pomper`) |
+| `Environment.GetEnvironmentVariables()` | exception au démarrage de MAUI | méthode coupée (`app/coupures.txt`), il n'y a rien à lire sur la Vita |
+
+## L'app complète pour la Vita : préparation
+
+- **CoreLib `linux-arm`** au lieu de l'imitation de Windows de Radical : la conversion est la même que sous `qemu-arm`, où tous les tests passent. Il faut environ 60 fonctions système. dn2cpp les fournit (`dn2cpp_system_native.cpp`) et `vita/shim`, déjà éprouvé avec Mono, corrige les chemins et les sémaphores. `coreclr32.patch` permet à dn2cpp de lire cette CoreLib.
+- `docs/dn2cpp/app/hote.cpp` remplace l'hôte Mono. L'écran, les entrées et le cache de shaders de `host/` servent sans changement.
+- **clang pour le code produit :** 15 minutes au lieu de 2 heures avec GCC, parce que l'en-tête fait 230 Mo. Il faut `-fshort-enums -fsigned-char`, comme GCC de VitaSDK.
+- **lld pour le lien :** 20 secondes. Le `ld` de GNU n'avait pas fini après 7 minutes. `--target2=rel` est indispensable, sinon la première exception C++ plante.
+- **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
 ## À quoi cet outil pourrait servir
 

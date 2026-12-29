@@ -38,14 +38,20 @@ target_sources(pkdnapp PRIVATE "${gl_table}")
 add_subdirectory("${PKPROBE_ROOT}/vita/shim" shim)
 separate_arguments(shim_wrap UNIX_COMMAND "${VITA_SHIM_WRAP_FLAGS}")
 target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
-  -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii -Wl,--no-enum-size-warning
+  -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
+  # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
+  # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.
+  -fuse-ld=lld -fno-use-linker-plugin "-Wl,-T,${RADICAL}/hosts/vita/vita_lld.ld" -Wl,--pic-veneer -Wl,--target2=rel
+  -Wl,-z,nocopyreloc -Wl,-z,norelro -Wl,-z,nostart-stop-gc
   "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/pkdnapp.map")
 target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita_runtime dn2cpp_vita_gc vita-shim -Wl,--end-group stdc++ m z
   # pthread en entier : sinon thread_local retombe sur une variable partagée entre les fils.
   -Wl,--whole-archive pthread -Wl,--no-whole-archive ${RADICAL_DN2CPP_SYSTEM_LIBS}
   SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub)
 set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
-vita_create_self(eboot.bin pkdnapp UNSAFE)
+# 7 millions de relocations : 78 Mo dans l'eboot, 13 une fois regroupées.
+include("${RADICAL}/hosts/vita/relpack.cmake")
+radical_vita_packed_self(eboot.bin pkdnapp UNSAFE)
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")  # budget mémoire étendu, comme l'app Mono (D29)
 file(GLOB modules "${PVR}/module/*.suprx")
 set(fichiers "")
