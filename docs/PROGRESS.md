@@ -1,5 +1,19 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : premier essai console de l'app complète, ÉCHEC au démarrage (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement.
+- **Résultat :** l'app s'arrête en 54 ms, avant Main. Aucune image, aucune mesure. Son fil principal est refusé.
+- **Cause :** eboot construit `UNSAFE`. Le noyau refuse alors `SCE_KERNEL_THREAD_ATTR_VM`, que le GC demande pour chaque fil. Trouvée dans les sources de Radical, qui a mesuré ce refus ; le code 0x8002000E n'est pas dans notre journal.
+- **Corrigé :** eboot « safe », erreur de fil explicite, affichage par le processeur si le pilote GPU refuse. Pas encore relancé.
+- La console n'a plus répondu au réseau quelques minutes après la fin de l'app. Côme confirme qu'elle va bien.
+
+```
+[      9.9] memoire : libre principale 119.0 Mo, CDRAM 112.0 Mo, PHYCONT 26.0 Mo ; tas GC 0.0 Mo dont 0.0 libres ; malloc 0.0 Mo (demarrage)
+[     52.7] cpu : 444 MHz (demande 444, retour 0x0)
+[     54.0] ECHEC : pthread_create 11
+```
+
 ## 29/12/2026 — dn2cpp : comparaison plus dure et app complète, hors console (branche `dn2cpp`)
 
 - **Fait :** les 4 745 tests de PKForge et de PKHeX, et 5 104 lignes de comparaison octet par octet, donnent les mêmes résultats que .NET sur PC et sous `qemu-arm`. L'app complète joue son scénario sur PC et sous `qemu-arm` (`R1: OK`). Le paquet Vita est construit (`docs/dn2cpp/app/`), pas encore lancé.

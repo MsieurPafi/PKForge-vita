@@ -3,7 +3,8 @@
 # N'écrit que dans ux0:data/pkdnapp-pkg/ et ux0:data/pkdnapp/ : ni l'app Mono (PKFP00001), ni ux0:data/pkprobe/,
 # ni aucune save de Côme (le scénario travaille sur etude.sav, une save fabriquée).
 # Une seule connexion FTP à la fois : deux figent la Vita.
-# Usage, depuis le dossier du paquet : VITA_IP=<adresse> ./deployer.sh [--sans-installer]
+# Usage, depuis le dossier du paquet : VITA_IP=<adresse> ./deployer.sh [--sans-installer | --sans-donnees]
+#   --sans-donnees : l'app seulement, quand polices et images sont déjà sur la console.
 set -euo pipefail
 cd "$(dirname "$0")"
 IP="${VITA_IP:?adresse de la Vita}"; FTP="ftp://$IP:${VITA_FTP_PORT:-1337}"; CMD="${VITA_CMD_PORT:-1338}"
@@ -18,7 +19,7 @@ envoyer() { # <dossier local> <dossier de la Vita>
 shasum -a 256 -c SHA256 > /dev/null 2>&1 || sha256sum -c SHA256 > /dev/null || { log "ECHEC : paquet abîmé"; exit 1; }
 if [ "${1:-}" != --sans-installer ]; then
   envoyer paquet pkdnapp-pkg
-  envoyer donnees pkdnapp
+  [ "${1:-}" = --sans-donnees ] || envoyer donnees pkdnapp
   log "promote"; commande "promote ux0:data/pkdnapp-pkg" 90
 fi
 curl -sS "$FTP/" -Q "DELE ux0:/data/pkdnapp/log.txt" -o /dev/null 2>/dev/null || true
@@ -30,6 +31,7 @@ for _ in $(seq 90); do
   sleep 10
   curl -sSf "$FTP/ux0:/data/pkdnapp/log.txt" -o resultats/log.txt 2>/dev/null || continue
   if grep -q 'fin : code' resultats/log.txt; then fini=1; break; fi
+  if grep -q 'ECHEC : ' resultats/log.txt; then log "l'app a renoncé"; break; fi
 done
 sleep 3
 for f in log.txt err.txt ui.json ui-1-boite.png ui-2-editeur.png ui-3-boites.png ui-4-tools.png ui-5-menu.png ui-6-pris.png ui-7-pose.png \
@@ -37,5 +39,5 @@ for f in log.txt err.txt ui.json ui-1-boite.png ui-2-editeur.png ui-3-boites.png
   ui-15-evolution.png ui-16-evolue.png ui-17-objets.png; do
   curl -sSf "$FTP/ux0:/data/pkdnapp/$f" -o "resultats/$f" 2>/dev/null || log "$f absent"
 done
-[ "$fini" = 1 ] || { log "ECHEC : pas de fin en 15 min (plantage ? voir ux0:data/*.psp2dmp)"; tail -20 resultats/log.txt 2>/dev/null || true; exit 1; }
+[ "$fini" = 1 ] || { log "ECHEC : pas de fin normale (plantage ? voir ux0:data/*.psp2dmp)"; tail -20 resultats/log.txt 2>/dev/null || true; exit 1; }
 grep -E 'fin : code|R1|ECHEC|ERREUR|REFUSE|premiere_image|total_depuis|memoire :' resultats/log.txt

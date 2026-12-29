@@ -39,6 +39,7 @@ void pkh_keyboard_close(void);
 #include <unistd.h>
 #include <sys/stat.h>
 #include <psp2/appmgr.h>
+#include <psp2/display.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
@@ -154,10 +155,37 @@ EXPORT int32_t Record(void* surface, void* canvas) {
   return 0;
 }
 EXPORT uint32_t GpuCopyScreen(int32_t w, int32_t h) { return gpu_copy_screen(w, h); }
-EXPORT double Present(void*, int32_t, int32_t, int32_t) {
+// Secours, si le pilote GLES refuse l'app : l'image peinte par le processeur, dans deux tampons d'écran.
+EXPORT double Present(void* pixels, int32_t w, int32_t h, int32_t pas) {
+  static uint8_t* tampon[2];
+  static int suivant = -1;
+  double t = ms();
+  if (!pixels || w != 960 || h != 544) { probe_log("ERREUR : Present, image %dx%d", (int)w, (int)h); return -1; }
+  if (suivant == -2) return -1;
+  if (suivant == -1) {
+    for (int i = 0; i < 2; i++) {
+      SceUID bloc = sceKernelAllocMemBlock("ecran", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, 2 * 1024 * 1024, nullptr);
+      void* base = nullptr;
+      int rv = bloc < 0 ? bloc : sceKernelGetMemBlockBase(bloc, &base);
+      if (rv < 0) { probe_log("ERREUR : Present, tampon d'ecran 0x%x", (unsigned)rv); suivant = -2; return -1; }
+      tampon[i] = (uint8_t*)base;
+    }
+    suivant = 0;
+    probe_log("affichage : sans GPU, deux tampons de 960x544");
+  }
+  for (int y = 0; y < h; y++) memcpy(tampon[suivant] + y * 960 * 4, (const uint8_t*)pixels + y * pas, 960 * 4);
+  SceDisplayFrameBuf fb = {};
+  fb.size = sizeof fb;
+  fb.base = tampon[suivant];
+  fb.pitch = 960;
+  fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+  fb.width = 960;
+  fb.height = 544;
+  int rv = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
   static bool dit;
-  if (!dit) { dit = true; probe_log("ERREUR : Present, affichage sans GPU non implemente"); }
-  return -1;
+  if (rv < 0 && !dit) { dit = true; probe_log("ERREUR : sceDisplaySetFrameBuf 0x%x", (unsigned)rv); }
+  suivant ^= 1;
+  return ms() - t;
 }
 #define InputNext pkh_input_next
 #define KeyboardOpen pkh_keyboard_open
@@ -293,11 +321,11 @@ int main() {
   }
   setenv("TZ", "UTC", 1);
   pthread_t t;
-  pthread_create(&t, nullptr, veille, nullptr);
+  if (int rc = pthread_create(&t, nullptr, veille, nullptr)) probe_log("ERREUR : pthread_create de la veille %d", rc);
   pthread_attr_t at;
   pthread_attr_init(&at);
   pthread_attr_setstacksize(&at, 8 * 1024 * 1024);
-  if (int rc = pthread_create(&t, &at, app, nullptr)) { probe_log("ECHEC : pthread_create %d", rc); sceKernelExitProcess(4); }
+  if (int rc = pthread_create(&t, &at, app, nullptr)) { probe_log("ECHEC : pthread_create %d (eboot UNSAFE ?)", rc); sceKernelExitProcess(4); }
   pthread_join(t, nullptr);
   sceKernelExitProcess(5);  // jamais atteint : dn2cpp quitte par _exit
 }

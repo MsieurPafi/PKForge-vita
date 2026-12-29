@@ -53,7 +53,9 @@ target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita
 set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
 # 7 millions de relocations : 78 Mo dans l'eboot, 13 une fois regroupées.
 include("${RADICAL}/hosts/vita/relpack.cmake")
-radical_vita_packed_self(eboot.bin pkdnapp UNSAFE)
+# Jamais UNSAFE : le noyau refuse alors l'attribut VM des fils (0x8002000E), et le GC en a besoin pour les arrêter.
+# C'est ce qui a fait échouer le premier essai console (« pthread_create 11 »).
+radical_vita_packed_self(eboot.bin pkdnapp)
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")  # budget mémoire étendu, comme l'app Mono (D29)
 file(GLOB modules "${PVR}/module/*.suprx")
 set(fichiers "")
