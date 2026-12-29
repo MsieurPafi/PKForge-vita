@@ -173,3 +173,12 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
 - Sur PC : ajouter `dn2cpp_openssl_aes.cpp` de Radical à l'édition de liens, et `-DDN2CPP_GC_BACKEND=upstream`.
 - Pour `qemu-arm` : `-DDN2CPP_USE_HIGHWAY=OFF`. La ligne sur les pointeurs de 64 bits dans `dn2cpp.patch` ne sert qu'à cet essai.
 - MAUI : `--no-shared-generics`, et `--cut Type::Méthode` pour chaque méthode du tableau de l'étape 2.
+
+## Run console préparé : PkProbe en dn2cpp
+
+Après le run 59, un seul lancement. App à part, titre `PKDN00001` ; elle n'écrit que dans `ux0:data/pkdn/`, et lit la save de Côme une fois pour en faire une copie.
+
+- **À lancer :** `./deployer.sh` dans le paquet `pkdn1` (installe, lance, récupère le log, vérifie, et contrôle le sha256 de la save d'origine). Écran noir, l'app se ferme seule.
+- **À voir dans `log.txt` :** `PKDN: OK`, puis `[hote] memoire a la fin`. `verifier.sh` doit dire IDENTIQUE pour `etude.sav`, les formats et les saves écrites.
+- **À comparer au run 36** (Mono + AOT, 333 MHz) : 15,1 s au total, première légalité 3,8 s, `SaveEngine.Open` 3,6 s, environ 137 Mo. Attendu ici : 31,8 Mo d'eboot, et une trentaine de Mo de tas.
+- **Échec :** un `.psp2dmp`, pas de fin de log en 200 s, une ligne `EXCEPTION` ou `non implemente`, ou une différence avec l'oracle.
