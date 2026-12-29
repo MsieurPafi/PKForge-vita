@@ -1,0 +1,217 @@
+From a0374781a8f173ba42e7051edf1d7405e6db7519 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 11:51:18 +0000
+Subject: [PATCH] =?UTF-8?q?Pok=C3=A9park=20:=20dessiner=20la=20vue=20large?=
+ =?UTF-8?q?=20sans=20passer=20par=20une=20petite=20image?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Dézoomé sur un écran de 960x544, le monde fait 962x546 pixels, peints au CPU
+puis envoyés à la carte graphique à chaque image : 4 images par seconde sur la
+Vita. Au-delà de 100 000 pixels, le monde est dessiné droit sur la toile. Les
+278 morceaux du décor sont dans une seule planche, donc une seule texture, et
+les planches des Pokémon sont figées pour être partagées au lieu d'être copiées.
+---
+ .../Services/PokeparkSpriteService.cs         |  2 +
+ src/PKForge.App/Views/PokeparkScene.cs        | 15 ++--
+ src/PKForge.Chrome/ParkPaint.cs               | 76 ++++++++++++++-----
+ 3 files changed, 65 insertions(+), 28 deletions(-)
+
+diff --git a/src/PKForge.App/Services/PokeparkSpriteService.cs b/src/PKForge.App/Services/PokeparkSpriteService.cs
+index f36f7a4..899b9fe 100644
+--- a/src/PKForge.App/Services/PokeparkSpriteService.cs
++++ b/src/PKForge.App/Services/PokeparkSpriteService.cs
+@@ -305,6 +305,8 @@ public sealed class PokeparkSpriteService
+             (long)codec.Info.Width * codec.Info.Height > 1_048_576) return null;
+         var bitmap = SKBitmap.Decode(png);
+         if (bitmap is null) return null;
++        // Never written to again: drawn straight onto a recorded canvas, it is shared, not copied each frame.
++        bitmap.SetImmutable();
+         var rows = bitmap.Height / height;
+         var feet = new SKPoint[rows * durations.Length];
+         Array.Fill(feet, new SKPoint(0, 4));
+diff --git a/src/PKForge.App/Views/PokeparkScene.cs b/src/PKForge.App/Views/PokeparkScene.cs
+index 1d192c4..7eeae4b 100644
+--- a/src/PKForge.App/Views/PokeparkScene.cs
++++ b/src/PKForge.App/Views/PokeparkScene.cs
+@@ -228,14 +228,18 @@ public sealed class PokeparkScene(ISpriteService sprites, PokeparkSpriteService
+         // The world at its own resolution, scaled up once (see ParkLowRes).
+         var screen = c;
+         var lowRes = ambient ? _lowResAmbient : _lowRes;
+-        c = lowRes.Begin(camera, map.Width, map.Height, width, height, Background);
++        // A legend shakes the ground and flashes the screen, in whole pixels and steps, only with
++        // Animations on Full and only when it happens in view.
++        var visible = camera.Visible(width, height);
++        var legendary = !ambient && MotionSetting.Decorative;
++        var (shakeX, shakeY) = legendary ? ParkEffects.Shake(_life.Effects, time, visible) : (0, 0);
++        c = lowRes.Begin(screen, camera, map.Width, map.Height, width, height, Background, new SKPoint(shakeX, shakeY));
+         using var p = new SKPaint { IsAntialias = false, Color = SKColors.White };
+         // The day's light: the map's art is kept tinted (redrawn only when the light changes), the
+         // sprites are tinted as they are drawn.
+         var lightColor = ParkSky.LightColor(_life.Phase, now, _life.Weather);
+         using var light = lightColor == SKColors.White ? null : SKColorFilter.CreateBlendMode(lightColor, SKBlendMode.Modulate);
+         using var mapPaint = new SKPaint { IsAntialias = false, Color = SKColors.White };
+-        var visible = camera.Visible(width, height);
+         var lit = art?.LitBy(lightColor);
+         if (lit is { } lit0) ParkPaint.Ground(c, lit0.Ground, visible, mapPaint);
+         p.ColorFilter = light;
+@@ -289,14 +293,7 @@ public sealed class PokeparkScene(ISpriteService sprites, PokeparkSpriteService
+                 ParkEmotes.Draw(c, p, actor.Emote, actor.X + 5, heads[k] - 1, time - actor.EmoteSince);
+             if (labels && actor.Resident.Id == selectedId) named = actor;
+         }
+-        // A legend shakes the ground and flashes the screen, in whole pixels and steps, only with
+-        // Animations on Full and only when it happens in view.
+-        var legendary = !ambient && MotionSetting.Decorative;
+-        var (shakeX, shakeY) = legendary ? ParkEffects.Shake(_life.Effects, time, visible) : (0, 0);
+-        screen.Save();
+-        screen.Translate(shakeX * camera.Scale, shakeY * camera.Scale);
+         lowRes.End(screen, camera);
+-        screen.Restore();
+         if (legendary && ParkEffects.ScreenFlash(_life.Effects, time, visible) is { Alpha: > 0 } legendFlash)
+         {
+             p.Color = legendFlash;
+diff --git a/src/PKForge.Chrome/ParkPaint.cs b/src/PKForge.Chrome/ParkPaint.cs
+index ba03ea9..b9d130c 100644
+--- a/src/PKForge.Chrome/ParkPaint.cs
++++ b/src/PKForge.Chrome/ParkPaint.cs
+@@ -8,7 +8,13 @@ namespace PKForge.Chrome;
+ /// painted flat on it, and the solid objects cut into pieces by depth.</summary>
+ public sealed class ParkArt
+ {
+-    public sealed record Piece(SKBitmap Bitmap, int Left, int Top, int Base);
++    /// <summary>All pieces share one bitmap: Source is where this one lies in it, Left and Top
++    /// where it goes on the map.</summary>
++    public sealed record Piece(SKBitmap Bitmap, SKRectI Source, int Left, int Top, int Base)
++    {
++        public int Width => Source.Width;
++        public int Height => Source.Height;
++    }
+ 
+     public required SKBitmap Ground { get; init; }
+     public required IReadOnlyList<Piece> Pieces { get; init; }
+@@ -34,11 +40,12 @@ public sealed class ParkArt
+             return bitmap;
+         }
+         var ground = Tint(Ground);
+-        var pieces = Pieces.Select(p => p with { Bitmap = Tint(p.Bitmap) }).ToArray();
++        var sheet = Pieces.Count > 0 ? Tint(Pieces[0].Bitmap) : null;
++        var pieces = Pieces.Select(p => p with { Bitmap = sheet! }).ToArray();
+         if (_lit is { } old)
+         {
+             old.Ground.Dispose();
+-            foreach (var p in old.Pieces) p.Bitmap.Dispose();
++            if (old.Pieces.Length > 0) old.Pieces[0].Bitmap.Dispose();
+         }
+         _lit = (light, ground, pieces);
+         return (ground, pieces);
+@@ -82,19 +89,30 @@ public sealed class ParkArt
+             for (var x = 0; x < into.Length; x++) into[x] = row[x * 4 + 3];
+         }
+ 
+-        var pieces = ParkLayerCut.Split(alpha, width, height, bases).Select(piece =>
++        // One sheet for every piece, in rows of falling height: hundreds of small bitmaps would be
++        // as many textures, and one draw each, when the park is painted by the GPU.
++        var cut = ParkLayerCut.Split(alpha, width, height, bases);
++        var places = new SKPointI[cut.Count];
++        int sheetWidth = Math.Max(1024, cut.Count > 0 ? cut.Max(p => p.Width) : 1), left0 = 0, top0 = 0, tallest = 0;
++        foreach (var k in Enumerable.Range(0, cut.Count).OrderByDescending(k => cut[k].Height))
+         {
+-            var source = objects.GetPixelSpan();
+-            var pixels = new byte[piece.Width * piece.Height * 4];
+-            var from = MemoryMarshal.Cast<byte, int>(source);
+-            var into = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
+-            foreach (var i in piece.Pixels)
++            if (left0 + cut[k].Width > sheetWidth) { left0 = 0; top0 += tallest + 1; tallest = 0; }
++            places[k] = new(left0, top0);
++            left0 += cut[k].Width + 1; // an empty pixel between neighbours
++            tallest = Math.Max(tallest, cut[k].Height);
++        }
++        var sheetHeight = Math.Max(1, top0 + tallest);
++        var pixels = new byte[sheetWidth * sheetHeight * 4];
++        var from = MemoryMarshal.Cast<byte, int>(objects.GetPixelSpan());
++        var into32 = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
++        for (var k = 0; k < cut.Count; k++)
++            foreach (var i in cut[k].Pixels)
+             {
+                 int y = i / width, x = i - y * width;
+-                into[(y - piece.Top) * piece.Width + x - piece.Left] = from[y * (stride / 4) + x];
++                into32[(places[k].Y + y - cut[k].Top) * sheetWidth + places[k].X + x - cut[k].Left] = from[y * (stride / 4) + x];
+             }
+-            return new Piece(Bitmap(piece.Width, piece.Height, objects.AlphaType, pixels), piece.Left, piece.Top, piece.Base);
+-        }).ToArray();
++        var sheet = Bitmap(sheetWidth, sheetHeight, objects.AlphaType, pixels);
++        var pieces = cut.Select((p, k) => new Piece(sheet, SKRectI.Create(places[k].X, places[k].Y, p.Width, p.Height), p.Left, p.Top, p.Base)).ToArray();
+ 
+         // What is left once the solid pixels are out is the shadows, painted onto the ground.
+         var left = objects.GetPixels();
+@@ -188,9 +206,9 @@ public static class ParkPaint
+         var layers = new List<(float Depth, int Order, Action Draw)>(residents.Count + 64);
+         foreach (var piece in pieces)
+         {
+-            if (piece.Left > visible.Right || piece.Top > visible.Bottom || piece.Left + piece.Bitmap.Width < visible.Left ||
+-                piece.Top + piece.Bitmap.Height < visible.Top) continue;
+-            layers.Add((piece.Base, 0, () => { paint.Color = SKColors.White; canvas.DrawBitmap(piece.Bitmap, piece.Left, piece.Top, paint); }));
++            if (piece.Left > visible.Right || piece.Top > visible.Bottom || piece.Left + piece.Width < visible.Left ||
++                piece.Top + piece.Height < visible.Top) continue;
++            layers.Add((piece.Base, 0, () => { paint.Color = SKColors.White; canvas.DrawBitmap(piece.Bitmap, piece.Source, SKRect.Create(piece.Left, piece.Top, piece.Width, piece.Height), paint); }));
+         }
+         foreach (var (feet, draw) in residents) layers.Add((feet, 1, draw));
+         layers.Sort((a, b) => a.Depth != b.Depth ? a.Depth.CompareTo(b.Depth) : a.Order.CompareTo(b.Order));
+@@ -204,19 +222,38 @@ public static class ParkPaint
+ /// at the default zoom, 36 times fewer pixels than the screen) and scaled up to the screen in one
+ /// draw, nearest-neighbour. The bitmap is one art pixel bigger all round and shifted by the
+ /// camera's fraction of an art pixel, so scrolling stays as smooth as before. Reused frame to
+-/// frame; one per view (the park, the lower screen).
++/// frame; one per view (the park, the lower screen). Zoomed out, an art pixel nears a screen
++/// pixel and the small bitmap is no longer small (9 times the default zoom's on a 960x544 screen):
++/// the world is then drawn straight onto the screen's canvas, where the GPU scales and copies.
+ /// </summary>
+ public sealed class ParkLowRes : IDisposable
+ {
+     private SKBitmap? _bitmap;
+     private SKCanvas? _canvas;
+     private float _left, _top;
++    private SKPoint _shift;
+     private SKRectI _used;
+     private readonly SKPaint _blit = new() { IsAntialias = false };
++    private bool _direct;
+ 
+-    /// <summary>A canvas in art pixels for this frame, cleared, clipped to the map.</summary>
+-    public SKCanvas Begin(ParkCamera camera, int mapWidth, int mapHeight, int width, int height, SKColor background)
++    /// <summary>The most art pixels painted by the CPU each frame: 1.7 times the default zoom's.</summary>
++    private const int MostPixels = 100_000;
++
++    /// <summary>A canvas in art pixels for this frame, cleared, clipped to the map: the small
++    /// bitmap's, or the screen's own when the view is wide.</summary>
++    public SKCanvas Begin(SKCanvas screen, ParkCamera camera, int mapWidth, int mapHeight, int width, int height, SKColor background, SKPoint shift = default)
+     {
++        _direct = width / camera.Scale * (height / camera.Scale) > MostPixels;
++        if (_direct)
++        {
++            screen.Save();
++            screen.Translate(shift.X * camera.Scale, shift.Y * camera.Scale);
++            screen.Scale(camera.Scale);
++            screen.Translate(-camera.Left, -camera.Top);
++            screen.ClipRect(SKRect.Create(0, 0, mapWidth, mapHeight));
++            return screen;
++        }
++        _shift = shift;
+         int w = (int)MathF.Ceiling(width / camera.Scale) + 2, h = (int)MathF.Ceiling(height / camera.Scale) + 2;
+         // Kept while big enough (a zoom glides through many sizes): only grown, in steps of 64.
+         if (_bitmap is null || _bitmap.Width < w || _bitmap.Height < h || _bitmap.Width > w * 3)
+@@ -238,9 +275,10 @@ public sealed class ParkLowRes : IDisposable
+     /// <summary>The frame onto the screen, scaled up.</summary>
+     public void End(SKCanvas screen, ParkCamera camera)
+     {
++        if (_direct) { screen.Restore(); return; }
+         if (_bitmap is null || _canvas is null) return;
+         _canvas.Restore();
+-        var dest = SKRect.Create((_left - camera.Left) * camera.Scale, (_top - camera.Top) * camera.Scale,
++        var dest = SKRect.Create((_left - camera.Left + _shift.X) * camera.Scale, (_top - camera.Top + _shift.Y) * camera.Scale,
+             _used.Width * camera.Scale, _used.Height * camera.Scale);
+         screen.DrawBitmap(_bitmap, _used, dest, _blit);
+     }
+-- 
+2.43.0
+
