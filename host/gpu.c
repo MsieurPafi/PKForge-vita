@@ -76,6 +76,51 @@ load_module (const char *path)
 	return id < 0 ? -1 : 0;
 }
 
+// Tas de la libc de Sony (D49, main.c). Il se règle avant de charger la libc :
+// PKPROBE_TAS_SONY=32 revient à un tas fixe de 32 Mo, réservé d'un coup.
+extern unsigned int sceLibcHeapSize, sceLibcHeapInitialSize, sceLibcHeapExtendedAlloc;
+// Import faible : la libc de Sony n'est pas chargée quand l'eboot démarre.
+int malloc_stats_fast (void *stats);
+static int g_sony_libc;
+
+static void
+load_sony_libc (void)
+{
+	const char *fixe = getenv ("PKPROBE_TAS_SONY");
+	int mo = fixe ? atoi (fixe) : 0;
+	if (mo > 0) {
+		sceLibcHeapSize = sceLibcHeapInitialSize = (unsigned) mo << 20;
+		sceLibcHeapExtendedAlloc = 0;
+	}
+	probe_log ("gpu : tas de la libc de Sony, %u Mo %s, %u Mo au depart", sceLibcHeapSize >> 20,
+		sceLibcHeapExtendedAlloc ? "au plus" : "fixes", sceLibcHeapInitialSize >> 20);
+	g_sony_libc = load_module ("vs0:sys/external/libc.suprx") == 0;
+}
+
+// Ce que le pilote utilise vraiment de ce tas. La forme de la réponse n'est pas
+// documentée par VitaSDK : on logue les mots tels quels. Celle de la PS4 veut sa
+// taille et sa version dans le premier mot, d'où le second essai.
+void
+gpu_libc_log (void)
+{
+	if (!g_sony_libc)
+		return;
+	static int essai; // la forme acceptée ; 2 : aucune, on n'insiste pas
+	while (essai < 2) {
+		unsigned w[16] = { 0 };
+		if (essai == 1)
+			w[0] = 24 | 1 << 16;
+		int rv = malloc_stats_fast (w);
+		if (rv == 0 && (w[1] | w[2] | w[3])) {
+			probe_log ("memoire : tas de la libc de Sony, forme %d, en Ko : %u %u %u %u %u %u", essai,
+				w[0] >> 10, w[1] >> 10, w[2] >> 10, w[3] >> 10, w[4] >> 10, w[5] >> 10);
+			return;
+		}
+		probe_log ("memoire : malloc_stats_fast, forme %d -> 0x%x, refusee", essai, (unsigned) rv);
+		essai++;
+	}
+}
+
 static int
 load_driver (void)
 {
@@ -98,7 +143,7 @@ load_driver (void)
 	// libfios2 et libc de Sony viennent du firmware. libc fournit le tas CPU
 	// du pilote (sceLibcHeapSize, main.c).
 	load_module ("vs0:sys/external/libfios2.suprx");
-	load_module ("vs0:sys/external/libc.suprx");
+	load_sony_libc ();
 	probe_mem_log ("apres la libc de Sony (tas sceLibcHeapSize)");
 	snprintf (path, sizeof (path), "%s/libgpu_es4_ext.suprx", dir);
 	if (load_module (path) != 0)

@@ -431,3 +431,13 @@
 - **Aussi :** l'attente ne passe plus en mode GC-safe. Un fil qui attend peut tenir un verrou simple de Mono, et s'arrêter pour le GC à la sortie figerait ceux qui veulent ce verrou.
 - **Et si ça recommence :** `host/veille.c` décrit les fils dans le log, puis force un dump. `PKPROBE_VEILLE_S=0` la coupe.
 - **État :** vérifié sous `qemu-arm` avec le verrou activé, et un lancement complet sur la Vita au run 61. La veille ne s'est pas déclenchée.
+
+## D49 — Le tas de la libc de Sony grandit à la demande
+
+- **Contexte :** au run 61, la mémoire de l'app est montée jusqu'à 146 Mo sur un tas de 168, et une animation en a manqué. Pendant ce temps, 64 Mo étaient réservés d'avance pour la libc de Sony, dont se sert le pilote graphique (valeur reprise de love-vita, D29). Son usage réel n'a jamais été mesuré.
+- **Options :** réserver moins, 32 Mo par exemple, sans savoir si le pilote s'en contente ; mettre les .dll en CDRAM (62 Mo libres), dont la lecture par le processeur est lente ; laisser ce tas grandir selon le besoin.
+- **Choix :** la troisième. `sceLibcHeapExtendedAlloc`, 8 Mo au départ, 64 au plus : le pilote garde le même plafond qu'avant. Les 32 premiers mégaoctets libérés vont au tas de l'app, qui passe à 200 Mo. Le reste, environ 38 Mo d'après les chiffres du run 61, sert de réserve commune.
+- **Mesure :** chaque ligne « memoire » est suivie de l'usage de ce tas (`malloc_stats_fast`, pris seul dans le stub de Sony pour ne pas remplacer le `malloc` de newlib). La forme de sa réponse n'est pas documentée par VitaSDK, elle est loguée telle quelle.
+- **Retour en arrière sans recompiler :** `PKPROBE_TAS_SONY=32` dans `app.txt` remet un tas fixe, de 32 Mo. 64 ne tiendrait plus à côté des 200 Mo.
+- **Risque :** ce mode n'a jamais servi avec ce pilote dans notre app. S'il échoue, l'écran reste noir dès le démarrage.
+- **État :** compilé et lié. À valider au run 62, le G0 et `qemu-arm` n'ont pas cette libc.

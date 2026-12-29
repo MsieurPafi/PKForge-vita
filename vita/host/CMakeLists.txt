@@ -44,6 +44,17 @@ if(PKPROBE_SKIA_GPU)
   target_sources(pkprobe PRIVATE "${gl_table}")
   target_include_directories(pkprobe PRIVATE "${PKPROBE_ROOT}/host")
   target_link_options(pkprobe PRIVATE -Wl,--wrap=eglGetProcAddress)
+  # malloc_stats_fast de la libc de Sony (host/gpu.c, D49). Le stub entier
+  # définit aussi malloc, fopen… et entrerait en conflit avec newlib : on n'en
+  # prend que l'objet de cette fonction.
+  set(sony_libc "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a")
+  set(sony_stats "${CMAKE_CURRENT_BINARY_DIR}/sony_malloc_stats.o")
+  add_custom_command(OUTPUT "${sony_stats}"
+    COMMAND "${CMAKE_AR}" p "${sony_libc}" SceLibc_SceLibc_malloc_stats_fast.wo > "${sony_stats}"
+    DEPENDS "${sony_libc}"
+    COMMENT "malloc_stats_fast de la libc de Sony")
+  set_source_files_properties("${sony_stats}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+  target_sources(pkprobe PRIVATE "${sony_stats}")
 else()
   pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
 endif()

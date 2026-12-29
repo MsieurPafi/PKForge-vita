@@ -27,6 +27,10 @@ extern const GpuGlEntry probe_gl_table[];
 // Compteurs des appels GL enveloppés (--wrap, run 18) : logue une ligne
 // « gl [label] par image : … » pour <frames> images, puis remet à zéro.
 void gpu_stats_log (const char *label, int frames);
+#ifdef __vita__
+// Logue l'usage du tas de la libc de Sony, une fois qu'elle est chargée (D49).
+void gpu_libc_log (void);
+#endif
 void gpu_texbench (void);
 // Coût du premier dessin après un envoi, par taille et format (D32).
 void gpu_drawbench (void);

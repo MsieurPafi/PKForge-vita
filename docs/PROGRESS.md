@@ -1,5 +1,20 @@
 # Journal
 
+## 29/12/2026 — Prochain run (62) : plus de mémoire, et un log qui nomme ce qui bloque
+
+**À déployer** sur la deuxième Vita (10.0.0.22), par-dessus le run 61 : l'eboot, les .dll de l'app, `chauffe.txt` et `app.txt`. Un lancement, puis Côme joue quelques minutes.
+
+**Ce qu'on doit voir :**
+- `gpu : tas de la libc de Sony, 64 Mo au plus, 8 Mo au depart`, puis environ 58 Mo libres au lieu de 34 ;
+- `memoire : tas de la libc de Sony, forme …`, l'usage réel du pilote ;
+- `ACCUEIL: OK`, première image vers 12 s ;
+- pendant le jeu, `acces lent` et `travail en file` avant les « tour lent » de plusieurs secondes. Refaire Croix sur un Pokémon du parc, et écrire une save.
+
+**Ce qui signalerait un échec :**
+- écran noir ou erreur du pilote avant `premiere_image` : relancer avec `PKPROBE_TAS_SONY=32` dans `app.txt` (D49) ;
+- `ERREUR : plus de place`, ou la mémoire libre qui tombe sous 5 Mo ;
+- `malloc_stats_fast … refusee` : sans danger, l'usage du pilote reste inconnu.
+
 ## 29/12/2026 — Run console 61 : plus d'app figée, première fois en 3.60
 
 Un lancement, sur la deuxième Vita de Côme (PCH-2000, 3.60, 10.0.0.22), en installation complète. 558 s, 191 appuis, code 0, `ACCUEIL: OK`, aucun dump, aucune ligne `veille`. `emerald.sav` a gardé son sha256. Commit 35296bb.

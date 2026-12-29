@@ -83,12 +83,18 @@ static void tls_probe (void);
 // AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
 // environ 130 Mo une fois ses écrans ouverts, dont 48 de .dll décompressées
 // (run 47, D33). À 144 Mo, sgen ne trouvait plus de bloc de 1 Mo aligné et une
-// modification a échoué, avec 42 Mo libres hors du tas.
-int _newlib_heap_size_user = 168 * 1024 * 1024;
+// modification a échoué, avec 42 Mo libres hors du tas. À 168 Mo, la mémoire
+// a encore manqué une fois au run 61 : les 32 Mo de plus viennent du tas de la
+// libc de Sony, qui n'est plus réservé d'avance (D49).
+int _newlib_heap_size_user = 200 * 1024 * 1024;
 #else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
+// Tas de la libc de Sony, dont se sert le pilote (D49) : 64 Mo au plus, pris au
+// fur et à mesure. host/gpu.c peut changer ces valeurs avant de la charger.
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
+unsigned int sceLibcHeapExtendedAlloc = 1;
 #elif defined(PKPROBE_HAVE_AOT)
 // Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout (365 avec le
 // budget étendu, D29). PkProbe tient en
@@ -246,6 +252,9 @@ probe_mem_log (const char *step)
 	else
 		probe_log ("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo (%s)", info.size_user / 1048576.0,
 			info.size_cdram / 1048576.0, info.size_phycont / 1048576.0, step);
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_libc_log ();
+#endif
 #else
 	(void) step;
 #endif
