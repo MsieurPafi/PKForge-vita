@@ -456,7 +456,7 @@
 - **Options :** livrer la base des fuseaux d'Android et choisir un pays, que la Vita ne donne pas ; fabriquer un fuseau à écart fixe depuis l'horloge de la console.
 - **Choix :** la seconde. `host/main.c` lit l'écart entre l'heure locale et UTC (`sceRtcConvertUtcToLocalTime`), `Hote/Heure.cs` en fait le fuseau local de .NET au démarrage. Il passe par deux champs privés de `TimeZoneInfo`, car aucune API ne le permet ; la version de .NET est figée (règle 3).
 - **Limite :** l'écart est lu au lancement. Un changement d'heure pendant une partie n'est vu qu'au lancement suivant.
-- **État :** vérifié en G0 avec un écart de 60 minutes. La lecture de l'horloge n'est que compilée, à valider sur la console.
+- **État :** validé au run 64 (`locale = UTC +60 minutes`).
 
 ## D52 — Compléter les profils AOT, et savoir ce que la console compile encore
 
@@ -471,4 +471,4 @@
   - Les cinq assemblies sont compilées, mais seulement pour les méthodes des profils (`AOT_BCL_PROFIL`).
   - `patches/runtime/0032` et `host/jitnote.c` : l'app écrit dans `jit.txt` chaque méthode encore compilée et sa durée.
 - **Résultat sous `qemu-arm`,** sur quatre suites de boutons qui n'ont pas servi aux profils : de 278-379 méthodes compilées à 53-76, de 1,03-1,30 s de compilation à 0,24-0,34 s. L'eboot grossit de 0,5 Mo.
-- **État :** à mesurer sur la console. `jit.txt` dira ce qui lui manque encore.
+- **État :** au run 64, sans appui à la main, la console compile 251 méthodes en 756 ms (`jit.txt`). L'ouverture des fenêtres reste à mesurer.

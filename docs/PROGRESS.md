@@ -1,22 +1,24 @@
 # Journal
 
-## Prochain run (64) — ouverture des fenêtres, heure locale, parc dézoomé
+## 29/12/2026 — Run console 64 : heure locale et parc dézoomé validés, fenêtres pas encore mesurées
 
-Un lancement sur la deuxième Vita, par-dessus le run 63. À demander à Côme avant.
+Un lancement sur la deuxième Vita, par-dessus le run 63, au commit c0de706. 680 s, code 0, aucune ligne `ERREUR` ni `veille`, saves au même sha256. Personne n'a appuyé : l'app s'est fermée au bout de dix minutes, donc aucune fenêtre ne s'est ouverte à la main.
 
-**À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`. `pmd.pak`, `cris.pak`, `assets.pak` et les saves ne bougent pas. Renommer l'ancien `jit.txt` s'il existe.
+- **D51 est validé :** `heure : locale = UTC +60 minutes`.
+- **Parc dézoomé :** 36 images par seconde (24 au run 61, 36 au run 59).
+- **D52 :** 251 méthodes compilées par le JIT en 756 ms. Le run 63 en avait 1 141, mais avec 49 appuis en plus.
+- **Mémoire :** 39 Mo libres à la fin.
+- **`ACCUEIL: ECHEC, son du badge` :** fausse alerte. La fanfare a duré 3 797 ms, le contrôle en exigeait 3 800 (3 813 et 3 800 aux runs 62 et 63). Il accepte maintenant dès 3 600.
+- **Fin du mode libre :** elle vient maintenant après dix minutes sans appui, au lieu de dix minutes en tout.
+- **Reste à voir :** les lignes `entree d'une fenetre`, avec une relance à la main du même build. Au run 62, la préparation prenait 112 à 322 ms ; on attend moins de 160 ms.
 
-**Ce qu'on doit voir :**
-
-- `heure : locale = UTC +60 minutes` au démarrage, puis l'heure de Paris sur la ligne `heure de l'app` (D51).
-- La mesure du parc dézoomé, sans `FAUSSE` : les runs 59 et 61 donnaient 36 et 24 images par seconde.
-- `entree d'une fenetre : N ms de preparation (peindre, flush, envoi et copie, methodes compilees)`. N était de 112 à 322 ms au run 62 ; on attend moins de 160 ms.
-- À la fin, `jit : N methodes hors AOT`. Le run 62 et le run 63 en compilaient 943 à 1 141.
-- `jit.txt` à rapporter avec `log.txt`.
-
-**Signes d'échec :** une ligne `ERREUR` ou `veille`, un crash au démarrage (l'eboot contient de nouveau code AOT et deux patchs de Mono), moins de 30 Mo libres à la fin.
-
-**Questions pour Côme :** les fenêtres s'ouvrent-elles plus vite ? L'heure du parc est-elle la bonne ?
+```
+[   3342.6] heure de l'app : 19:33, UTC 18:33
+[  10785.8] premiere_image : 4442.6 ms, memoire 55 Mo
+[  71749.1] parc, dezoome : 36 images par seconde, mediane 26.5 ms
+[ 107041.4] jit : 251 methodes hors AOT, 756 ms de compilation
+[ 679866.6] memoire : libre principale 39.0 Mo, CDRAM 68.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
 
 ## 29/12/2026 — Hors console : moins de code compilé pendant le jeu
 

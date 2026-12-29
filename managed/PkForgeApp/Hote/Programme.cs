@@ -426,7 +426,7 @@ public static partial class Programme
         l.Average(b => b.DessinMs), l.Average(b => b.AffichageMs), (int)l.Average(b => b.Mesures), (int)l.Average(b => b.Placements), (int)l.Average(b => b.Dessins),
         (int)Math.Round(l.Average(b => b.Toiles)), l.Average(b => b.Surface));
 
-    /// <summary>L'écran piloté à la main, dix minutes au plus. START + SELECT pour finir.</summary>
+    /// <summary>L'écran piloté à la main, jusqu'à dix minutes sans appui. START + SELECT pour finir.</summary>
     private static void Libre()
     {
         PkProbe.Out.Log("a toi : croix = A, rond = B, carre = X, triangle = Y ; START + SELECT pour finir");
@@ -442,10 +442,11 @@ public static partial class Programme
             Ecran.Bilan b = default;
             Garde.Essayer("image", () => b = Tour());
             Noter(code, Vite.Ms(debut), b, Entrees.Appuis - appuis, Jit() - jit);
+            if (Entrees.Appuis != appuis) t = debut;
             if (!b.Dessinee) Thread.Sleep(4);
         }
         Bilan();
-        PkProbe.Out.Log("dix minutes ecoulees : fin");
+        PkProbe.Out.Log("dix minutes sans appui : fin");
     }
 
     /// <summary>--boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.</summary>

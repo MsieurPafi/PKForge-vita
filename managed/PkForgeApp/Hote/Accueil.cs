@@ -273,7 +273,7 @@ public static partial class Programme
         int images = 0;
         while (!fin.IsCompleted && Vite.Ms(t) < 10_000) { Tour(); images++; Thread.Sleep(4); }
         PkProbe.Out.Log($"son du badge : fini apres {Vite.Ms(t):F0} ms, {images} tours");
-        return Vite.Ms(t) is > 3_800 and < 4_900;
+        return Vite.Ms(t) is > 3_600 and < 4_900; // 3 797 à 3 834 ms sur la console : le lecteur finit un peu avant
     }
 
     /// <summary>Une liste qui s'allonge et défile dans le même appui (EventFlagsEditor).</summary>
