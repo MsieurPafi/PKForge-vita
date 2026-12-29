@@ -45,6 +45,7 @@ public static partial class Programme
 
     private static int Lancer(string[] args)
     {
+        Heure.Regler();
         MainThread.Installer();
         SynchronizationContext.SetSynchronizationContext(new ContexteInterface());
         long debut = Stopwatch.GetTimestamp(), t = debut;

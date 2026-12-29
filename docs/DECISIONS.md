@@ -449,3 +449,11 @@
 - **Ce qui manque :** les autres poses (saut, danse…). Les `AnimData.xml` du paquet ne les citent plus, et PKForge montre le repos à la place, comme pour un Pokémon qui ne les a pas. `PMD_ANIMS` en ajoute.
 - **Licence :** CC BY-NC 4.0. Les noms des artistes sont dans le paquet. `patches/pkforge/0016` cite ceux du portrait dans l'écran des crédits quand l'animation manque. Les images ne vont pas dans git. Une version payante de l'app ne pourrait pas les contenir.
 - **État :** validé au run 63.
+
+## D51 — L'app vit à l'heure de la console
+
+- **Contexte :** tout était en UTC (D5). Le Poképark suit l'heure du jour : son soir et sa nuit arrivaient une ou deux heures trop tard en France, et les dates des saves étaient décalées.
+- **Options :** livrer la base des fuseaux d'Android et choisir un pays, que la Vita ne donne pas ; fabriquer un fuseau à écart fixe depuis l'horloge de la console.
+- **Choix :** la seconde. `host/main.c` lit l'écart entre l'heure locale et UTC (`sceRtcConvertUtcToLocalTime`), `Hote/Heure.cs` en fait le fuseau local de .NET au démarrage. Il passe par deux champs privés de `TimeZoneInfo`, car aucune API ne le permet ; la version de .NET est figée (règle 3).
+- **Limite :** l'écart est lu au lancement. Un changement d'heure pendant une partie n'est vu qu'au lancement suivant.
+- **État :** vérifié en G0 avec un écart de 60 minutes. La lecture de l'horloge n'est que compilée, à valider sur la console.

@@ -72,6 +72,7 @@ static void tls_probe (void);
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <vita2d.h>
 #include "vita_shim.h"
 
@@ -806,8 +807,25 @@ probe_run (int argc, char **argv)
 		return 1;
 #endif
 
-	// D5 : pas d'ICU, heure en UTC.
+	// D5 : pas d'ICU, heure en UTC côté natif. L'app, elle, vit à l'heure de la
+	// console (D51) : on lui passe l'écart en minutes, été compris.
 	setenv ("TZ", "UTC", 1);
+#ifdef __vita__
+	{
+		SceRtcTick utc, local;
+		int rv = sceRtcGetCurrentTickUtc (&utc);
+		if (rv >= 0)
+			rv = sceRtcConvertUtcToLocalTime (&utc, &local);
+		if (rv >= 0) {
+			long long minutes = ((long long) local.tick - (long long) utc.tick) / 60000000;
+			char texte[16];
+			snprintf (texte, sizeof (texte), "%d", (int) minutes);
+			setenv ("PKPROBE_DECALAGE_MIN", texte, 0);
+			probe_log ("heure : locale = UTC %+d minutes", (int) minutes);
+		} else
+			probe_log ("heure : ERREUR, decalage illisible (0x%x), l'app reste en UTC", (unsigned) rv);
+	}
+#endif
 	// D10 : le GC concurrent est retiré au build, il faut donc choisir le
 	// collecteur major non concurrent, sinon sgen s'arrête à l'init (G0).
 	// Pas de sweep concurrent non plus (bug n°10 de vita-mono-port).
