@@ -1,5 +1,20 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : quatrième essai console, même gel, situé dans `glTexSubImage2D` (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « chemins en « / » sur Vita ». Aucun dump, même après la faute voulue de la veille.
+- **Résultat :** chemins corrigés (plus d'`errno 22`). Gel après « curseur x24 », comme au troisième essai. Le scénario n'atteint pas l'écriture d'une save.
+- **Cause :** pas encore connue. Le fil de l'écran est suspendu par le système pendant un envoi de texture. Lecture et limites : `docs/DN2CPP_STUDY.md`.
+- **Préparé pour le prochain run, pas encore lancé :** relevé complet de la faute (`app/veille.cpp`), étape « tout redessine » à la fin (`app/app.patch`).
+- **À lire :** `apres la pose : save de travail ecrite`, `R1: OK`, puis, si l'app se fige, les lignes `faute :` (registres, modules, pile).
+
+```
+[  15161.2] curseur x24 : bouton a l'ecran 51.8 ms (pire 279.8)
+[  36024.1] ERREUR : veille, plus d'image depuis 20 s (476 tours faits), 18 ramassages, verrou du GC libre
+[  36042.7] veille : fil 40010291 pthread, etat 256, attente 0 sur ffffffff, priorite 159, coeur 2, 11509 ms de calcul
+[  36048.2] veille :   pc e0003548 lr 92d643f5 sp 917fdf08 (code+0, code+0)
+```
+
 ## 29/12/2026 — dn2cpp : troisième essai console, GPU OK, gel après 18 s (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « libc de Sony pour le pilote GPU ». Aucun dump.

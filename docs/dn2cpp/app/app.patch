@@ -19,3 +19,24 @@
          if (args.Length == 0) { PkProbe.Out.Log("usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]"); return 2; }
          try { return Lancer(args); }
          catch (Exception erreur) { PkProbe.Out.Log($"ECHEC : {erreur}"); return 1; }
+@@ -107,9 +107,6 @@
+             return 0;
+         }
+         Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
+-        Ecran.ToutRedessiner = true;
+-        Jouer("curseur, tout redessine", 6, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
+-        Ecran.ToutRedessiner = false;
+         Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
+         Calmer("boites", 30_000);
+         Ecran.Capturer("ui-3-boites.png");
+@@ -225,6 +222,10 @@
+         PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
+         PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
+ 
++        // En dernier : les essais 3 et 4 se figent ici, et cachaient tout le reste du scénario.
++        Ecran.ToutRedessiner = true;
++        Jouer("curseur, tout redessine", 6, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Up);
++        Ecran.ToutRedessiner = false;
+         Rejouer(args);
+         if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
+         if (args.Contains("--libre")) Libre();

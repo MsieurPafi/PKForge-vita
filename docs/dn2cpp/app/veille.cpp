@@ -2,8 +2,11 @@
 //
 // Pomper() donne le pouls, à chaque tour de la boucle de l'écran. Sans pouls pendant 20 s, ce fil écrit dans le journal
 // l'état de chaque fil connu, ses registres et les adresses de code trouvées sur sa pile, en décalages depuis le début
-// du code de l'eboot (llvm-addr2line sur l'ELF non strippé). Trois relevés, puis une faute voulue à 60 s : le .psp2dmp
-// contient les piles de tous les fils, pilote compris (tools/coredump.sh).
+// du code de l'eboot (addr2line sur l'ELF non strippé). Trois relevés, puis l'app se ferme à 60 s.
+//
+// Quatrième essai console : le fil de l'écran était « suspendu » (état 256) sans que personne chez nous l'ait arrêté, et
+// une faute voulue n'a pas laissé de dump. Une faute de l'app la fige donc au lieu de la fermer. Un fil suspendu depuis
+// 3 s donne le relevé d'une faute : registres, à quoi pointe chacun, modules chargés et pile brute.
 //
 // L'app arrêtée peut tenir le verrou de malloc ou celui de stdio : ici, rien que sceClib et sceIo.
 // La lecture d'un fil suit la veille de Radical (hosts/vita/game_main.cpp).
@@ -15,6 +18,7 @@
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 
 extern "C" {
@@ -35,6 +39,7 @@ static SceUID g_log = -1;
 static uint64_t g_t0;
 static volatile uint32_t g_pouls;
 static volatile bool g_fin;
+static volatile SceUID g_ecran;
 static uint32_t g_code, g_taille;
 
 static void ecrire(const char* fmt, va_list ap) {
@@ -102,6 +107,86 @@ static void registres(SceUID id, const SceKernelThreadInfo& ti, bool suspendre) 
   if (vus) dire("veille :   pile (code+) :%s", l);
 }
 
+// Les modules chargés, pour nommer une adresse du pilote ou du système.
+static struct { char nom[28]; uint32_t debut, taille; } g_mod[128];
+static int g_nmod;
+static void lire_modules() {
+  static SceUID ids[128];
+  static SceKernelModuleInfo m;
+  SceSize n = 128;
+  g_nmod = 0;
+  int rv = sceKernelGetModuleList(0xFF, ids, &n);
+  if (rv < 0) { dire("faute : liste des modules refusee, 0x%x", rv); return; }
+  for (SceSize i = 0; i < n; i++) {
+    memset(&m, 0, sizeof m);
+    m.size = sizeof m;
+    if (sceKernelGetModuleInfo(ids[i], &m) < 0) continue;
+    for (auto& g : m.segments) {
+      if (!g.memsz || g_nmod == 128) continue;
+      memcpy(g_mod[g_nmod].nom, m.module_name, 27);
+      g_mod[g_nmod].debut = (uint32_t)g.vaddr;
+      g_mod[g_nmod].taille = g.memsz;
+      dire("faute : module %s, %08x a %08x", g_mod[g_nmod].nom, g_mod[g_nmod].debut, g_mod[g_nmod].debut + g.memsz);
+      g_nmod++;
+    }
+  }
+}
+static int module(uint32_t a) {
+  for (int i = 0; i < g_nmod; i++)
+    if (a - g_mod[i].debut < g_mod[i].taille) return i;
+  return -1;
+}
+
+// Où mène une adresse : un module, un bloc du noyau, ou rien (la faute).
+static void decrire(const char* nom, uint32_t a) {
+  int m = module(a);
+  if (m >= 0) { dire("faute :   %s %08x = %s+%x", nom, a, g_mod[m].nom, a - g_mod[m].debut); return; }
+  SceKernelMemBlockInfo b;
+  memset(&b, 0, sizeof b);
+  b.size = sizeof b;
+  int rv = sceKernelGetMemBlockInfoByAddr((void*)a, &b);
+  if (rv >= 0) dire("faute :   %s %08x = bloc %08x a %08x, type %08x, acces %x", nom, a, (uint32_t)b.mappedBase,
+                    (uint32_t)b.mappedBase + b.mappedSize, (unsigned)b.type, (unsigned)b.access);
+  else dire("faute :   %s %08x = aucun bloc (0x%x)", nom, a, rv);
+}
+
+static void faute(SceUID id) {
+  static RegsCpu c;
+  static RegsVfp v;
+  dire("ERREUR : faute, le fil de l'ecran est suspendu par le systeme (%u tours faits, %u ramassages)", g_pouls,
+       (unsigned)GC_get_gc_no());
+  lire_modules();
+  memset(&c, 0, sizeof c);
+  c.size = sizeof c;
+  memset(&v, 0, sizeof v);
+  v.size = sizeof v;
+  int r = sceKernelGetThreadContextForVM(id, &c, &v);
+  if (r < 0) { dire("faute : registres refuses, 0x%x", r); return; }
+  dire("faute : cpsr %08x", c.cpsr);
+  static const char* const noms[16] = {"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp", "lr", "pc"};
+  for (int i = 0; i < 16; i++) decrire(noms[i], c.reg[i]);
+  SceKernelThreadInfo ti;
+  memset(&ti, 0, sizeof ti);
+  ti.size = sizeof ti;
+  uint32_t sp = c.reg[13];
+  if (sceKernelGetThreadInfo(id, &ti) < 0) return;
+  uint32_t haut = (uint32_t)ti.stack + ti.stackSize;
+  if (sp < (uint32_t)ti.stack || sp >= haut) { dire("faute : sp hors de la pile"); return; }
+  dire("faute : pile %08x a %08x", (uint32_t)ti.stack, haut);
+  const uint32_t* p = (const uint32_t*)sp;
+  uint32_t n = (haut - sp) / 4;
+  for (uint32_t i = 0; i < 384 && i + 8 <= n; i += 8)
+    dire("faute :   +%03x %08x %08x %08x %08x %08x %08x %08x %08x", i * 4, p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4],
+         p[i + 5], p[i + 6], p[i + 7]);
+  // Le reste : les adresses de retour (impaires), tous modules confondus.
+  for (uint32_t i = 0, vus = 0; i < n && vus < 160; i++) {
+    int m = (p[i] & 1) ? module(p[i]) : -1;
+    if (m < 0 || (g_mod[m].debut == g_code && !code(p[i]))) continue;
+    dire("faute :   retour +%x %s+%x", i * 4, g_mod[m].nom, (p[i] & ~1u) - g_mod[m].debut);
+    vus++;
+  }
+}
+
 static void releve(uint32_t secondes, bool forcer) {
   // Le verrou du GC tenu par nous : aucun arrêt du monde en cours, suspendre un fil est sûr. Sinon, un ramassage ou une
   // allocation ne finit pas : les fils qu'il a déjà arrêtés se lisent sans les suspendre.
@@ -130,16 +215,30 @@ static int veiller(SceSize, void*) {
     if (g_fin) return 0;
     if (g_pouls != vu) { vu = g_pouls; sans = 0; continue; }
     sans++;
+    if (sans >= 3 && sans < 20) {
+      SceKernelThreadInfo i;
+      memset(&i, 0, sizeof i);
+      i.size = sizeof i;
+      if (sceKernelGetThreadInfo(g_ecran, &i) >= 0 && i.status == 256 && radical_gc_try_hold()) {  // pas un arrêt du GC
+        radical_gc_unhold();
+        faute(g_ecran);
+        releve(sans, false);
+        sans = 60;
+      }
+    }
     if (sans == 20 || sans == 25) releve(sans, false);
     if (sans == 58) releve(sans, true);
     if (sans == 60) {
-      dire("ERREUR : veille, arret force pour obtenir un dump");
-      *(volatile int*)0 = 60;
+      dire("ERREUR : veille, arret force");
+      sceKernelExitProcess(60);
     }
   }
 }
 
-void veille_pouls() { g_pouls = g_pouls + 1; }
+void veille_pouls() {
+  if (!g_ecran) g_ecran = sceKernelGetThreadId();
+  g_pouls = g_pouls + 1;
+}
 void veille_finir() { g_fin = true; }
 void veille_demarrer(SceUID journal, uint64_t t0) {
   g_log = journal;

@@ -16,7 +16,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, mais se fige après 18 s et n'a encore écrit aucune save (troisième essai) |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, mais se fige après 15 à 18 s et n'a encore écrit aucune save (troisième et quatrième essais) |
 | App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
@@ -190,6 +190,11 @@ Ce qu'il a fallu en plus des tests :
   - **GPU :** EGL 1.4, PowerVR SGX 543MP. Curseur : 51 ms du bouton à l'écran (pire 255), puis 21 ms par image en moyenne sur 172 images, contre environ 130 au processeur. Première image à 6,4 s, dont 1,5 s pour un seul shader : le cache de shaders était vide. 49 Mo libres, GC 50 Mo.
   - **Saves : cause trouvée.** Création exclusive, `fsync` et renommage passent tous. L'échec vient d'avant : `MkDir(/ux0:/data/pkdnapp/\ux0:\data\pkdnapp\data\bank) : errno 22`. Pour la Vita, dn2cpp suppose un CoreLib Windows et réécrit les chemins avec `\`. Le nôtre est celui de Linux, où `\` est un caractère ordinaire. Correctif : `vita-chemins.patch` et `DN2CPP_WINDOWS_PATH_SYNTAX=0`. Compilé, pas encore essayé sur console.
   - **Gel : cause inconnue.** Écran des boîtes affiché, plus rien dans le journal pendant plus de 4 minutes, ni dump ni erreur ; Côme a fermé l'app. Il survient à l'entrée de l'étape « curseur, tout redessine », que le deuxième essai passait sans GPU. `app/veille.cpp` écrira au prochain essai l'état, les registres et la pile de chaque fil après 20 s sans image, puis forcera un dump à 60 s.
+- **Quatrième essai console (29/12/2026, même Vita, un lancement) : même gel, au même endroit.** Première image et curseur comme au troisième essai.
+  - **Chemins corrigés :** plus aucun `errno 22`, les dossiers `national-dex` et `achievements` se créent. L'écriture d'une save n'a pas été atteinte.
+  - **Où l'app s'arrête :** le fil de l'écran est dans `glTexSubImage2D`, appelé par Skia pour envoyer une image neuve (`GrGpu::writePixels`). Son `pc` est dans SceLibKernel. Le système l'a suspendu (état 256), le verrou du GC est libre et le temps de calcul n'avance plus.
+  - **Lecture, pas encore prouvée :** une faute mémoire dans le pilote ou dans une fonction du système qu'il appelle. La veille a provoqué une faute exprès à 60 s, et aucun dump n'est apparu : une faute semble figer cette app au lieu de la fermer. Le run 44 de l'app Mono avait déjà planté dans une copie de texture du pilote.
+  - **Préparé :** la veille donne les registres, ce à quoi pointe chacun, les modules et la pile brute dès 3 s. L'étape qui fige l'app passe à la fin du scénario, pour essayer le reste avant.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
