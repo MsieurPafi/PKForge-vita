@@ -19,7 +19,7 @@
 
 Ce qui retient :
 
-1. **Une différence silencieuse trouvée** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. Pour un éditeur de saves, c'est le type de défaut le plus gênant.
+1. **Une différence silencieuse trouvée, et corrigeable** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. dn2cpp l'a déjà corrigé, mais pas la version que Radical utilise (voir l'étape 1). Le vrai risque est qu'il en reste d'autres, que l'oracle ne voit pas.
 2. **PKForge doit être modifié** (JSON par réflexion, `GetAlternateLookup`), contre D34 qui veut ses sources telles quelles.
 3. **Treize méthodes de l'app ne se traduisent pas**, et MAUI fait planter le convertisseur dans son mode normal.
 4. **L'eboot de l'app grossirait**, d'environ 84 à 105 Mo, ce qui mange une bonne partie de la mémoire gagnée.
@@ -58,6 +58,8 @@ La save est une Émeraude **synthétique et légale** (six Pokémon dans l'équi
 object o = 0.0206514285;   $"{o:F1}"      CoreCLR : 0.0      dn2cpp : 0.0206514285
 object i = 1234;           $"{i:N0}"      CoreCLR : 1,234    dn2cpp : 1234
 ```
+
+**Correctif :** dn2cpp a réglé ce défaut le 26/12/2026 (`e9cc0d8c`), deux jours après la version figée par Radical. Reporté sur la version avec les ajouts Vita (`docs/dn2cpp/format.patch`, neuf fichiers, un seul conflit dans le code), il donne la même sortie que CoreCLR sur `docs/dn2cpp/Formats.cs` : nombres, dates, enums, `Guid`, types maison, alignements. Vérifié sur PC seulement. PkProbe et l'app n'ont pas été reconvertis avec.
 
 `string.Format` et les valeurs typées (`double`) sont justes. Le tri de chaînes, `ToUpper` et les comparaisons de culture aussi, sur quelques cas.
 
@@ -147,7 +149,7 @@ Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon
 
 Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me paraît pas utile : il faudrait deux GC, deux jeux de types et une frontière entre les deux.
 
-**Pour changer d'avis**, je regarderais : le défaut de format corrigé, MAUI avec les génériques partagés (donc un eboot plus petit), l'ARM 32 bits repris dans dn2cpp lui-même, et un run console de PkProbe conforme aux estimations.
+**Pour changer d'avis**, je regarderais : une version de Radical basée sur un dn2cpp plus récent (qui contient le correctif des formats), MAUI avec les génériques partagés (donc un eboot plus petit), l'ARM 32 bits repris dans dn2cpp lui-même, et un run console de PkProbe conforme aux estimations.
 
 ## Refaire l'étude
 
