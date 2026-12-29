@@ -1,18 +1,22 @@
 # Journal
 
-## 29/12/2026 — Prochain run (63) : le parc avec ses portraits et ses animations
+## 29/12/2026 — Run console 63 : portraits et animations du parc
 
-**À déployer** sur la deuxième Vita, par-dessus le run 62 : l'eboot, les .dll de l'app, `chauffe.txt`, `app.txt` et `pmd.pak` (93 Mo). Un lancement.
+Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 62. 593 s, dont environ 50 s de jeu dans le parc (49 appuis). Code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. Les deux saves ont gardé leur sha256.
 
-**Ce qu'on doit voir :**
-- `pmd.pak : 33030 fichiers` à l'entrée du parc, puis un Pokémon qui marche et son portrait sur la fiche ;
-- `gpu : libc de Sony -> 0x8002d013 (deja chargee)`, puis `memoire : tas de la libc de Sony, forme …`, l'usage du pilote, jamais lu jusqu'ici ;
-- `ACCUEIL: OK`, et une mémoire libre proche des 38 Mo du run 62.
+- **D50 est validé.** Côme voit la vraie animation et le portrait. `pmd.pak` est lu, aucun accès au réseau n'est signalé.
+- **Mémoire :** 128 Mo pour l'app au lieu de 125, 38 Mo libres à la fin.
+- **Tas de la libc de Sony :** 1,7 Mo utilisés sur les 8 du départ. Il n'a jamais grandi : 4 Mo suffiraient.
+- **Vitesse du parc :** 812 images dans les 30 dernières secondes de jeu, soit 27 par seconde. Côme : aussi fluide qu'avant, semble-t-il.
+- **La mesure automatique ne vaut rien cette fois :** le message « While you were away » était ouvert, et il a pris le zoom pour lui. Le scénario ferme maintenant ces messages avant de mesurer, et signale une mesure faussée.
+- **« Il n'a pas vraiment voulu bouger » (Côme) :** c'est le rythme de PKForge. Un Pokémon marche vers une activité puis s'y arrête, jusqu'à 35 s pour une sieste. `ParkLife` avance au temps réel, quelle que soit la vitesse d'affichage.
+- **Non vérifié :** l'horloge de l'app est en UTC (`TZ=UTC` dans `host/main.c`). Le matin, le soir et la nuit du parc arrivent donc une heure trop tard en France, deux en été.
 
-**Ce qui signalerait un échec :**
-- le parc plus lent qu'au run 61 (32 ms par image, 24 images par seconde dézoomé) ;
-- un cadre encore vide, ou `non disponible sur la Vita : reseau (raw.githubusercontent.com)` ;
-- un « tour lent » de plus d'une seconde à l'entrée du parc : la lecture de l'index prend 0,6 s au plus sous `qemu-arm`, hors du fil de l'écran.
+```
+[  54475.8] pmd.pak : 33030 fichiers
+[ 590072.6]   812 images, mediane 29 ms, une sur dix au-dela de 69, 20 methodes compilees
+[ 592849.1] memoire : tas de la libc de Sony, forme 0, en Ko : 8192 8192 1679 1679 0 0
+```
 
 ## 29/12/2026 — Run console 62 : 38 Mo de mémoire libre, plus de blocage de 3 à 4 s
 

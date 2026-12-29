@@ -180,6 +180,13 @@ public static partial class Programme
             Ecran.Capturer($"accueil-6-{nom}.png");
             if (nom == "Pokepark")
             {
+                // Au run 63, « While you were away » a pris le zoom pour lui : la mesure ne valait rien.
+                for (int appui = 0; appui < 20 && MessageDuParc(); appui++)
+                {
+                    Jouer("message du parc", 1, PadButton.B);
+                    Attendre(() => !MessageDuParc(), 500);
+                    if (!MessageDuParc()) Attendre(MessageDuParc, 1_500); // un autre peut suivre
+                }
                 Cadence("parc, vue normale", 0);
                 Cadence("parc, dezoome", 1); // 4 images par seconde au run 57
                 Ecran.Capturer("accueil-7-parc-dezoome.png");
@@ -188,6 +195,11 @@ public static partial class Programme
             Revenir(nom); // l'accueil remet le curseur sur l'étagère
         }
     }
+
+    /// <summary>Une fiche ou un message du parc a la manette.</summary>
+    private static bool MessageDuParc() =>
+        (typeof(GamepadRouter).GetField("_stack", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(s_manette)
+            as List<IPadHandler>)?.LastOrDefault() is PokeparkCardOverlay;
 
     /// <summary>Le temps d'une image du parc : le stick droit tenu 2 s, puis 2 s de mesure sans y toucher.</summary>
     private static void Cadence(string nom, float zoom)
@@ -202,7 +214,7 @@ public static partial class Programme
         while (Vite.Ms(t) < 2_000) if (Tour() is { Dessinee: true } b) images.Add(b);
         if (images.Count == 0) { PkProbe.Out.Log($"{nom} : aucune image"); return; }
         var durees = images.Select(b => b.TotalMs).Order().ToArray();
-        Decrire($"{nom} : {images.Count / 2} images par seconde, mediane {durees[durees.Length / 2]:F1} ms", Moyenne(images));
+        Decrire($"{nom}{(MessageDuParc() ? " (FAUSSE, un message est ouvert)" : "")} : {images.Count / 2} images par seconde, mediane {durees[durees.Length / 2]:F1} ms", Moyenne(images));
     }
 
     /// <summary>Un essai qui lève une exception est un échec de plus, pas la fin du scénario.</summary>
