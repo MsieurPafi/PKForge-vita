@@ -464,15 +464,20 @@ public static partial class Programme
 
     private static int Jit() => PkProbe.Out.OnMono ? PkProbe.Native.JitCount() : 0;
 
-    private static readonly List<(double Code, double Total, Ecran.Bilan B, int Jit)> Tours = [];
-    private static int s_lents, s_jit;
+    // Des sommes et un compte par milliseconde : trier 1 000 images d'un coup coûtait 60 ms (run 59).
+    private static readonly int[] s_durees = new int[2_000];
+    private static Ecran.Bilan s_somme;
+    private static int s_images, s_lents, s_jit;
 
     /// <summary>Un tour de la boucle pendant la partie : le détail des tours lents, et de quoi faire la moyenne du reste.</summary>
     private static void Noter(double code, double total, Ecran.Bilan b, int appuis, int jit)
     {
         s_jit += jit;
         if (!b.Dessinee && total < 50) return;
-        Tours.Add((code, total, b, jit));
+        s_images++;
+        s_durees[Math.Clamp((int)total, 0, s_durees.Length - 1)]++;
+        s_somme = new(true, s_somme.PlacementMs + b.PlacementMs, s_somme.PositionsMs + b.PositionsMs, s_somme.ToilesMs + b.ToilesMs, s_somme.DessinMs + b.DessinMs,
+            s_somme.AffichageMs + b.AffichageMs, s_somme.Mesures + b.Mesures, s_somme.Placements + b.Placements, s_somme.Dessins + b.Dessins, s_somme.Toiles + b.Toiles, s_somme.Surface + b.Surface);
         // 300 lignes au plus : le log part sur la carte mémoire, il ne doit pas ralentir la partie.
         if (total > 200 && s_lents++ < 300)
             Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {jit} methodes compilees), dont l'image", b);
@@ -480,11 +485,22 @@ public static partial class Programme
 
     private static void ResumerTours()
     {
-        if (Tours.Count == 0) return;
-        var durees = Tours.Select(t => t.Total).Order().ToList();
-        Decrire($"  {Tours.Count} images, mediane {durees[durees.Count / 2]:F0} ms, une sur dix au-dela de {durees[durees.Count * 9 / 10]:F0}, {s_jit} methodes compilees ; moyenne", Moyenne(Tours.ConvertAll(t => t.B)));
-        Tours.Clear();
+        if (s_images == 0) return;
+        int n = s_images;
+        var t = s_somme;
+        Decrire($"  {n} images, mediane {Rang(n / 2)} ms, une sur dix au-dela de {Rang(n * 9 / 10)}, {s_jit} methodes compilees ; moyenne",
+            new(true, t.PlacementMs / n, t.PositionsMs / n, t.ToilesMs / n, t.DessinMs / n, t.AffichageMs / n, t.Mesures / n, t.Placements / n, t.Dessins / n, t.Toiles / n, t.Surface / n));
+        Array.Clear(s_durees);
+        s_somme = default;
+        s_images = 0;
         s_jit = 0;
+
+        int Rang(int rang)
+        {
+            int ms = 0;
+            for (int vues = s_durees[0]; vues <= rang && ms < s_durees.Length - 1; vues += s_durees[++ms]) { }
+            return ms;
+        }
     }
 
     private static readonly bool s_profil = Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null;
@@ -499,21 +515,28 @@ public static partial class Programme
     {
         if (Vite.Ms(s_suivi) < 2_000) return;
         long memoire = PkProbe.Out.ProcessMemory() >> 20;
-        bool plein = memoire > 135 && Vite.Ms(s_menage) > 20_000;
+        // Un ramassage fige l'écran une demi-seconde. Au run 59, la mémoire utile avait dépassé 135 Mo,
+        // et il revenait toutes les 20 s pour rien : il faut maintenant 12 Mo de plus qu'après le dernier.
+        bool plein = memoire > Math.Max(135, s_plancher + 12) && Vite.Ms(s_menage) > 20_000;
         s_seconde += 2;
         if (s_seconde % 30 == 0 || plein)
-            PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
+            // Pas de GC.GetTotalMemory ici : il parcourt le tas, 150 ms d'arrêt (run 59).
+            PkProbe.Out.Log($"suivi : {memoire} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
         if (s_seconde % 30 == 0) ResumerTours();
         if (s_seconde % 30 == 0 && PkProbe.Out.OnMono) PkProbe.Native.Chauffer(0);
         if (plein)
         {
-            Memoire("ramassage a la main");
+            long t = Stopwatch.GetTimestamp();
+            GC.Collect();
+            s_plancher = PkProbe.Out.ProcessMemory() >> 20;
+            PkProbe.Out.Log($"ramassage a la main : {memoire} -> {s_plancher} Mo en {Vite.Ms(t):F0} ms");
             s_menage = Stopwatch.GetTimestamp();
         }
         s_suivi = Stopwatch.GetTimestamp();
     }
 
     private static int s_seconde;
+    private static long s_plancher;
 
     private static void Bilan() => PkProbe.Out.Log($"a la main : {Entrees.Appuis} appuis, {Garde.Erreurs} erreurs d'ecran");
 }
