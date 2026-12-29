@@ -9,6 +9,13 @@ Un lancement sur la deuxième Vita, par-dessus le run 64. À demander à Côme a
 - **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement (une garde incomplète).
 - **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? Croix puis « Edit », puis les flèches : ça convient pour tout atteindre sans toucher l'écran ?
 
+## 29/12/2026 — Hors console : ce que coûte l'ouverture des boîtes
+
+Un run `qemu-arm` échantillonné (cartouche ouverte puis quittée, cinq fois), piles rangées par `tools/piles.py` sous `HomePage.OpenSaveAsync`. 229 échantillons, piles bruitées : des ordres de grandeur, pas des mesures.
+
+- **Environ 80 % :** la construction de `BoxBrowserPage`, surtout le panneau d'édition (`BuildEditor`, 42 %), presque tout dans MAUI. L'ouverture de la save elle-même : environ 10 %.
+- **Garder la page préparée par `Avance` : écarté pour l'instant.** Son constructeur lit la save ouverte (nom, génération, réglages comme Hardcore) ; une page construite avant afficherait les choix d'une autre save. Il faudrait un patch de PKForge qui remet ces choix à jour. À reprendre si Côme trouve cette ouverture trop longue.
+
 ## 29/12/2026 — Run console 64b : la même app, jouée par Côme
 
 Relance du build du run 64, sans rien installer. 354 s, 133 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` intact, `emerald.out.sav` réécrit pendant la partie.
