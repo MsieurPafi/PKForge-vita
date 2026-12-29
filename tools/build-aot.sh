@@ -44,7 +44,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 # Une assembly dépend de la disposition des types des autres : tout est refait
 # dès que l'une d'elles, ou le compilateur, change.
-stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0} wrappers"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
+stamp="$( { sha "$CROSS" "${dlls[@]}"; echo "$PREFIX ${AOT_PROFILE_ONLY:-0} wrappers cle"; cat "$ROOT"/managed/*/*.aotprofile 2>/dev/null || true; } | sha | cut -c1-16)"
 if [ "$(cat "$OUT/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   log "objets AOT à jour ($stamp)"
   exit 0
@@ -89,6 +89,9 @@ printf '%s\0' "${dlls[@]}" | xargs -0 -P "$JOBS" -I{} bash -c 'compile_one "$1"'
   echo "#include <mono/jit/jit.h>"
   symbols="$(cat "$OUT"/*.log | sed -n "s/^Linking symbol: '\(.*\)'\.$/\1/p" | sort)"
   for s in $symbols; do echo "extern void *$s;"; done
+  echo "/* La liste de méthodes à préparer (host/chauffe.c) ne vaut que pour ce build. */"
+  echo "extern const char probe_aot_cle[];"
+  echo "const char probe_aot_cle[] = \"$stamp\";"
   echo "int probe_aot_register (void);"
   echo "int probe_aot_register (void)"
   echo "{"
@@ -96,7 +99,7 @@ printf '%s\0' "${dlls[@]}" | xargs -0 -P "$JOBS" -I{} bash -c 'compile_one "$1"'
   echo "	return $(echo "$symbols" | wc -l | tr -d ' ');"
   echo "}"
 } > "$OUT/aot_modules.c"
-[ "$(grep -c '^extern' "$OUT/aot_modules.c")" = "${#dlls[@]}" ] \
+[ "$(grep -c '^extern void' "$OUT/aot_modules.c")" = "${#dlls[@]}" ] \
   || { echo "ERREUR : un module n'a pas de symbole d'enregistrement" >&2; exit 1; }
 echo "$stamp" > "$OUT/.stamp"
 log "total : $("${PREFIX}size" "$OUT"/*.o | awk 'NR>1 {t+=$1; d+=$2; b+=$3} END {printf "%.1f Mo de code, %.1f Mo de données", t/1048576, (d+b)/1048576}')"

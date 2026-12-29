@@ -38,12 +38,14 @@
 #include "pinvoke.h"
 #include "dllpack.h"
 #include "entrees.h"
+#include "chauffe.h"
 #include "dllpreload.h"
 #include "son.h"
 #include "echantillons.h"
 #include <fcntl.h>
 #include <pthread.h>
 #ifdef PKPROBE_HAVE_AOT
+extern const char probe_aot_cle[]; // idem
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
 #ifdef PKPROBE_HAVE_SKIA
@@ -470,6 +472,22 @@ icall_jit_count (void)
 	return mono_jit_stats [0];
 }
 
+// 1 : prépare les méthodes de la liste ; 0 : range ce que ce lancement a appris, 2 : et attend (D47).
+static void
+icall_chauffer (int32_t quoi)
+{
+#ifdef PKPROBE_HAVE_AOT
+	if (!getenv ("PKPROBE_AOT"))
+		return;
+	if (quoi == 1)
+		chauffe_start ();
+	else
+		chauffe_save (quoi == 2);
+#else
+	(void) quoi;
+#endif
+}
+
 static uint32_t
 icall_gpu_copy_screen (int32_t w, int32_t h)
 {
@@ -867,6 +885,10 @@ probe_run (int argc, char **argv)
 #ifdef PKPROBE_HAVE_AOT
 		if (aot) {
 			int n = probe_aot_register ();
+			// PKPROBE_CHAUFFE=0 : sans la préparation des méthodes (D47).
+			const char *chauffe = getenv ("PKPROBE_CHAUFFE");
+			if (!chauffe || strcmp (chauffe, "0"))
+				chauffe_open (probe_aot_cle);
 			probe_log ("mode d'execution : AOT (%d modules) et JIT", n);
 			// Un seul wrapper pour lancer une méthode depuis le runtime, au lieu d'un par
 			// signature et par assembly, tous compilés par le JIT (patch 0029, D46).
@@ -937,6 +959,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::GpuCopyScreen", (const void *) icall_gpu_copy_screen);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
+	mono_add_internal_call ("PkProbe.Native::Chauffer", (const void *) icall_chauffer);
 	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);
 	probe_input_register ();
 
@@ -952,6 +975,7 @@ probe_run (int argc, char **argv)
 	if (getenv ("PKPROBE_SAMPLE"))
 		echantillons_start (getenv ("PKPROBE_SAMPLE"), g_t0);
 	rv = exec_checked (domain, assembly, margc, margv);
+	icall_chauffer (2);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	probe_mem_log ("fin de Main");

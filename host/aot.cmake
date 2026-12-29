@@ -14,6 +14,7 @@ function(pkprobe_link_aot target)
   list(LENGTH objs n)
   message(STATUS "AOT : ${n} modules de ${PKPROBE_AOT_DIR}")
   set_source_files_properties(${objs} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
-  target_sources(${target} PRIVATE ${objs} "${PKPROBE_AOT_DIR}/aot_modules.c")
+  target_sources(${target} PRIVATE ${objs} "${PKPROBE_AOT_DIR}/aot_modules.c"
+    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/chauffe.c") # D47
   target_compile_definitions(${target} PRIVATE PKPROBE_HAVE_AOT=1)
 endfunction()

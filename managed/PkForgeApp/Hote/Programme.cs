@@ -317,7 +317,9 @@ public static partial class Programme
         Clavier.Image();
         Tactile.Image();
         Android.Media.MediaPlayer.Image();
-        return Ecran.Image();
+        var b = Ecran.Image();
+        Avance.Tour(!b.Dessinee && s_pile is not null && Devant is HomePage);
+        return b;
     }
 
     private static bool Attendre(Func<bool> fini, int max)
@@ -502,6 +504,7 @@ public static partial class Programme
         if (s_seconde % 30 == 0 || plein)
             PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
         if (s_seconde % 30 == 0) ResumerTours();
+        if (s_seconde % 30 == 0 && PkProbe.Out.OnMono) PkProbe.Native.Chauffer(0);
         if (plein)
         {
             Memoire("ramassage a la main");

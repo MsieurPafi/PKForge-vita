@@ -100,4 +100,8 @@ public static class Native
     /// <summary>Méthodes compilées par le JIT depuis le démarrage : chacune coûte quelques ms sur la console.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern int JitCount();
+
+    /// <summary>1 : un fil prépare les méthodes que les lancements précédents ont utilisées (D47) ; 0 : garde la liste à jour, dans un autre fil.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void Chauffer(int quoi);
 }
