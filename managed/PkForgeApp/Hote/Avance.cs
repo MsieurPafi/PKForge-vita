@@ -54,6 +54,7 @@ public static class Avance
                 SaveDexDigest.Read(session);
                 session.GetTrainer();
                 PkProbe.Out.Log($"avance : premiere save ouverte a part en {Vite.Ms(t):F0} ms");
+                Icones();
                 Cri();
             }
             catch (Exception e)
@@ -86,6 +87,23 @@ public static class Avance
         lecteur.Release();
         File.Delete(chemin);
         PkProbe.Out.Log($"avance : cri charge a part en {Vite.Ms(t):F0} ms");
+    }
+
+    /// <summary>
+    /// Les icônes des menus. PadMenu les teinte, les encode en PNG, les relit et en cherche le bord
+    /// pixel par pixel : 0,66 s sur le fil de l'écran au premier menu d'un Pokémon (run 65). Il les
+    /// garde ensuite, et sa méthode peut servir depuis un autre fil (elle prend un verrou).
+    /// </summary>
+    private static void Icones()
+    {
+        long t = Stopwatch.GetTimestamp();
+        if (typeof(PadMenu).GetMethod("IconOf", BindingFlags.Static | BindingFlags.NonPublic) is not { } icone)
+        {
+            PkProbe.Out.Log("ERREUR : avance, PadMenu.IconOf introuvable");
+            return;
+        }
+        foreach (var e in PksmIconCatalog.Entries) icone.Invoke(null, [e.Name]);
+        PkProbe.Out.Log($"avance : {PksmIconCatalog.Entries.Count} icones de menu a part en {Vite.Ms(t):F0} ms");
     }
 
     private static readonly Queue<Action> s_pages = new();
