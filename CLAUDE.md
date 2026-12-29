@@ -60,6 +60,8 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/build-aot.sh` — AOT : compile la BCL et les apps en objets ARM à lier dans l'eboot, avec les profils `managed/<App>/<App>.aotprofile`.
 - `tools/g0-arm.sh` — G0-ARM : la config Vita sous `qemu-arm`, en interpréteur, JIT ou AOT, et la capture des profils AOT.
 - `tools/echantillons.py` — range par fonction les échantillons du fil principal (`PKPROBE_SAMPLE`, machine de dev et `qemu-arm`).
+- `tools/piles.py` — quel code appelle ce qui coûte : échantillons avec piles (`PKPROBE_SAMPLE_PILES=1`), sous `qemu-arm`.
+- `tools/chauffe.py` — la liste de méthodes à préparer au lancement (D47), depuis des runs `qemu-arm`. Facultatif : la console apprend la sienne.
 - `tools/pack-dll.sh` — compresse les .dll à envoyer en LZ4 (D28). Appelé par `tools/build-host.sh` ; LZ4 vient de `tools/fetch-lz4.sh`.
 - `tools/fetch-miniaudio.sh` — sources de miniaudio et de stb_vorbis, à une version figée, pour les sons (D45). Appelé par `tools/build-host.sh`.
 - `tools/fetch-cris.sh` — les cris de PokeAPI (environ 29 Mo), regroupés dans `cris.pak` (D45). Facultatif, à lancer avant `tools/build-host.sh`.

@@ -1,5 +1,13 @@
 # Journal
 
+## 29/12/2026 (suite) — Les fenêtres s'ouvrent plus vite, hors console
+
+- **Outil :** `PKPROBE_SAMPLE_PILES=1` et `tools/piles.py` disent quel code de PKForge appelle ce qui coûte.
+- **D47 :** classes, première save et pages préparées d'avance. Sous `qemu-arm`, les boîtes s'ouvrent en 0,77 s au lieu de 1,16.
+- **Fond des boîtes (patch 0012) :** 85 ms par image au lieu de 280 sous `qemu-arm`. Changer de boîte en profite aussi.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, `ACCUEIL: OK` sous `qemu-arm` en AOT, compilation Vita. La capture des boîtes ne diffère que de 1 sur 255 au plus.
+- **Pas mesuré sur la Vita.** Le gain peut y être différent.
+
 ## 29/12/2026 — Run console 57 : plus rapide partout, sauf à l'ouverture des fenêtres
 
 Un lancement de 229 s, dont 138 s de jeu (61 appuis). Pas de plantage, de dump ni de ligne `ERREUR`. Les trois saves ont gardé leur sha256.
@@ -36,11 +44,17 @@ Un lancement de 229 s, dont 138 s de jeu (61 appuis). Pas de plantage, de dump n
 - **Poképark dézoomé (patch 0011) :** le monde fait alors 962x546 pixels, peints au CPU à chaque image. Il est maintenant dessiné droit sur la toile, par la carte graphique, avec tout le décor dans une seule texture. En G0, la peinture passe de 5,8 à 1,0 ms, et l'image est la même au pixel près, à un Pokémon qui marche près. `ACCUEIL: OK` et `R1: OK`.
 - **Scénario :** il ferme le message du parc, mesure la fanfare depuis son départ, et mesure les images par seconde du parc de près et dézoomé (`parc, dezoome`).
 
-### Prochain run
+### Prochain run (59)
 
-- **À voir dans le log :** `parc, dezoome`, au moins 15 images par seconde (4 au run 57) ; `ACCUEIL: OK`.
+Le run 58 n'a pas eu lieu : Côme a préféré attendre l'ouverture des fenêtres, pour un seul essai.
+
+- **À voir dans le log :**
+  - `chauffe : … methodes preparees`, puis quatre lignes `avance : …`, sans exception ;
+  - `choisir la save` et l'ouverture de Bank et Saves, plus courtes qu'au run 57 (2,7 s entre la fenêtre et les boîtes, 1,08 s, 1,38 s) ;
+  - `parc, dezoome`, au moins 15 images par seconde (4 au run 57) ;
+  - `ACCUEIL: OK`.
 - **À écouter :** la fanfare du badge, un cri en ouvrant une fiche. **À essayer :** Triangle sur l'accueil, pour relier un dossier.
-- **Échec :** un décor abîmé une fois dézoomé (bords de sprites, morceaux manquants), un dump.
+- **Échec :** un décor abîmé une fois dézoomé (bords de sprites, morceaux manquants), un accueil qui se fige après l'arrivée des cartouches, un dump.
 
 ## 28/12/2026 (suite) — Les sons et le démarrage, hors console
 

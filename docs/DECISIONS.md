@@ -409,3 +409,16 @@
 - **Gain attendu sur la Vita :** 2 s pour le pilote et au moins 1,5 s pour les .dll, d'après les durées du run 54. C'est une estimation.
 - **Risque :** ce pilote n'a jamais été ouvert hors du fil principal sur la console.
 - **État :** validé au run 57. Première image à 11,8 s au lieu de 14,6, et le pilote n'est plus attendu.
+
+## D47 — Le travail des premières ouvertures, fait d'avance
+
+- **Contexte :** au run 57, une fenêtre déjà vue s'ouvre en 0,3 s, mais 0,7 à 1,4 s la première fois. Un profil sous `qemu-arm` (`tools/piles.py`) montre un travail qui ne sert qu'une fois : Mono charge des classes et instancie des génériques, PKForge lit ses tables à la première save (celle des jeux dérivés d'Émeraude à elle seule : un quart de l'attente), et MAUI construit sa première page.
+- **Options :** montrer un écran de chargement ; garder les pages en mémoire et les réutiliser, ce qui change PKForge ; faire ce travail d'avance.
+- **Choix :** la troisième, en trois parties.
+  - **Les méthodes** (`host/chauffe.c`, `patches/runtime/0030`) : l'app note les méthodes prises dans l'AOT dans `chauffe.txt`. Au lancement suivant, un fil à part résout leurs références, sans les lancer et sans constructeur statique. La liste ne vaut que pour un build ; `tools/chauffe.py` en fabrique une à livrer avec l'app. `PKPROBE_CHAUFFE=0` pour comparer.
+  - **La première save** (`Hote/Avance.cs`) : un fil l'ouvre une fois, puis l'oublie. Rien n'est écrit, et les réglages du moteur (`MakeActive`) ne bougent pas.
+  - **Les pages** Boîtes, Bank et Saves : construites et mises en page une fois sur le fil de l'interface, pendant que l'étagère se remplit ou que l'accueil est au repos, puis oubliées. PKForge fait pareil avec le Poképark. `PKPROBE_AVANCE=0` pour comparer.
+- **Aussi :** `patches/pkforge/0012`, le fond d'une boîte est teinté avant d'être agrandi. Une image des boîtes passe de 280 à 85 ms sous `qemu-arm`, et aucun pixel ne change de plus de 1 sur 255.
+- **Résultat sous `qemu-arm` :** des boîtes ouvertes en 0,77 s au lieu de 1,16, du bouton à l'image finale. La première fenêtre passe de 122 à 98 ms.
+- **Limite :** si le joueur appuie pendant qu'une page se construit, son appui attend (0,4 s sous `qemu-arm` pour les boîtes).
+- **État :** vérifié hors console, pas encore sur la Vita.
