@@ -31,6 +31,7 @@ void *mono_threads_enter_gc_safe_region (void **stackdata);
 void mono_threads_exit_gc_safe_region (void *cookie, void **stackdata);
 
 #define MODULES 128
+#define METHODES (1u << 20)      // par module ; PKHeX.Core en a 47 000
 #define FICHIER "chauffe.txt"
 
 typedef struct {
@@ -62,6 +63,8 @@ static int
 marquer (Module *m, uint32_t index)
 {
 	uint32_t mot = index / 32;
+	if (index >= METHODES)
+		return 0;
 	if (mot >= m->mots) {
 		// L'ancienne table n'est pas rendue : chauffe_save peut être en train de la lire.
 		uint32_t mots = mot * 2 + 256;
@@ -103,11 +106,17 @@ chauffe_open (const char *cle)
 	snprintf (cle_build, sizeof (cle_build), "%s", cle);
 	FILE *f = fopen (FICHIER, "r");
 	if (f) {
-		int bonne = fgets (ligne, sizeof (ligne), f) && !strcmp (strtok (ligne, "\n"), cle);
+		// Le fichier peut être abîmé (coupure pendant l'écriture) : strcspn, et des bornes.
+		int bonne = fgets (ligne, sizeof (ligne), f) != NULL;
+		if (bonne) {
+			ligne[strcspn (ligne, "\n")] = 0;
+			bonne = !strcmp (ligne, cle);
+		}
 		while (bonne && fgets (ligne, sizeof (ligne), f)) {
+			ligne[strcspn (ligne, "\n")] = 0;
 			if (ligne[0] == '=')
-				m = module_get (strtok (ligne + 1, "\n"));
-			else if (m)
+				m = module_get (ligne + 1);
+			else if (m && ligne[0] >= '0' && ligne[0] <= '9')
 				connues += marquer (m, (uint32_t) strtoul (ligne, NULL, 10));
 		}
 		fclose (f);
@@ -183,6 +192,7 @@ ecrire (void *arg)
 	nouvelles = 0;
 	pthread_mutex_unlock (&verrou);
 	FILE *f = fopen (FICHIER ".tmp", "w");
+	int bon = 0;
 	if (f) {
 		fprintf (f, "%s\n", cle_build);
 		for (int i = 0; i < n; i++) {
@@ -194,13 +204,20 @@ ecrire (void *arg)
 				if (bits[k / 32] >> (k % 32) & 1)
 					fprintf (f, "%u\n", (unsigned) k);
 		}
-		int bon = !ferror (f);
-		if (fclose (f) == 0 && bon) {
+		bon = !ferror (f);
+		bon = fclose (f) == 0 && bon;
+		if (bon) {
 			remove (FICHIER);
 			bon = rename (FICHIER ".tmp", FICHIER) == 0;
 		}
-		probe_log (bon ? "chauffe : %d methodes de plus dans la liste" : "ERREUR : chauffe, liste non ecrite (%d de plus)", de_plus);
 	}
+	if (!bon) {
+		// Le prochain appel réessaiera.
+		pthread_mutex_lock (&verrou);
+		nouvelles += de_plus;
+		pthread_mutex_unlock (&verrou);
+	}
+	probe_log (bon ? "chauffe : %d methodes de plus dans la liste" : "ERREUR : chauffe, liste non ecrite (%d de plus)", de_plus);
 	__sync_lock_release (&ecriture);
 	return NULL;
 }
