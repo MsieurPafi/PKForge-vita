@@ -440,3 +440,11 @@
 - **Mesure :** chaque ligne « memoire » est suivie de l'usage de ce tas (`malloc_stats_fast`, pris seul dans le stub de Sony pour ne pas remplacer le `malloc` de newlib). La forme de sa réponse n'est pas documentée par VitaSDK, elle est loguée telle quelle.
 - **Résultat (run 62) :** validé. 38 Mo libres pendant tout le jeu, au lieu de 6 à 13, avec un tas de 200 Mo. Le pilote se contente d'environ 10 Mo, d'après la mémoire libre : `malloc_stats_fast` n'a pas été appelée, à cause du point suivant.
 - **Appris :** depuis que l'eboot importe une fonction de cette libc, le système la charge avant `main`. Le réglage de secours `PKPROBE_TAS_SONY` arrivait donc trop tard, il est retiré. Les valeurs de `main.c` sont celles qui comptent.
+
+## D50 — Les images du parc sont livrées avec l'app
+
+- **Contexte :** PKForge télécharge chez PMDCollab les portraits et les animations des Pokémon du parc. La Vita n'a pas de réseau (D39) : un cadre vide sur la fiche, et des sprites fixes. Côme a choisi de livrer les deux (29/12/2026).
+- **Choix :** comme pour les cris (D45), un seul fichier. `tools/fetch-pmd.sh` télécharge et regroupe dans `pmd.pak`, et `Reseau.cs` répond à l'adresse que demande PKForge.
+- **Contenu (93 Mo) :** 11 401 portraits dans les humeurs dont se sert le parc (19 Mo), et les animations de marche, de repos et de sommeil de 2 403 formes, chromatiques compris (69 Mo).
+- **Ce qui manque :** les autres poses (saut, danse…). Les `AnimData.xml` du paquet ne les citent plus, et PKForge montre le repos à la place, comme pour un Pokémon qui ne les a pas. `PMD_ANIMS` en ajoute.
+- **Licence :** CC BY-NC 4.0. Les noms des artistes sont dans le paquet. `patches/pkforge/0016` cite ceux du portrait dans l'écran des crédits quand l'animation manque. Les images ne vont pas dans git. Une version payante de l'app ne pourrait pas les contenir.

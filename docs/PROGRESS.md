@@ -26,6 +26,11 @@ Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 61. 281 s
 [ 281308.2] memoire : libre principale 38.0 Mo, CDRAM 66.0 Mo, PHYCONT 2.0 Mo (fin de Main)
 ```
 
+### Fait ensuite, hors console seulement
+
+- **Seuils du ramassage à la main :** 167 et 182 Mo, au lieu de 135 et 150, pour suivre le tas de 200 Mo.
+- **Images du parc (D50) :** portraits et animations de marche, de repos et de sommeil, dans `pmd.pak`. Vus en G0 : la fiche montre le portrait selon l'humeur, et le Pokémon marche.
+
 ## 29/12/2026 — Run console 61 : plus d'app figée, première fois en 3.60
 
 Un lancement, sur la deuxième Vita de Côme (PCH-2000, 3.60, 10.0.0.22), en installation complète. 558 s, 191 appuis, code 0, `ACCUEIL: OK`, aucun dump, aucune ligne `veille`. `emerald.sav` a gardé son sha256. Commit 35296bb.

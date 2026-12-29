@@ -1,0 +1,69 @@
+From 86087886cd5825f6a06a749921c1dc9cbb37715b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 16:59:40 +0000
+Subject: [PATCH] =?UTF-8?q?Parc=20:=20les=20artistes=20des=20portraits=20d?=
+ =?UTF-8?q?ans=20les=20cr=C3=A9dits,=20et=20leur=20lecture=20hors=20du=20f?=
+ =?UTF-8?q?il=20de=20l'=C3=A9cran?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../Services/PokeparkSpriteService.cs           | 17 ++++++++++++++++-
+ src/PKForge.App/Views/PokeparkPage.cs           |  7 ++++++-
+ 2 files changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/src/PKForge.App/Services/PokeparkSpriteService.cs b/src/PKForge.App/Services/PokeparkSpriteService.cs
+index 899b9fe..5791580 100644
+--- a/src/PKForge.App/Services/PokeparkSpriteService.cs
++++ b/src/PKForge.App/Services/PokeparkSpriteService.cs
+@@ -336,7 +336,8 @@ public sealed class PokeparkSpriteService
+     private async Task LoadPortraitAsync(string key, string emotion, string id)
+     {
+         SKBitmap? portrait = null;
+-        await _network.WaitAsync().ConfigureAwait(false);
++        // Asked for while painting: the folder and the file are not touched on that thread.
++        await _network.WaitAsync().ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+         try
+         {
+             var directory = Path.Combine(CacheFolder(key), "portrait");
+@@ -353,6 +354,20 @@ public sealed class PokeparkSpriteService
+         }
+     }
+ 
++    /// <summary>The credits of a Pokémon's portrait, as <see cref="GetAttribution"/> gives its sprite's;
++    /// null when it has none or cannot be reached.</summary>
++    public async Task<string?> PortraitAttributionAsync(int species, int form, bool shiny)
++    {
++        if (ParkSprites.PortraitKey(species, form, shiny) is not { } key) return null;
++        try
++        {
++            var directory = Path.Combine(CacheFolder(key), "portrait");
++            Directory.CreateDirectory(directory);
++            return Encoding.UTF8.GetString(await ReadAsync("portrait/" + key, directory, "credits.txt", 256 * 1024).ConfigureAwait(false));
++        }
++        catch (Exception ex) when (IsDownloadFailure(ex)) { return null; }
++    }
++
+     private static bool IsDownloadFailure(Exception ex) => ex is HttpRequestException or IOException or TaskCanceledException
+         or System.Xml.XmlException or FormatException or OverflowException or UnauthorizedAccessException;
+ 
+diff --git a/src/PKForge.App/Views/PokeparkPage.cs b/src/PKForge.App/Views/PokeparkPage.cs
+index dd5d957..220d996 100644
+--- a/src/PKForge.App/Views/PokeparkPage.cs
++++ b/src/PKForge.App/Views/PokeparkPage.cs
+@@ -1279,8 +1279,13 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+             foreach (var mon in _scene.Residents.DistinctBy(p => (p.Species, p.Form, p.Shiny)))
+             {
+                 var artists = PokeparkSpriteService.Artists(_walking.GetAttribution(mon.Species, mon.Form, mon.Shiny), names);
++                // Without the animated sprite, its portrait can still be on show: name who drew that one.
++                var portrait = artists.Count > 0 ? []
++                    : PokeparkSpriteService.Artists(await _walking.PortraitAttributionAsync(mon.Species, mon.Form, mon.Shiny), names);
+                 sprites.Add(new(_park.SpeciesName(mon.Species) + (mon.Shiny ? " (shiny)" : ""),
+-                    artists.Count > 0 ? string.Join(", ", artists) : "PKHeX's sprite, until its animated sprite loads",
++                    artists.Count > 0 ? string.Join(", ", artists)
++                        : portrait.Count > 0 ? "PKHeX's sprite; portrait by " + string.Join(", ", portrait)
++                        : "PKHeX's sprite, until its animated sprite loads",
+                     (mon.Species, mon.Form, mon.Shiny)));
+             }
+             sprites.Add(new("PMD SpriteCollab", "the community that draws the Mystery Dungeon sprites (CC BY-NC 4.0); the original sprites by CHUNSOFT"));

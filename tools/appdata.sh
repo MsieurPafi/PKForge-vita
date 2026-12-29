@@ -37,5 +37,8 @@ copy_appdata() {
   if [ "$app" = PkForgeApp ]; then
     if [ -f "$ROOT/external/cris/cris.pak" ]; then cp "$ROOT/external/cris/cris.pak" "$dest/"
     else printf '[appdata] pas de cris (tools/fetch-cris.sh)\n'; fi
+    # Les portraits et animations du parc (D50). Sans eux : cadre vide, sprites fixes.
+    if [ -f "$ROOT/external/pmd/pmd.pak" ]; then cp "$ROOT/external/pmd/pmd.pak" "$dest/"
+    else printf '[appdata] pas d’images PMDCollab (tools/fetch-pmd.sh)\n'; fi
   fi
 }
