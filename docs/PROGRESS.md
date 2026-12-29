@@ -7,7 +7,7 @@ Un lancement sur la deuxième Vita, par-dessus le run 64. À demander à Côme a
 - **À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`.
 - **À voir :** `ACCUEIL: OK` ; `fiche au doigt : N images, moyenne …`, nettement sous 43 ms ; `jit :` sous 225 au moment de « a toi » (225 au run 64, dont la lecture des XML du parc).
 - **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement (une garde incomplète).
-- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? Croix puis « Edit », puis les flèches : ça convient pour tout atteindre sans toucher l'écran ?
+- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? START puis « Edit », puis les flèches : ça convient pour tout atteindre sans toucher l'écran ?
 
 ## 29/12/2026 — Hors console : ce que coûte l'ouverture des boîtes
 

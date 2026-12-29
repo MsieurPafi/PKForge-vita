@@ -45,7 +45,8 @@ public sealed partial class Noeud
             {
                 using var enregistreur = new SKPictureRecorder();
                 // Tout, même hors de l'écran : un défilement l'amènera peut-être sans refaire la garde.
-                PeindreTout(enregistreur.BeginRecording(SansBord), SansBord);
+                // Avec un index des zones : ce qui reste hors de l'écran n'est pas rejoué.
+                PeindreTout(enregistreur.BeginRecording(SansBord, true), SansBord);
                 _garde = enregistreur.EndRecording();
             }
             finally { s_enregistre = false; }

@@ -456,6 +456,17 @@ public sealed partial class Noeud : IViewHandler
     {
         // Rien n'a bougé ni ici ni dessous : l'étendue d'avant est encore bonne.
         if (!sale && !_aPositionner && x == _x && y == _y && monde == _mondeRecu) return _montree ? _etendue : SKRect.Empty;
+        if (!sale && !_aPositionner && _montree && x == _x && y == _y && SeuleTranslation(monde, _mondeRecu))
+        {
+            float dx = monde.TransX - _mondeRecu.TransX, dy = monde.TransY - _mondeRecu.TransY;
+            if (dx == MathF.Round(dx) && dy == MathF.Round(dy))
+            {
+                Ecran.Abimer(_etendue);
+                Decaler(dx, dy);
+                Ecran.Abimer(_etendue);
+                return _etendue;
+            }
+        }
         (_x, _y, _mondeRecu) = (x, y, monde);
         _aPositionner = false;
         sale |= _sousArbreSale;
@@ -500,6 +511,22 @@ public sealed partial class Noeud : IViewHandler
         if (Rogne) _etendue = SKRect.Intersect(_etendue, propre);
         if (nouvelle && Vue.Opacity < 1 && Fondu) Transition.Demander(this);
         return _etendue;
+    }
+
+    /// <summary>
+    /// Un parent a défilé et rien d'autre n'a changé ici ni dessous : mêmes pixels, autre place.
+    /// Aucune propriété de MAUI n'est relue (14 ms par image sur la fiche au run 65).
+    /// </summary>
+    private void Decaler(float dx, float dy)
+    {
+        _mondeRecu.TransX += dx; _mondeRecu.TransY += dy;
+        // Caché : ses enfants attendent un Positionner complet (EffacerSousArbre).
+        if (!_montree) return;
+        _monde.TransX += dx; _monde.TransY += dy;
+        if (_opacite < 1 && !_voileEntier) Perimer(); // un aplat coupé au bord de l'écran
+        _propre.Offset(dx, dy);
+        _etendue.Offset(dx, dy);
+        foreach (var enfant in Enfants) enfant.Decaler(dx, dy);
     }
 
     private bool Rogne => Vue is IScrollView || Vue is Layout { IsClippedToBounds: true };
