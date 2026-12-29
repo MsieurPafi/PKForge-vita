@@ -128,8 +128,12 @@ public static partial class Programme
 
         void Revenir(string nom)
         {
-            Jouer($"retour ({nom})", 1, PadButton.B);
-            Attendre(() => Devant is HomePage, 15_000);
+            // Le premier appui peut fermer un message : le parc raconte ce qui s'est passé en l'absence du joueur.
+            for (int appui = 0; appui < 3 && Devant is not HomePage; appui++)
+            {
+                Jouer($"retour ({nom})", 1, PadButton.B);
+                Attendre(() => Devant is HomePage, 5_000);
+            }
             Calmer("retour", 15_000);
             Verifier(Devant is HomePage, $"retour a l'accueil ({nom})");
         }
@@ -145,8 +149,31 @@ public static partial class Programme
             PkProbe.Out.Log($"{nom} : memoire {PkProbe.Out.ProcessMemory() >> 20} Mo");
             Verifier(Devant is T, $"ouvrir {nom}");
             Ecran.Capturer($"accueil-6-{nom}.png");
+            if (nom == "Pokepark")
+            {
+                Cadence("parc, vue normale", 0);
+                Cadence("parc, dezoome", 1); // 4 images par seconde au run 57
+                Ecran.Capturer("accueil-7-parc-dezoome.png");
+                Cadence("parc, rezoome", -1);
+            }
             Revenir(nom); // l'accueil remet le curseur sur l'étagère
         }
+    }
+
+    /// <summary>Le temps d'une image du parc : le stick droit tenu 2 s, puis 2 s de mesure sans y toucher.</summary>
+    private static void Cadence(string nom, float zoom)
+    {
+        long t = Stopwatch.GetTimestamp();
+        s_manette.DispatchStick(0, 0, 0, zoom);
+        while (zoom != 0 && Vite.Ms(t) < 2_000) Tour();
+        s_manette.DispatchStick(0, 0, 0, 0);
+        for (int i = 0; i < 5; i++) Tour();
+        var images = new List<Ecran.Bilan>();
+        t = Stopwatch.GetTimestamp();
+        while (Vite.Ms(t) < 2_000) if (Tour() is { Dessinee: true } b) images.Add(b);
+        if (images.Count == 0) { PkProbe.Out.Log($"{nom} : aucune image"); return; }
+        var durees = images.Select(b => b.TotalMs).Order().ToArray();
+        Decrire($"{nom} : {images.Count / 2} images par seconde, mediane {durees[durees.Length / 2]:F1} ms", Moyenne(images));
     }
 
     /// <summary>Un essai qui lève une exception est un échec de plus, pas la fin du scénario.</summary>
@@ -195,8 +222,13 @@ public static partial class Programme
     /// <summary>La fanfare du badge (3,84 s) va jusqu'au bout, et sa fin est annoncée à PKForge (D45).</summary>
     private static bool SonEntier()
     {
+        // La copie dans le cache et le premier usage du lecteur ne comptent pas dans la durée (1,2 s au run 57).
         long t = Stopwatch.GetTimestamp();
-        var fin = PKForge.App.Services.GameSound.Achievement.PlayAsync();
+        var pret = PKForge.App.Services.GameSound.Achievement.StartAsync();
+        while (!pret.IsCompleted && Vite.Ms(t) < 10_000) { Tour(); Thread.Sleep(4); }
+        if (!pret.IsCompletedSuccessfully || pret.Result is not { } fin) return false;
+        PkProbe.Out.Log($"son du badge : pret en {Vite.Ms(t):F0} ms");
+        t = Stopwatch.GetTimestamp();
         int images = 0;
         while (!fin.IsCompleted && Vite.Ms(t) < 10_000) { Tour(); images++; Thread.Sleep(4); }
         PkProbe.Out.Log($"son du badge : fini apres {Vite.Ms(t):F0} ms, {images} tours");
