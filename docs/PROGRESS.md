@@ -1,5 +1,20 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : deuxième essai console, PKForge s'affiche, `R1: ECHEC` (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « eboot safe ». Aucun dump.
+- **Résultat :** le scénario va au bout, mais sans GPU (la libc de Sony manque au pilote) et sans qu'aucune save soit écrite. Causes, chiffres et limites : `docs/DN2CPP_STUDY.md`.
+- **Corrigé, pas encore relancé :** libc de Sony préchargée par le noyau, repli de `fsync`, journal de chaque appel de fichier qui échoue.
+- **À lire au prochain run :** `gpu : EGL 1.4` (pilote ouvert) et la ligne `fichiers :` (0x0 ou positif partout, sauf « renommage sur un fichier », dont l'échec est normal). Puis `save ecrite dans` et `R1: OK`. Un échec : `ERREUR : pilote refuse`, ou `[systeme] … errno`.
+
+```
+[   4654.4] premiere_image : 783.8 ms, memoire 41 Mo
+[   2468.6] gpu : ERREUR, aucune config EGL RGBA8 + stencil 8 (0x3000)
+[  72670.2] apres la pose : ECHEC, rien d'ecrit (Not moved. The file could not be read or written. Check the storage, then try again.)
+[ 401233.9] R1: ECHEC, Pokemon non pose
+[ 401267.5] fin : code 0
+```
+
 ## 29/12/2026 — dn2cpp : premier essai console de l'app complète, ÉCHEC au démarrage (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement.

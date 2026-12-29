@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 void dn2cpp_sched_pump();
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
@@ -42,6 +43,7 @@ void pkh_keyboard_close(void);
 #include <psp2/display.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/clib.h>
+#include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -60,6 +62,7 @@ void* __stack_base__ = nullptr;
 size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
 }
+extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
 int dn2cpp_app_main(int argc, char** argv);  // le main de generated.cpp, renommé
 int dn2cpp_pal_chdir(const char* path);
 
@@ -146,7 +149,40 @@ EXPORT void Log(const char16_t* s, int32_t n) {
 #ifdef __vita__
 EXPORT int32_t Hote() { return 1; }
 EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + GC_get_heap_size(); }
-EXPORT int32_t GpuInit() { return gpu_init(); }
+static void lister_modules(const char* quand) {
+  SceUID ids[128];
+  SceSize n = 128;
+  int rv = sceKernelGetModuleList(0xFF, ids, &n);
+  if (rv < 0) { probe_log("modules (%s) : 0x%x", quand, (unsigned)rv); return; }
+  char l[1500];
+  int o = 0;
+  for (SceSize i = 0; i < n && o < (int)sizeof l - 40; i++) {
+    SceKernelModuleInfo m = {};
+    m.size = sizeof m;
+    if (sceKernelGetModuleInfo(ids[i], &m) >= 0) o += snprintf(l + o, sizeof l - o, " %.27s", m.module_name);
+  }
+  l[o] = 0;
+  probe_log("modules (%s) :%s", quand, l);
+}
+EXPORT int32_t GpuInit() {
+  // Une app « safe » n'a pas accès à vs0: : c'est le noyau qui charge la libc de Sony, avant main, parce que l'eboot
+  // en importe une fonction (CMakeLists.txt). Les pilotes GLES en ont besoin.
+  const uint32_t* w = (const uint32_t*)((uintptr_t)&sceLibcGetFD & ~3u);
+  probe_log("libc de Sony : fonction importee %08x %08x %08x", (unsigned)w[0], (unsigned)w[1], (unsigned)w[2]);
+  lister_modules("avant le pilote");
+  int rv = gpu_init();
+  if (rv != 0) {
+    for (const char* m : {"libGLESv2", "libGLESv1_CM", "libpvrPSP2_WSEGL"}) {
+      char chemin[64];
+      int etat = 0;
+      snprintf(chemin, sizeof chemin, "app0:module/%s.suprx", m);
+      SceUID id = sceKernelLoadStartModule(chemin, 0, nullptr, 0, nullptr, &etat);
+      probe_log("ERREUR : pilote refuse ; essai de %s : 0x%08x (etat %d)", chemin, (unsigned)id, etat);
+    }
+    lister_modules("apres l'echec du pilote");
+  }
+  return rv;
+}
 EXPORT double GpuSwap() { double t = ms(); gpu_swap(); return ms() - t; }
 EXPORT void GpuStats(int32_t images) { gpu_stats_log("managé", images); probe_mem_log("mesure"); }
 EXPORT int32_t Record(void* surface, void* canvas) {
@@ -301,6 +337,21 @@ static void* app(void*) {
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 
+// Les appels dont dépend l'écriture d'une save, un par un et sans newlib : le deuxième essai console a échoué là.
+static void essai_fichiers() {
+  static const char a[] = DIR "/.essai.tmp", b[] = DIR "/essai.bin";
+  sceIoRemove(a);
+  SceUID f = sceIoOpen(b, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+  if (f >= 0) sceIoClose(f);
+  f = sceIoOpen(a, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_EXCL, 0666);
+  int e = f < 0 ? f : sceIoWrite(f, "essai", 5), s0 = sceIoSyncByFd(f, 0), s1 = sceIoSyncByFd(f, 1), c = sceIoClose(f);
+  int s = sceIoSync("ux0:", 0), dest = sceIoRename(a, b), r = sceIoRemove(b), n = sceIoRename(a, b);
+  probe_log("fichiers : creation 0x%x, ecriture 0x%x, sync 0x%x et 0x%x, fermeture 0x%x, sync ux0 0x%x, renommage sur un "
+            "fichier 0x%x, suppression 0x%x, renommage 0x%x", f, e, s0, s1, c, s, dest, r, n);
+  sceIoRemove(a);
+  sceIoRemove(b);
+}
+
 int main() {
   g_t0 = sceKernelGetProcessTimeWide();
   mkdir("ux0:data", 0777);
@@ -311,6 +362,7 @@ int main() {
   setvbuf(stderr, nullptr, _IONBF, 0);
   probe_log("PKForge en dn2cpp : demarrage");
   probe_mem_log("demarrage");
+  essai_fichiers();
   lire_arguments();
   if (chdir(DIR) != 0 || dn2cpp_pal_chdir(DIR) != 0) { probe_log("ECHEC : chdir %s", DIR); sceKernelExitProcess(2); }
   if (const char* mhz = getenv("PKPROBE_CPU_MHZ")) {

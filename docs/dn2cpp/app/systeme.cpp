@@ -13,7 +13,9 @@
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
+#include <psp2/appmgr.h>
 #include <psp2/io/devctl.h>
+#include <psp2/io/fcntl.h>
 #include "sys/statfs.h"
 extern "C" void probe_log(const char* fmt, ...);
 
@@ -97,6 +99,12 @@ extern "C" int32_t SystemNative_GetSpaceInfoForMountPoint(const char*, Espace* e
   SceIoDevInfo i = {};
   *e = {};
   int rv = sceIoDevctl("ux0:", 0x3001, nullptr, 0, &i, sizeof i);
+  if (rv < 0) {  // refusé à une app « safe »
+    uint64_t total = 0, libre = 0;
+    rv = sceAppMgrGetDevInfo("ux0:", &total, &libre);
+    i.max_size = total;
+    i.free_size = libre;
+  }
   if (rv < 0) { probe_log("[systeme] espace libre de ux0: 0x%x", rv); errno = EIO; return -1; }
   *e = {(uint64_t)i.free_size, (uint64_t)i.free_size, (uint64_t)i.max_size};
   return 0;
@@ -128,3 +136,40 @@ H(const char*, trailer_value, (Dn2CppHttp2Call*, int32_t), "")
 extern "C" void dn2cpp_http2_call_finish_send(Dn2CppHttp2Call*) {}
 extern "C" void dn2cpp_http2_call_abort(Dn2CppHttp2Call*) {}
 extern "C" void dn2cpp_http2_call_free(Dn2CppHttp2Call*) {}
+
+// Les appels de fichiers qui échouent, avec leur errno (--wrap, CMakeLists.txt) : PKForge ne dit au joueur que « the file
+// could not be read or written ». Un fichier absent est une réponse normale.
+static void echec(const char* nom, const char* chemin, long long r) {
+  static int dits;
+  int e = errno;
+  if (r < 0 && e != ENOENT && dits < 60) { dits++; probe_log("[systeme] %s(%s) : errno %d", nom, chemin ? chemin : "", e); }
+  errno = e;
+}
+#define SUIVI(type, nom, args, passes, chemin) \
+  extern "C" type __real_SystemNative_##nom args; \
+  extern "C" type __wrap_SystemNative_##nom args { type r = __real_SystemNative_##nom passes; echec(#nom, chemin, r); return r; }
+SUIVI(intptr_t, Open, (const char* p, int32_t f, int32_t m), (p, f, m), p)
+SUIVI(int32_t, Rename, (const char* a, const char* b), (a, b), b)
+SUIVI(int32_t, Link, (const char* a, const char* b), (a, b), b)
+SUIVI(int32_t, Unlink, (const char* p), (p), p)
+SUIVI(int32_t, MkDir, (const char* p, int32_t m), (p, m), p)
+SUIVI(int32_t, FStat, (intptr_t f, void* s), (f, s), nullptr)
+SUIVI(int32_t, FTruncate, (intptr_t f, int64_t n), (f, n), nullptr)
+SUIVI(int32_t, Write, (intptr_t f, const void* b, int32_t n), (f, b, n), nullptr)
+SUIVI(int32_t, PWrite, (intptr_t f, const void* b, int32_t n, int64_t p), (f, b, n, p), nullptr)
+SUIVI(int32_t, PRead, (intptr_t f, void* b, int32_t n, int64_t p), (f, b, n, p), nullptr)
+SUIVI(int32_t, CopyFile, (intptr_t a, intptr_t b, int64_t n), (a, b, n), nullptr)
+
+// fsync refusé : on demande la même chose pour tout ux0:. Si c'est refusé aussi, EINVAL dit à .NET que le système ne sait
+// pas le faire ; il continue. Le fichier est écrit, mais rien ne le garantit en cas de coupure de courant.
+extern "C" int32_t __real_SystemNative_FSync(intptr_t fd);
+extern "C" int32_t __wrap_SystemNative_FSync(intptr_t fd) {
+  static bool dit;
+  int32_t r = __real_SystemNative_FSync(fd);
+  if (r >= 0) return r;
+  int e = errno, rv = sceIoSync("ux0:", 0);
+  if (!dit) { dit = true; probe_log("[systeme] fsync refuse (errno %d), sync de ux0: 0x%x", e, (unsigned)rv); }
+  if (rv >= 0) return 0;
+  errno = EINVAL;
+  return -1;
+}

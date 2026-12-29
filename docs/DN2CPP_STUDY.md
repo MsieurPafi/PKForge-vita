@@ -16,7 +16,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, premier essai console raté au démarrage (corrigé, à refaire) |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, s'affiche sur console mais sans GPU ni écriture de save (deuxième essai) |
 | App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
@@ -182,8 +182,10 @@ Ce qu'il a fallu en plus des tests :
 - **lld pour le lien :** 20 secondes. Le `ld` de GNU n'avait pas fini après 7 minutes. `--target2=rel` est indispensable, sinon la première exception C++ plante.
 - **Sous `qemu-arm`**, cette conversion joue le scénario en entier (`R1: OK`). Les captures ne s'écartent de .NET x64 que d'arrondis de Skia (4 sur 255 au plus), du tirage au sort et du défilement sur son élan.
 - **Eboot :** 37 Mo à envoyer (32,8 pour l'app Mono), 117 Mo en mémoire : 58 de code, 46 de constantes, 8 de tables d'exceptions, 4 de données. Les constantes contiennent les ressources de PKHeX, que Mono compte à part dans ses `.dll`.
-- **Premier essai console (29/12/2026, PCH-2000 en 3.60) : ÉCHEC au démarrage**, sans image ni mesure. L'app s'installe, son eboot de 37 Mo se charge, puis `pthread_create` rend 11. Cause : je l'avais construite `UNSAFE`, comme l'app Mono. Le noyau refuse alors l'attribut VM aux fils (0x8002000E), et le GC de dn2cpp en a besoin pour les arrêter. PkProbe-dn2cpp, lui, était « safe ». Corrigé, à confirmer sur console.
-- **Reste incertain :** PVR_PSP2 dans une app « safe ». Au moins deux projets publics ont ce montage dans leur CMake, mais la plupart sont `UNSAFE` et nous ne l'avons jamais essayé. Si le pilote refuse, l'app affiche par le processeur et le scénario se joue quand même.
+- **Premier essai console (29/12/2026, PCH-2000 en 3.60) : ÉCHEC au démarrage**, sans image ni mesure. L'app s'installe, son eboot de 37 Mo se charge, puis `pthread_create` rend 11. Cause : je l'avais construite `UNSAFE`, comme l'app Mono. Le noyau refuse alors l'attribut VM aux fils (0x8002000E), et le GC de dn2cpp en a besoin pour les arrêter. PkProbe-dn2cpp, lui, était « safe ». Corrigé, confirmé au deuxième essai.
+- **Deuxième essai console (29/12/2026, même Vita, un lancement) : l'app tourne, `R1: ECHEC`.** Le scénario va au bout en 401 s, sans plantage ni dump, et les 17 écrans sont là. Première image 4,7 s après le lancement, `SaveEngine` ouvert en 0,7 s. Mémoire de l'app : 68 Mo après un tour de boîtes comme après deux, 69 à la fin (dont GC 44), 30 Mo libres au plus bas.
+  - **Pas de GPU.** Une app « safe » ne peut pas ouvrir `vs0:` (0x80010002) : la libc de Sony ne se charge pas, or `libGLESv2` et `libGLESv1_CM` en importent 32 et 27 fonctions. EGL n'a alors aucun mode à proposer. L'affichage de secours a servi : 100 à 230 ms du bouton à l'écran, dont environ 115 ms de dessin par image. **Ces temps ne se comparent pas à ceux de l'app Mono, qui dessine au GPU.** Correctif : l'eboot importe une fonction de `SceLibc`, ce qui doit la faire précharger par le noyau avant `main`. À confirmer.
+  - **Aucune écriture de save.** PKForge dit « The file could not be read or written » (une `IOException`). `File.WriteAllBytes` marche (captures, `ui.json`) ; ce qui reste propre aux saves est la création exclusive, `fsync` et le renommage. `fsync` refusé à une app « safe » est une supposition, pas un constat. Correctif : `fsync` a une solution de repli bruyante, et le prochain journal donne le code de chaque appel. L'échec de l'évolution semble en découler : le scénario n'était plus dans l'état prévu.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
