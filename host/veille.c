@@ -207,6 +207,16 @@ veille_pouls (void)
 #endif
 }
 
+int
+veille_est_ecran (void)
+{
+#ifdef __vita__
+	return sceKernelGetThreadId () == g_ecran;
+#else
+	return pthread_equal (pthread_self (), g_ecran);
+#endif
+}
+
 void
 veille_arreter (void)
 {

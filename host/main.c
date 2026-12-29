@@ -1090,6 +1090,15 @@ tls_probe (void)
 }
 #endif
 
+// Un accès aux fichiers de plus de 100 ms (vita/shim/fs.c). 300 lignes au plus.
+static void
+acces_lent (const char *quoi, const char *chemin, unsigned ms)
+{
+	static int n;
+	if (__atomic_fetch_add (&n, 1, __ATOMIC_RELAXED) < 300)
+		probe_log ("  acces lent%s : %s %u ms, %s", veille_est_ecran () ? " sur le fil de l'ecran" : "", quoi, ms, chemin);
+}
+
 // Run 20 : la Vita s'est verrouillée pendant un long run, écran noir et app
 // figée. Ce thread empêche la mise en veille et l'extinction de l'écran.
 static void *
@@ -1115,6 +1124,7 @@ main (void)
 	SceCtrlData pad;
 
 	g_t0 = now_ms ();
+	vita_fs_lent = acces_lent;
 	mkdir (VITA_APP_DIR, 0777);
 	run.argc = vita_read_app (line, sizeof (line), argv, 32);
 	run.argv = argv;

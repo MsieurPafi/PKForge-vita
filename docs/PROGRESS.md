@@ -30,6 +30,15 @@ Cette Vita est sur le Wi-Fi local mais volontairement coupée d'internet : ne ri
 [ 507033.2]   tour lent de 3817 ms (1 appuis, 3262 ms de code de PKForge, 39 methodes compilees), dont l'image : 553.1 ms
 ```
 
+### Fait ensuite, hors console seulement
+
+- **Le même appui sur Croix** prend 0,18 s sous `qemu-arm`, contre 3,3 s sur la Vita : le calcul ne l'explique pas. Un accès aux fichiers est probable, sans preuve.
+- **Le log nomme ce qui bloque :** `acces lent` pour un appel aux fichiers de plus de 100 ms (`vita/shim/fs.c`), `travail en file` pour un travail de plus de 200 ms sur le fil de l'écran, avec la méthode de PKForge.
+- **Arrivée au parc (patch 0015) :** chaque couche de la carte est réduite à la scène dès sa lecture, au lieu de trois couches entières en même temps. Image identique au pixel près en G0.
+- **Ressource refusée faute de mémoire :** un ramassage, une ligne `ERREUR`, et un second essai.
+- **Mémoire :** en G0, ouvrir et fermer cinq fois le parc, ou les menus d'une save, reste stable (94 et 92 Mo). Pas de fuite trouvée. La hausse du run 61 vient d'autre chose, encore inconnu. Il restait 62 Mo de CDRAM libres.
+- **Vérifié :** `ACCUEIL: OK` en G0 avec le GPU, compilation Vita.
+
 ## 29/12/2026 — Run console 60 : app figée avant la première image, cause trouvée
 
 Un lancement. Écran noir, rien dans le log après 11,0 s, pas de dump. Le bouton PS répondait, Côme a quitté l'app. Les trois saves ont gardé leur sha256. Rien de ce que ce run devait mesurer n'a été mesuré.

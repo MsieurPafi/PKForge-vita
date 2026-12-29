@@ -37,7 +37,7 @@ public sealed class DispatcherVita : IDispatcher
                 _echeances.Dequeue();
             }
             n++;
-            action();
+            MainThread.Chronometrer(action, action);
         }
     }
 
@@ -82,7 +82,7 @@ public sealed class FournisseurDispatcher : IDispatcherProvider
 /// <summary>Les await de PKForge reprennent sur le thread d'interface, comme sous Android.</summary>
 public sealed class ContexteInterface : SynchronizationContext
 {
-    public override void Post(SendOrPostCallback d, object? state) => MainThread.Poster(() => d(state));
+    public override void Post(SendOrPostCallback d, object? state) => MainThread.Poster(() => d(state), state is Delegate ? state : d);
     public override void Send(SendOrPostCallback d, object? state)
     {
         if (MainThread.IsMainThread) d(state);
