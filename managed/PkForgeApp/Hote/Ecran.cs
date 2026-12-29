@@ -106,6 +106,7 @@ public static class Ecran
 
     public static Bilan Image()
     {
+        PkProbe.Native.Pouls();
         (Mesures, Placements, Dessins, Rejoues, Toiles, ToilesMs) = (0, 0, 0, 0, 0, 0);
         if (Animes.Count > 0) Animes.RemoveWhere(n => n.FinirAnimation());
         long t0 = Stopwatch.GetTimestamp();

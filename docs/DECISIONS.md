@@ -422,3 +422,12 @@
 - **Résultat sous `qemu-arm` :** des boîtes ouvertes en 0,77 s au lieu de 1,16, du bouton à l'image finale. La première fenêtre passe de 122 à 98 ms.
 - **Limite :** si le joueur appuie pendant qu'une page se construit, son appui attend (0,4 s sous `qemu-arm` pour les boîtes, 1,6 s sur la Vita).
 - **État :** essayé au run 59. Bank et Saves s'ouvrent 0,2 s plus vite, le choix de la save 0,04 s au premier tour. Les pages, préparées alors pendant la lecture des saves, retardaient l'étagère de 1,5 s : elles passent maintenant après. Le premier cri est chargé d'avance de la même façon. Ces deux changements ne sont pas encore essayés sur la Vita.
+
+## D48 — Le verrou d'écriture du code est toujours pris en dernier
+
+- **Contexte :** au run 60, l'app s'est figée au démarrage. Un seul fil à la fois peut écrire du code sur la Vita (patch 0014). Mono prenait d'autres verrous pendant ces écritures, et les prenait ailleurs dans l'ordre inverse.
+- **Options :** un verrou unique pour tout le JIT, qui ferait attendre l'écran derrière les fils de préparation ; prendre le verrou d'écriture avant tous les autres, impossible à garantir dans le code de Mono ; ne garder ce verrou que le temps d'écrire.
+- **Choix :** la troisième (`patches/runtime/0031`). `mono_codegen` résout toutes les adresses, puis ouvre l'écriture. `handle_thunk` se protège par ce seul verrou. Entre `mono_vita_jit_write_begin` et `end`, on ne fait qu'écrire : ni verrou de Mono, ni code managé.
+- **Aussi :** l'attente ne passe plus en mode GC-safe. Un fil qui attend peut tenir un verrou simple de Mono, et s'arrêter pour le GC à la sortie figerait ceux qui veulent ce verrou.
+- **Et si ça recommence :** `host/veille.c` décrit les fils dans le log, puis force un dump. `PKPROBE_VEILLE_S=0` la coupe.
+- **État :** vérifié sous `qemu-arm` avec le verrou activé. Pas encore sur la Vita.

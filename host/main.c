@@ -38,6 +38,7 @@
 #include "pinvoke.h"
 #include "dllpack.h"
 #include "entrees.h"
+#include "veille.h"
 #include "chauffe.h"
 #include "dllpreload.h"
 #include "son.h"
@@ -961,8 +962,10 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
 	mono_add_internal_call ("PkProbe.Native::Chauffer", (const void *) icall_chauffer);
 	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);
+	mono_add_internal_call ("PkProbe.Native::Pouls", (const void *) veille_pouls);
 	probe_input_register ();
 
+	veille_demarrer ();
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {
 		probe_log ("ERREUR : impossible d'ouvrir %s", app_dll);
@@ -975,6 +978,7 @@ probe_run (int argc, char **argv)
 	if (getenv ("PKPROBE_SAMPLE"))
 		echantillons_start (getenv ("PKPROBE_SAMPLE"), g_t0);
 	rv = exec_checked (domain, assembly, margc, margv);
+	veille_arreter ();
 	icall_chauffer (2);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);

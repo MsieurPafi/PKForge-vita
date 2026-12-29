@@ -1,5 +1,43 @@
 # Journal
 
+## 29/12/2026 — Run console 60 : app figée avant la première image, cause trouvée
+
+Un lancement. Écran noir, rien dans le log après 11,0 s, pas de dump. Le bouton PS répondait, Côme a quitté l'app. Les trois saves ont gardé leur sha256. Rien de ce que ce run devait mesurer n'a été mesuré.
+
+```
+[  10796.1] mono[-:message] vita-jit : alloc 0x97240000 + 64 Ko (decalage 0x40000)
+[  11024.2] accueil_construit : 3360.4 ms, memoire 52 Mo
+```
+
+### La cause : deux verrous de Mono pris dans l'ordre inverse (D48)
+
+- Écrire du code sur la Vita passe par un verrou unique, ajouté par le patch 0014. `mono_codegen` le gardait pendant qu'il prenait les verrous du chargeur, des images et du gestionnaire mémoire.
+- Un autre fil, qui tient le verrou du gestionnaire mémoire, demande le verrou d'écriture quand il lui faut un nouveau bloc. C'est la ligne `alloc` ci-dessus. Chacun attend l'autre, puis le fil de l'écran s'arrête à sa prochaine compilation.
+- **Reproduit sous `qemu-arm`**, en y activant ce verrou, qui n'existe que sur la Vita : 2 lancements sur 3 figés juste après `accueil_construit`, dont un sans aucun délai ajouté. C'est la cause très probable du run 60. Sans dump, ce n'est pas une preuve directe.
+- Le défaut date du patch 0014. Les fils de D46 et D47 compilent pendant le démarrage, ce qui rend la rencontre plus fréquente.
+
+### Corrigé, hors console seulement
+
+- **`patches/runtime/0031` :** le verrou d'écriture est toujours pris en dernier. Avec un contrôle temporaire qui signale tout verrou pris pendant une écriture : 10 endroits avant, aucun après. 4 lancements sur 4 vont jusqu'à `ACCUEIL: OK`, dont 2 avec des écritures ralenties de 2 ms.
+- **`host/veille.c` :** si l'écran n'avance plus pendant 20 s, l'état de tous les fils va dans le log. À 90 s sans avancer ni calculer, l'app s'arrête d'elle-même et laisse un dump.
+  Essayé en G0 avec un blocage provoqué : signalé, puis arrêté. Aucun signalement sur un parcours normal. La partie propre à la Vita (état des fils, dump) n'est que compilée.
+
+### Prochain run (61), sur la deuxième Vita de Côme
+
+PCH-2000 en 3.60, à l'adresse 10.0.0.22 : l'app n'a jamais tourné sur ce firmware. C'est une installation complète, avec le VPK. Cette Vita est sur le Wi-Fi local mais pas sur internet : ne rien changer à son réseau.
+
+- **À voir dans le log**, en plus des points du run 60 ci-dessous : `premiere_image`, et aucune ligne `ERREUR : veille`.
+- **En cas de blocage :** attendre 2 minutes sans quitter l'app, le temps que le dump s'écrive, puis `tools/coredump.sh`.
+- **À voir dans le log :**
+  - `etagere_prete`, vers 8,5 s ou moins (9,9 au run 59) ;
+  - `equipe, carte soulevee`, moins de 50 ms par image (225 au run 59) ;
+  - `ramassage a la main`, quelques lignes au plus, et pas toutes les 20 s ;
+  - `avance : cri charge a part`, puis pas de tour de plus de 0,8 s au premier cri ;
+  - `ACCUEIL: OK`.
+- **À essayer :** le parc dézoomé avec la caméra poussée à fond, Croix sur un Pokémon du parc, un Pokémon déplacé dans l'équipe.
+- **Échec :** une carte soulevée floue ou qui garde les anciens PV, une erreur de mémoire, un accueil figé plus de 2 s après les cartouches, un dump.
+
+
 ## 29/12/2026 — Run console 59 : parc dézoomé fluide, et trois lenteurs trouvées
 
 Un lancement de 613 s, dont 512 s de jeu (179 appuis). Code 0, pas de plantage ni d'erreur d'écran. Les trois saves ont gardé leur sha256.
@@ -38,17 +76,6 @@ Un lancement de 613 s, dont 512 s de jeu (179 appuis). Code 0, pas de plantage n
 - **Cri :** la réponse passe par un autre fil, et un cri est chargé d'avance sans être joué. Sous `qemu-arm`, le premier ne fige plus l'écran (0,54 s avant).
 - **Cartouches :** les pages se préparent après elles, quand rien ne bouge depuis 0,4 s.
 - **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, `ACCUEIL: OK` sous `qemu-arm` en AOT.
-
-### Prochain run (60)
-
-- **À voir dans le log :**
-  - `etagere_prete`, vers 8,5 s ou moins (9,9 au run 59) ;
-  - `equipe, carte soulevee`, moins de 50 ms par image (225 au run 59) ;
-  - `ramassage a la main`, quelques lignes au plus, et pas toutes les 20 s ;
-  - `avance : cri charge a part`, puis pas de tour de plus de 0,8 s au premier cri ;
-  - `ACCUEIL: OK`.
-- **À essayer :** le parc dézoomé avec la caméra poussée à fond, Croix sur un Pokémon du parc, un Pokémon déplacé dans l'équipe.
-- **Échec :** une carte soulevée floue ou qui garde les anciens PV, une erreur de mémoire, un accueil figé plus de 2 s après les cartouches, un dump.
 
 ## 29/12/2026 (suite) — Les fenêtres s'ouvrent plus vite, hors console
 

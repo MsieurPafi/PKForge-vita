@@ -328,6 +328,7 @@ public static partial class Programme
         while (!fini())
         {
             if (Vite.Ms(t) > max) return false;
+            PkProbe.Native.Pouls();
             MainThread.Vider();
             DispatcherVita.Instance.Echeances();
             Thread.Sleep(2);

@@ -104,4 +104,8 @@ public static class Native
     /// <summary>1 : un fil prépare les méthodes que les lancements précédents ont utilisées (D47) ; 0 : garde la liste à jour, dans un autre fil.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void Chauffer(int quoi);
+
+    /// <summary>La boucle de l'écran avance (host/veille.c).</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void Pouls();
 }

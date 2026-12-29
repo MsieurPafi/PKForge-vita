@@ -1,0 +1,261 @@
+From f3f6ec9c73220c4d5dd2e9344a2209151eebdc97 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 15:35:54 +0000
+Subject: [PATCH] =?UTF-8?q?jit=20:=20le=20verrou=20d'=C3=A9criture=20de=20?=
+ =?UTF-8?q?la=20Vita=20est=20toujours=20pris=20en=20dernier?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sur la Vita, écrire du code passe par un verrou unique (patch 0014).
+mono_codegen le gardait pendant la résolution des cibles et code_commit, qui
+prennent les verrous du chargeur, des images et du gestionnaire mémoire. Un
+autre thread, qui tenait l'un d'eux dans code_reserve, attendait le verrou
+d'écriture pour un nouveau bloc : l'app se figeait (run 60). handle_thunk
+(mini_arch_mutex) et rgctx_lazy_fetch avaient le même défaut, et une
+résolution en échec sortait sans rendre le verrou.
+
+Les cibles sont résolues avant l'ouverture de la fenêtre d'écriture, qui ne
+couvre plus que des écritures. L'attente est un simple verrou.
+---
+ src/mono/mono/mini/mini-arm.c        | 19 +++++++++++++---
+ src/mono/mono/mini/mini.c            | 33 +++++++++++++++++++++++-----
+ src/mono/mono/mini/tramp-arm.c       |  8 ++++---
+ src/mono/mono/utils/mono-mmap-vita.c | 30 ++++++++++++-------------
+ 4 files changed, 62 insertions(+), 28 deletions(-)
+
+diff --git a/src/mono/mono/mini/mini-arm.c b/src/mono/mono/mini/mini-arm.c
+index fd73a6d..e9b9343 100644
+--- a/src/mono/mono/mini/mini-arm.c
++++ b/src/mono/mono/mini/mini-arm.c
+@@ -3775,6 +3775,19 @@ emit_thunk (guint8 *code, gconstpointer target)
+ 	MINI_END_CODEGEN (p, GPTRDIFF_TO_INT (code - p), -1, NULL);
+ }
+ 
++/*
++ * Vita: the code write lock (see mono-mmap-vita.c) must be the last one taken,
++ * and the callers already hold it when they get here. It also protects the
++ * thunk areas, so mini_arch_mutex is not needed.
++ */
++#ifdef HOST_VITA
++#define thunk_lock() mono_codeman_enable_write ()
++#define thunk_unlock() mono_codeman_disable_write ()
++#else
++#define thunk_lock() mono_mini_arch_lock ()
++#define thunk_unlock() mono_mini_arch_unlock ()
++#endif
++
+ static void
+ handle_thunk (MonoCompile *cfg, guchar *code, const guchar *target)
+ {
+@@ -3819,7 +3832,7 @@ handle_thunk (MonoCompile *cfg, guchar *code, const guchar *target)
+ 
+ 		orig_target = mono_arch_get_call_target (code + 4);
+ 
+-		mono_mini_arch_lock ();
++		thunk_lock ();
+ 
+ 		target_thunk = NULL;
+ 		if (orig_target >= thunks && orig_target < thunks + thunks_size) {
+@@ -3842,7 +3855,7 @@ handle_thunk (MonoCompile *cfg, guchar *code, const guchar *target)
+ 		//g_print ("THUNK: %p %p %p\n", code, target, target_thunk);
+ 
+ 		if (!target_thunk) {
+-			mono_mini_arch_unlock ();
++			thunk_unlock ();
+ 			g_print ("thunk failed %p->%p, thunk space=%d method %s", code, target, thunks_size, cfg ? mono_method_full_name (cfg->method, TRUE) : mono_method_full_name (jinfo_get_method (ji), TRUE));
+ 			g_assert_not_reached ();
+ 		}
+@@ -3852,7 +3865,7 @@ handle_thunk (MonoCompile *cfg, guchar *code, const guchar *target)
+ 		arm_patch (code, target_thunk);
+ 		MINI_END_CODEGEN (code, 4, -1, NULL);
+ 
+-		mono_mini_arch_unlock ();
++		thunk_unlock ();
+ 	}
+ }
+ 
+diff --git a/src/mono/mono/mini/mini.c b/src/mono/mono/mini/mini.c
+index 6709f19..32fe60b 100644
+--- a/src/mono/mono/mini/mini.c
++++ b/src/mono/mono/mini/mini.c
+@@ -2015,6 +2015,7 @@ mono_postprocess_patches (MonoCompile *cfg)
+ 				table = (void **)mono_mem_manager_code_reserve (cfg->mem_manager, sizeof (gpointer) * patch_info->data.table->table_size);
+ 			}
+ 
++			mono_codeman_enable_write ();
+ 			for (i = 0; i < patch_info->data.table->table_size; i++) {
+ 				/* Might be NULL if the switch is eliminated */
+ 				if (patch_info->data.table->table [i]) {
+@@ -2024,6 +2025,7 @@ mono_postprocess_patches (MonoCompile *cfg)
+ 					table [i] = NULL;
+ 				}
+ 			}
++			mono_codeman_disable_write ();
+ 			patch_info->data.table->table = (MonoBasicBlock**)table;
+ 			break;
+ 		}
+@@ -2159,6 +2161,7 @@ mono_codegen (MonoCompile *cfg)
+ 
+ 	g_assert (code);
+ 	memcpy (code, cfg->native_code, cfg->code_len);
++	mono_codeman_disable_write ();
+ 	g_free (cfg->native_code);
+ 	cfg->native_code = code;
+ 	code = cfg->native_code + cfg->code_len;
+@@ -2200,9 +2203,20 @@ mono_codegen (MonoCompile *cfg)
+ 
+ 	{
+ 		MonoJumpInfo *ji;
+-		gpointer target;
++		gpointer *targets;
++		int npatches = 0, n;
++
++		for (ji = cfg->patch_info; ji; ji = ji->next)
++			npatches++;
++		targets = (gpointer *)mono_mempool_alloc0 (cfg->mempool, sizeof (gpointer) * (npatches + 1));
+ 
+-		for (ji = cfg->patch_info; ji; ji = ji->next) {
++		/*
++		 * Vita: writing code is serialized by a process wide lock. Resolving a
++		 * target takes other locks (loader, image, memory manager), can load
++		 * classes, run cctors and fail, so it is done before opening the write
++		 * window, which only covers the writes.
++		 */
++		for (ji = cfg->patch_info, n = 0; ji; ji = ji->next, n++) {
+ 			if (cfg->compile_aot) {
+ 				switch (ji->type) {
+ 				case MONO_PATCH_INFO_BB:
+@@ -2217,13 +2231,22 @@ mono_codegen (MonoCompile *cfg)
+ 			if (ji->type == MONO_PATCH_INFO_NONE)
+ 				continue;
+ 
+-			target = mono_resolve_patch_target (cfg->method, cfg->native_code, ji, cfg->run_cctors, cfg->error);
++			targets [n] = mono_resolve_patch_target (cfg->method, cfg->native_code, ji, cfg->run_cctors, cfg->error);
+ 			if (!is_ok (cfg->error)) {
+ 				mono_cfg_set_exception (cfg, MONO_EXCEPTION_MONO_ERROR);
+ 				return;
+ 			}
+-			mono_arch_patch_code_new (cfg, cfg->native_code, ji, target);
+ 		}
++
++		mono_codeman_enable_write ();
++		for (ji = cfg->patch_info, n = 0; ji; ji = ji->next, n++) {
++			if (ji->type == MONO_PATCH_INFO_NONE)
++				continue;
++			if (cfg->compile_aot && ji->type != MONO_PATCH_INFO_BB && ji->type != MONO_PATCH_INFO_LABEL)
++				continue;
++			mono_arch_patch_code_new (cfg, cfg->native_code, ji, targets [n]);
++		}
++		mono_codeman_disable_write ();
+ 	}
+ 
+ 	if (cfg->method->dynamic) {
+@@ -2232,8 +2255,6 @@ mono_codegen (MonoCompile *cfg)
+ 		mono_mem_manager_code_commit (code_mem_manager, cfg->native_code, cfg->code_size, cfg->code_len);
+ 	}
+ 
+-	mono_codeman_disable_write ();
+-
+ 	MONO_PROFILER_RAISE (jit_code_buffer, (cfg->native_code, cfg->code_len, MONO_PROFILER_CODE_BUFFER_METHOD, cfg->method));
+ 
+ 	mono_arch_flush_icache (cfg->native_code, cfg->code_len);
+diff --git a/src/mono/mono/mini/tramp-arm.c b/src/mono/mono/mini/tramp-arm.c
+index 420d076..eb10ccf 100644
+--- a/src/mono/mono/mini/tramp-arm.c
++++ b/src/mono/mono/mini/tramp-arm.c
+@@ -637,6 +637,11 @@ mono_arch_create_rgctx_lazy_fetch_trampoline (guint32 slot, MonoTrampInfo **info
+ 	tramp_size = 64 + 16 * depth;
+ 
+ 	code = buf = mono_global_codeman_reserve (tramp_size);
++	if (!aot) {
++		/* Allocates code: must stay out of the write window (Vita, see mono_codegen ()) */
++		MonoMemoryManager *mem_manager = mini_get_default_mem_manager ();
++		tramp = (guint8*)mono_arch_create_specific_trampoline (GUINT_TO_POINTER (slot), MONO_TRAMPOLINE_RGCTX_LAZY_FETCH, mem_manager, &code_len);
++	}
+ 	MINI_BEGIN_CODEGEN ();
+ 
+ 	unwind_ops = mono_arch_get_cie_program ();
+@@ -706,9 +711,6 @@ mono_arch_create_rgctx_lazy_fetch_trampoline (guint32 slot, MonoTrampInfo **info
+ 		code += 4;
+ 		ARM_LDR_REG_REG (code, ARMREG_PC, ARMREG_PC, ARMREG_R1);
+ 	} else {
+-		MonoMemoryManager *mem_manager = mini_get_default_mem_manager ();
+-		tramp = (guint8*)mono_arch_create_specific_trampoline (GUINT_TO_POINTER (slot), MONO_TRAMPOLINE_RGCTX_LAZY_FETCH, mem_manager, &code_len);
+-
+ 		/* Jump to the actual trampoline */
+ 		ARM_LDR_IMM (code, ARMREG_R1, ARMREG_PC, 0); /* temp reg */
+ 		code = emit_bx (code, ARMREG_R1);
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 1bb83b1..95e68c6 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -43,7 +43,6 @@
+ #include "mono-mmap.h"
+ #include "mono-mmap-internals.h"
+ #include "mono-mmap-vita.h"
+-#include "mono-coop-mutex.h"
+ #include <psp2/kernel/threadmgr.h>
+ 
+ /* Attention : le printf de newlib de VitaSDK ne connaît pas %zu. Il
+@@ -77,7 +76,6 @@ mono_setmmapjit (int flag)
+ /* ------------------------------------------------------------------ */
+ 
+ static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
+-static pthread_mutex_t domain_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+ static SceUID arena_block = -1;
+ static guint8 *arena_base;
+@@ -327,11 +325,19 @@ arena_free (void *addr, size_t length)
+  * compile fait encore un data abort en écrivant dans l'arène. Hypothèse :
+  * le domaine ne s'ouvre que pour un thread à la fois. Les écritures sont donc
+  * sérialisées : un seul thread à la fois tient le domaine, entre
+- * sceKernelOpenVMDomain et sceKernelCloseVMDomain, sous writer_lock (attente
+- * en mode GC-safe). Chaque thread logue sa première ouverture.
++ * sceKernelOpenVMDomain et sceKernelCloseVMDomain, sous writer_lock. Chaque
++ * thread logue sa première ouverture.
++ *
++ * Run 60 : app figée. mono_codegen gardait writer_lock pendant qu'il prenait
++ * les verrous de Mono (gestionnaire mémoire, chargeur, images), et un autre
++ * thread qui tenait l'un d'eux attendait writer_lock pour un nouveau bloc.
++ * Règle : writer_lock est toujours le DERNIER verrou pris. Entre begin et end,
++ * on ne fait qu'écrire : ni verrou de Mono, ni code managé, ni pause du GC.
++ * L'attente est donc courte, et se fait sans passer en mode GC-safe : un
++ * thread qui attend ici peut tenir un verrou simple, et s'arrêter pour le GC
++ * à la sortie bloquerait ceux qui veulent ce verrou.
+  */
+-static MonoCoopMutex writer_lock;
+-static gboolean writer_lock_inited;
++static pthread_mutex_t writer_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+ void
+ mono_vita_jit_write_begin (void)
+@@ -345,15 +351,7 @@ mono_vita_jit_write_begin (void)
+ 		mono_vita_jit_trace_event (VITA_TRACE_BEGIN, NULL, (guint32)owner_depth);
+ 		return;
+ 	}
+-	if (!writer_lock_inited) {
+-		pthread_mutex_lock (&domain_lock);
+-		if (!writer_lock_inited) {
+-			mono_coop_mutex_init (&writer_lock);
+-			writer_lock_inited = TRUE;
+-		}
+-		pthread_mutex_unlock (&domain_lock);
+-	}
+-	mono_coop_mutex_lock (&writer_lock);
++	pthread_mutex_lock (&writer_lock);
+ 	owner_tid = self;
+ 	owner_depth = 1;
+ 	res = sceKernelOpenVMDomain ();
+@@ -382,7 +380,7 @@ mono_vita_jit_write_end (void)
+ 	res = sceKernelCloseVMDomain ();
+ 	mono_vita_jit_trace_event (VITA_TRACE_CLOSE, NULL, (guint32)res);
+ 	owner_tid = 0;
+-	mono_coop_mutex_unlock (&writer_lock);
++	pthread_mutex_unlock (&writer_lock);
+ 	if (res < 0)
+ 		g_error ("sceKernelCloseVMDomain a échoué : 0x%08x", (unsigned)res);
+ }
+-- 
+2.43.0
+
