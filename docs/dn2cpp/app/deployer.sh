@@ -22,7 +22,10 @@ if [ "${1:-}" != --sans-installer ]; then
   [ "${1:-}" = --sans-donnees ] || envoyer donnees pkdnapp
   log "promote"; commande "promote ux0:data/pkdnapp-pkg" 90
 fi
-curl -sS "$FTP/" -Q "DELE ux0:/data/pkdnapp/log.txt" -o /dev/null 2>/dev/null || true
+# Les résultats d'un essai d'avant passeraient pour ceux de celui-ci (quatrième essai). « * » : absent, on continue.
+vieux=(); for f in log.txt err.txt ui.json data/boites.out.sav ui-{1-boite,2-editeur,3-boites,4-tools,5-menu,6-pris,7-pose,8-save-data,9-dresseur}.png \
+  ui-{10-tour,11-saisie,12-toucher,13-glisser,14-creer,15-evolution,16-evolue,17-objets}.png; do vieux+=(-Q "*DELE ux0:/data/pkdnapp/$f"); done
+curl -sS "$FTP/" "${vieux[@]}" -o /dev/null 2>/dev/null || true
 dumps() { curl -sS --list-only "$FTP/ux0:/data/" 2>/dev/null | tr -d "\r" | grep psp2dmp | sort || true; }
 mkdir -p resultats
 dumps > resultats/dumps-avant.txt
