@@ -1,0 +1,103 @@
+// Le travail de la première ouverture d'une save, fait d'avance pendant que l'accueil attend (D47).
+//
+// PKForge lit des tables à la première save ouverte (la liste des jeux dérivés d'Émeraude à elle
+// seule : un quart de l'attente), et Mono charge les classes du moteur. Un fil à part ouvre donc
+// une fois la première save de l'étagère, puis l'oublie. OpenSession ne touche à rien d'autre que
+// sa session : MakeActive, qui règle le moteur pour une save, n'est pas appelé, et rien n'est écrit.
+//
+// Les pages, elles, ne se construisent que sur le fil de l'interface : une par une, quand rien ne
+// bouge depuis un moment sur l'accueil, puis oubliées (PKForge fait pareil avec le Poképark,
+// HomePage.PrebuildParkAsync). La vraie page est toujours construite à l'ouverture.
+using System.Diagnostics;
+using System.Reflection;
+using PKForge.App.ViewModels;
+using PKForge.App.Views;
+using PKForge.Chrome;
+using PKForge.Domain;
+using SkiaSharp;
+
+namespace PKForge.App.Hote;
+
+public static class Avance
+{
+    // PKPROBE_AVANCE=0 : pour comparer.
+    private static readonly bool Refusee = Environment.GetEnvironmentVariable("PKPROBE_AVANCE") == "0";
+
+    /// <summary>L'accueil est affiché, l'étagère se remplit encore.</summary>
+    public static void Pages(IServiceProvider services, IMauiContext contexte)
+    {
+        if (Refusee) return;
+        s_pages.Enqueue(Menu);
+        s_pages.Enqueue(() => Construire<BoxBrowserPage>(services, contexte));
+        s_pages.Enqueue(() => Construire<BankPage>(services, contexte));
+        s_pages.Enqueue(() => Construire<SaveLibraryPage>(services, contexte));
+    }
+
+    /// <summary>L'étagère est prête.</summary>
+    public static void Save(IServiceProvider services)
+    {
+        if (Refusee) return;
+        if (services.GetRequiredService<SavePickerViewModel>().Saves.FirstOrDefault() is not { } save) return;
+        var moteur = services.GetRequiredService<ISaveEngine>();
+        var acces = services.GetRequiredService<ISaveFileAccess>();
+        new Thread(() =>
+        {
+            long t = Stopwatch.GetTimestamp();
+            try
+            {
+                var octets = acces.ReadAsync(save.DocumentId, default).AsTask().GetAwaiter().GetResult();
+                using var session = moteur.OpenSession(octets, save.EngineHint);
+                _ = session.Snapshot;
+                SaveDexDigest.Read(session);
+                session.GetTrainer();
+                PkProbe.Out.Log($"avance : premiere save ouverte a part en {Vite.Ms(t):F0} ms");
+            }
+            catch (Exception e)
+            {
+                // L'ouverture par le joueur dira la même chose, à l'écran.
+                PkProbe.Out.Log($"avance : {e.GetType().Name} {e.Message}");
+            }
+        }, 1024 * 1024) { IsBackground = true, Name = "avance" }.Start();
+    }
+
+    private static readonly Queue<Action> s_pages = new();
+    private static long s_calme;
+
+    /// <summary>À chaque tour de boucle : construit la page suivante si l'accueil est au repos.</summary>
+    public static void Tour(bool auRepos)
+    {
+        if (s_pages.Count == 0) return;
+        if (!auRepos) { s_calme = 0; return; }
+        if (s_calme == 0) s_calme = Stopwatch.GetTimestamp();
+        if (Vite.Ms(s_calme) < 250) return;
+        s_pages.Dequeue()();
+        s_calme = 0;
+    }
+
+    /// <summary>Un menu peint à blanc : police, tailles de texte, formes.</summary>
+    private static void Menu()
+    {
+        long t = Stopwatch.GetTimestamp();
+        var info = new SKImageInfo(DeviceDisplay.Largeur, DeviceDisplay.Hauteur);
+        using var surface = SKSurface.Create(info);
+        PadMenuPaint.Paint(surface.Canvas, info, new PadMenuScene("Choose a save", "POKeMON", [new PadMenuLine("Open", "Play")], 1, 0, 0, "Back"), BoxBrowserPage.PixelTypeface());
+        PkProbe.Out.Log($"avance : menu peint a blanc en {Vite.Ms(t):F0} ms");
+    }
+
+    private static void Construire<TPage>(IServiceProvider services, IMauiContext contexte) where TPage : Page
+    {
+        long t = Stopwatch.GetTimestamp();
+        var page = services.GetRequiredService<TPage>();
+        double construite = Vite.Ms(t);
+        // Et mise en page, sans jamais être montrée : ses toiles ne sont pas peintes.
+        double d = DeviceDisplay.Densite, l = DeviceDisplay.Largeur / d, h = DeviceDisplay.Hauteur / d;
+        IView vue = page;
+        Noeud.De(page, contexte);
+        vue.Measure(l, h);
+        vue.Arrange(new Rect(0, 0, l, h));
+        page.DisconnectHandlers();
+        // La page des boîtes écoute la save ouverte : elle lâche prise comme quand on la quitte.
+        typeof(TPage).GetMethod("DetachFromViewModel", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(page, null);
+        PkProbe.Out.Log($"avance : {typeof(TPage).Name} construite en {construite:F0} ms, mise en page en {Vite.Ms(t) - construite:F0} ms");
+    }
+}

@@ -46,11 +46,15 @@ public static partial class Programme
         Etape("premiere_image", t);
         Decrire("premiere image", premiere);
         Etape("total_depuis_main", debut);
+        if (PkProbe.Out.OnMono) PkProbe.Native.Chauffer(1);
 
         var modele = services.GetRequiredService<SavePickerViewModel>();
-        Attendre(() => !modele.IsBusy, 120_000);
+        // Le lecteur de saves travaille sur son fil : celui de l'interface prépare les pages.
+        Avance.Pages(services, contexte);
+        Attendre(() => { Avance.Tour(true); return !modele.IsBusy; }, 120_000);
         Calmer("accueil", 30_000);
         Etape("etagere_prete", t);
+        Avance.Save(services);
         PkProbe.Out.Log($"accueil : {modele.Groups.Count} jeu(x), {modele.Saves.Count} save(s) ({modele.Status})");
         Ecran.Capturer("accueil-1.png");
         if (args.Contains("--boutons")) Rejouer(args);
