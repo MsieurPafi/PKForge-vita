@@ -121,6 +121,13 @@ namespace PKForge.App.Hote
         private static float s_vitesse;   // en pixels par ms
         private static Noeud? s_elan;
 
+        /// <summary>Un bouton : l'élan s'arrête, et ce que ce bouton change s'affiche tout de suite.</summary>
+        public static void Arreter()
+        {
+            s_elan = null;
+            Decor.Oublier();
+        }
+
         public static void Poser(int doigt, float x, float y)
         {
             s_elan = null;
@@ -172,7 +179,7 @@ namespace PKForge.App.Hote
                     s_cible = null;
                 }
             }
-            if (s_glisse) s_defile!.DefilerDe(s_dernier.X - p.X, s_dernier.Y - p.Y);
+            if (s_glisse) { Decor.Defiler(s_defile!); s_defile!.DefilerDe(s_dernier.X - p.X, s_dernier.Y - p.Y); }
             else if (s_cible is { EstToile: true } toile) toile.EnvoyerToucher(doigt, SKTouchAction.Moved, p);
             else Envoyer(s_cible, MotionEventActions.Move, p);
             double ms = Vite.Ms(s_quand);
@@ -232,6 +239,7 @@ namespace PKForge.App.Hote
             if (s_elan is not { } vue) return;
             float ms = Math.Min(100, (float)Vite.Ms(s_quand));
             s_quand = Stopwatch.GetTimestamp();
+            Decor.Defiler(vue);
             bool avance = vue.DefilerDe(0, s_vitesse * ms);
             s_vitesse *= MathF.Pow(0.95f, ms / 16);
             if (!avance || Math.Abs(s_vitesse) < 0.02f) s_elan = null;
@@ -260,6 +268,7 @@ namespace PKForge.App.Hote
             uint tenus = s_boutons | s_stick, nouveaux = tenus & ~s_tenus, relaches = s_tenus & ~tenus;
             s_tenus = tenus;
             if ((s_tenus & 0x9) == 0x9) return false;
+            if (nouveaux != 0) Tactile.Arreter();
             if (nouveaux != 0) s_repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2 / 5;
             foreach (var (masque, bouton) in Boutons)
             {
@@ -301,6 +310,7 @@ namespace PKForge.App.Hote
             if (tenus != 0 && Stopwatch.GetTimestamp() > s_repete)
             {
                 s_repete = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 12;
+                Tactile.Arreter();
                 foreach (var (masque, bouton) in Boutons)
                     if ((tenus & masque) != 0) Garde.Essayer($"bouton {bouton}", () => manette.Dispatch(bouton));
             }

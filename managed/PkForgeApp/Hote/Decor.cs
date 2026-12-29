@@ -23,14 +23,25 @@ public static class Decor
     private static int s_suite;
 
     private static Noeud? s_vue;   // celle qui défile
-    private static long s_mouvement, s_copie;
+    private static long s_mouvement, s_copie, s_bouton;
 
-    /// <summary>Une vue vient de défiler.</summary>
+    /// <summary>
+    /// Un doigt, ou son élan, fait défiler cette vue. Pas un bouton : ce qu'il change ailleurs
+    /// (la grille, la barre des boîtes) doit s'afficher tout de suite.
+    /// </summary>
     public static void Defiler(Noeud vue)
     {
+        if (s_bouton != 0 && Vite.Ms(s_bouton) < 500) return; // un doigt encore posé après un bouton
         if (!ReferenceEquals(vue, s_vue)) Lacher();
         s_vue = vue;
         s_mouvement = Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>Un bouton vient d'être pressé : plus rien n'attend.</summary>
+    public static void Oublier()
+    {
+        s_vue = null;
+        s_bouton = Stopwatch.GetTimestamp();
     }
 
     private static bool Dure => s_vue is not null && !s_refuse && Vite.Ms(s_mouvement) < 200;

@@ -380,6 +380,7 @@ public static partial class Programme
         {
             var bouton = boutons[i % boutons.Length];
             long t = Stopwatch.GetTimestamp();
+            Tactile.Arreter(); // comme la vraie file (Entrees.Tenir)
             s_manette.Dispatch(bouton);
             double ms = Vite.Ms(t);
             Ecran.Bilan b = Tour();
@@ -428,6 +429,24 @@ public static partial class Programme
         Decrire($"{nom} : {images.Count} images, moyenne", Moyenne(images));
         // Les images d'après la copie du fond (Decor.cs) : la vitesse d'un défilement qui dure.
         if (images.Count > 20) Decrire($"{nom} : les 20 dernieres, {Decor.Copies} copies du fond, {Ecran.FondsVerifies} images verifiees, moyenne", Moyenne(images[^20..]));
+    }
+
+    /// <summary>La fiche lancée au doigt, puis une flèche pendant l'élan : la grille doit suivre tout de suite (D54).</summary>
+    private static void Lancer()
+    {
+        Tactile.Poser(0, 760, 430);
+        for (int i = 1; i <= 8; i++) { Tactile.Deplacer(0, 760, 430 - 12 * i); Tour(); Thread.Sleep(12); }
+        Tactile.Lever(0, 760, 330);
+        for (int i = 0; i < 3; i++) { Tour(); Thread.Sleep(12); }
+        double grille = -1;
+        long t = Stopwatch.GetTimestamp();
+        Ecran.SurToile = (vue, _) => { if (grille < 0 && vue.EndsWith("/536x368")) grille = Vite.Ms(t); };
+        Tactile.Arreter();
+        s_manette.Dispatch(PadButton.Right);
+        while (grille < 0 && Vite.Ms(t) < 5_000) { Tour(); Thread.Sleep(4); }
+        s_manette.DispatchRelease(PadButton.Right);
+        Ecran.SurToile = null;
+        PkProbe.Out.Log($"fleche pendant l'elan : grille refaite apres {grille:F0} ms{(grille is < 0 or > 100 ? " : ERREUR" : "")}");
     }
 
     /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>
@@ -483,6 +502,7 @@ public static partial class Programme
             // « Bas » : fiche défilée en bas, qui y reste ; « T700x300 » : toucher ce point.
             if (nom == "Bas") { Tactile.Poser(0, 760, 430); for (int i = 1; i <= 40; i++) { Tactile.Deplacer(0, 760, 430 - 20 * i); Tour(); } Tactile.Lever(0, 760, -370); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (nom[0] == 'T' && nom.Split('x') is [var tx, var ty]) { var ou = new SKPoint(int.Parse(tx[1..]), int.Parse(ty)); Glisser($"toucher {ou}", ou, ou); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom == "Lance") { Lancer(); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (nom == "Doigt") { s_capturerDefilement = true; Defilement("fiche au doigt", new(760, 430)); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));

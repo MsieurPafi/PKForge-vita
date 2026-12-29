@@ -237,7 +237,6 @@ public sealed partial class Noeud : IViewHandler
         if (nx == _defilX && ny == _defilY) return;
         (_defilX, _defilY) = (nx, ny);
         ((ScrollView)Vue).SetScrolledPosition(nx, ny);
-        Decor.Defiler(this);
         Repositionner();
         Salir();
     }

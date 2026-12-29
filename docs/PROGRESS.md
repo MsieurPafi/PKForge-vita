@@ -9,6 +9,8 @@ Un lancement sur la deuxième Vita, par-dessus le run 66. À demander à Côme a
 - **Signes d'échec :** `ERREUR` ou `veille` ; plus de deux copies du fond pour un geste ; une partie de l'écran figée ou fausse pendant ou après un défilement (la copie du fond).
 - **Questions pour Côme :** la fiche saccade-t-elle encore quand tu vas vite ? Le menu START s'ouvre-t-il plus vite ?
 
+**Point ouvert, machine de dev seulement :** un lancement en JIT (x64) s'est arrêté sur un SIGSEGV à 0,9 s, avant l'accueil. Il n'est pas revenu en 20 lancements. Rien de tel sur la console, qui tourne en AOT.
+
 ## 29/12/2026 — Run console 66 : défilement à 27 images par seconde
 
 Un lancement sur la deuxième Vita, par-dessus le run 65. 175,6 s, 6 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
