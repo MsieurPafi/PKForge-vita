@@ -28,7 +28,7 @@ JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 # BCL réellement chargée par Battery, PkProbe et PkForgeApp, hors façades sans code.
 AOT_BCL="${AOT_BCL:-System.Private.CoreLib System.Collections System.Collections.Concurrent System.Linq System.Memory System.Text.Json System.Text.Encodings.Web System.Text.RegularExpressions System.Private.Uri System.IO.Pipelines System.ObjectModel System.ComponentModel.Primitives System.Collections.Immutable System.Runtime.Numerics System.ComponentModel System.ComponentModel.TypeConverter System.Collections.NonGeneric System.IO.Compression}"
 # À peine touchées par PkForgeApp : seulement leurs méthodes vues dans les profils.
-AOT_BCL_PROFIL="${AOT_BCL_PROFIL-System.Threading.Channels System.Diagnostics.DiagnosticSource System.Net.Http System.Net.Primitives System.Security.Cryptography}"
+AOT_BCL_PROFIL="${AOT_BCL_PROFIL-System.Threading.Channels System.Diagnostics.DiagnosticSource System.Net.Http System.Net.Primitives System.Security.Cryptography System.Private.Xml System.Private.Xml.Linq}"
 log() { printf '[build-aot] %s\n' "$*"; }
 
 [ -x "$CROSS" ] || { echo "ERREUR : $CROSS absent, lance tools/build-aot-cross.sh" >&2; exit 1; }

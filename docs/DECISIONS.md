@@ -472,3 +472,4 @@
   - `patches/runtime/0032` et `host/jitnote.c` : l'app écrit dans `jit.txt` chaque méthode encore compilée et sa durée.
 - **Résultat sous `qemu-arm`,** sur quatre suites de boutons qui n'ont pas servi aux profils : de 278-379 méthodes compilées à 53-76, de 1,03-1,30 s de compilation à 0,24-0,34 s. L'eboot grossit de 0,5 Mo.
 - **État :** au run 64, sans appui à la main, la console compile 251 méthodes en 756 ms (`jit.txt`). L'ouverture des fenêtres reste à mesurer.
+- **Ensuite, hors console :** la `jit.txt` du run 64 montrait surtout la lecture des `AnimData.xml` du parc. `System.Private.Xml` et `System.Private.Xml.Linq` rejoignent `AOT_BCL_PROFIL`, avec un sixième profil pris dans le parc (`gpu5`). Sous `qemu-arm`, le scénario de l'accueil passe de 214 méthodes compilées à 81.
