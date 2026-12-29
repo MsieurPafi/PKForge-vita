@@ -343,7 +343,7 @@
 - **Contexte :** l'app manque de mémoire aux runs 47 et 50, avec 131 Mo utilisés sur 168. Un tableau de 131 Ko est alors refusé, sans doute parce que le tas est morcelé (sgen demande des blocs alignés).
 - **Options :** agrandir le tas (il reste 4 à 17 Mo de mémoire principale, trop peu) ; réduire le tas de la libc de Sony, dont on ne connaît pas l'usage par le pilote ; sortir du tas des données qui ne bougent pas.
 - **Choix :** la troisième. Les .dll décompressées (48 Mo) restent en mémoire jusqu'à la fin. 24 Mo vont dans la mémoire physiquement contiguë, dont les 26 Mo restaient libres du début à la fin du run 50 (`host/dllpreload.c`).
-- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s.
+- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s. Depuis le run 59, il attend aussi 12 Mo de plus que le plus bas atteint depuis le dernier ; au-dessus de 150 Mo, il ramasse toutes les 2 minutes au plus.
 - **État :** validé au run 51 (24 572 Ko hors du tas, aucune erreur de mémoire en 10 minutes de jeu).
 
 ## D41 — Mise en page partielle

@@ -33,7 +33,7 @@ Un lancement de 613 s, dont 512 s de jeu (179 appuis). Code 0, pas de plantage n
 
 ### Corrigé ensuite, hors console seulement
 
-- **Mémoire :** un seul ramassage, et seulement 12 Mo au-dessus de ce que le dernier a laissé. Le suivi ne parcourt plus le tas.
+- **Mémoire :** un seul ramassage, et seulement 12 Mo au-dessus du plus bas atteint depuis le dernier. Au-dessus de 150 Mo, un toutes les 2 minutes au plus. Le suivi ne parcourt plus le tas.
 - **Équipe (patchs 0013 et 0014) :** la carte soulevée est peinte une fois puis agrandie, et le tracé du fond garde son chemin. En G0, une texture part au GPU 0 à 7 fois en 10 s, au lieu d'environ 200.
 - **Cri :** la réponse passe par un autre fil, et un cri est chargé d'avance sans être joué. Sous `qemu-arm`, le premier ne fige plus l'écran (0,54 s avant).
 - **Cartouches :** les pages se préparent après elles, quand rien ne bouge depuis 0,4 s.
