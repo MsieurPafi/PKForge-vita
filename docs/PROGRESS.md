@@ -1,13 +1,29 @@
 # Journal
 
-## Prochain run (65) — défilement de la fiche
+## Prochain run (66) — défilement de la fiche, suite, et premier menu
 
-Un lancement sur la deuxième Vita, par-dessus le run 64. À demander à Côme avant.
+Un lancement sur la deuxième Vita, par-dessus le run 65. À demander à Côme avant.
 
 - **À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`.
-- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : N images, moyenne …`, nettement sous 43 ms ; `jit :` sous 225 au moment de « a toi » (225 au run 64, dont la lecture des XML du parc).
-- **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement (une garde incomplète).
-- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? START puis « Edit », puis les flèches : ça convient pour tout atteindre sans toucher l'écran ?
+- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : … moyenne …` nettement sous les 50,6 ms du run 65, avec « positions » sous 3 ms ; `avance : 129 icones de menu a part` ; au premier START sur un Pokémon, plus de `travail en file` de 660 ms.
+- **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement.
+- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? Le premier menu d'un Pokémon (START) s'ouvre-t-il plus vite ?
+
+## 29/12/2026 — Run console 65 : la fiche défile encore lentement
+
+Un lancement sur la deuxième Vita, au commit fbbe2e2. 354,8 s, 31 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
+
+- **Côme :** le défilement au doigt « était comme avant, je dirais ». Aux boutons (START, « Edit », flèches), tout s'atteint. La consigne disait Croix par erreur : Croix prend le Pokémon.
+- **Défilement (D53) :** 50,6 ms par image, environ 20 images par seconde. Il n'y a pas de mesure identique d'avant. Causes et correction : D53, « Suite ». Sous `qemu-arm`, « positions » passe de 3,9 à 0,7 ms.
+- **Premier menu d'un Pokémon :** 1,3 s, dont 661 ms à préparer ses icônes (`PadMenu.IconOf` : PNG teinté, encodé, relu, bord cherché pixel par pixel). `Avance` les prépare maintenant sur son fil à part. Sous `qemu-arm`, les 260 ms correspondantes disparaissent.
+- **JIT :** 110 méthodes en 291 ms (251 au run 64, sans appui).
+- **Mémoire :** 36 Mo libres à la fin.
+
+```
+fiche au doigt : 39 images, moyenne : 50.6 ms = mise en page 0.0 + positions 14.4 + toiles 2.6 + dessin 17.0 + affichage 16.7 ; 0 mesures, 0 placements, 0 toiles, 29 noeuds dessines
+[  78092.5] parc, dezoome : 36 images par seconde, mediane 26.7 ms
+[ 292245.9]   tour lent de 1302 ms (1 appuis, 696 ms de code de PKForge, 661 ms de travail en file, 0 methodes compilees), dont l'image : 604.9 ms
+```
 
 ## 29/12/2026 — Hors console : ce que coûte l'ouverture des boîtes
 
