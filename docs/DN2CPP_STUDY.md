@@ -4,6 +4,8 @@
 
 [dn2cpp](https://github.com/takuma-komatsu/dn2cpp) traduit les .dll en C++, comme IL2CPP chez Unity. L'eboot ne contient alors plus ni Mono, ni JIT, ni .dll. [Radical](https://github.com/xob0t/radical) y ajoute l'ARM 32 bits et une couche Vita.
 
+Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite vivent ici, hors de `main`. La suite dépend de l'essai de PkProbe sur la console.
+
 ## Verdict
 
 **Pas de remplacement maintenant.** Très bon sur PkProbe, dn2cpp gagnerait beaucoup moins sur l'app complète. Aucune des trois étapes n'a échoué, au prix de quelques modifications des sources.
