@@ -408,4 +408,4 @@
 - **Résultat sous `qemu-arm` :** 183 méthodes au JIT au lieu de 285, dans le même scénario. Pas de gain de temps mesurable : `qemu-arm` n'a ni l'attente du disque ni celle du pilote.
 - **Gain attendu sur la Vita :** 2 s pour le pilote et au moins 1,5 s pour les .dll, d'après les durées du run 54. C'est une estimation.
 - **Risque :** ce pilote n'a jamais été ouvert hors du fil principal sur la console.
-- **État :** vérifié hors console, pas encore sur la Vita.
+- **État :** validé au run 57. Première image à 11,8 s au lieu de 14,6, et le pilote n'est plus attendu.

@@ -1,5 +1,47 @@
 # Journal
 
+## 29/12/2026 — Run console 57 : plus rapide partout, sauf à l'ouverture des fenêtres
+
+Un lancement de 229 s, dont 138 s de jeu (61 appuis). Pas de plantage, de dump ni de ligne `ERREUR`. Les trois saves ont gardé leur sha256.
+
+| | Run 54 | Run 57 |
+|---|---|---|
+| Première image | 14,6 s | 11,8 s |
+| Cartouches prêtes | 22,8 s | 15,3 s |
+| Ouvrir le Poképark | 6,5 s | 3,5 s |
+| Image du parc, vue normale (médiane) | 60 ms | 28 à 31 ms |
+| Image du parc, dézoomé | pas mesurée | environ 230 ms |
+| Ouvrir Bank | 1,07 s | 1,08 s |
+| Ouvrir Saves | 1,45 s | 1,38 s |
+| Méthodes compilées au JIT | 2 642 | 896 |
+
+- **D46 validé :** le pilote s'ouvre en 2,8 s à côté, et l'app ne l'attend pas (0 ms). `Main` commence à 2,0 s au lieu de 3,7.
+- **D43 et D44 :** pas d'erreur, mais les premières ouvertures de fenêtres ne sont pas plus rapides. À la main, 0,3 à 1 s par fenêtre.
+- **`ACCUEIL: ECHEC`, deux fois à cause du scénario :**
+  - la fanfare a duré 3,83 s (de 20,09 à 23,93), la bonne durée. Le scénario comptait aussi 1,2 s de préparation ;
+  - le Poképark affichait « While you were away », et le premier Rond ne ferme que ce message. Côme est bien sorti du parc.
+- **Son (D45) :** pas encore entendu, Côme avait ses AirPods. Pas de cris : `fetch-cris.sh` refusait 116 fichiers `.ogg` de PokeAPI qui sont des MP3 ou des WAV. Il les accepte maintenant, et le lecteur les ouvre.
+- **Pas essayé :** l'explorateur de dossiers (Triangle sur l'accueil), la musique.
+- **Côme :** « ça marche bien, forcément dès qu'on dézoome le framerate s'effondre », et « j'ai l'impression que ce n'est pas encore parfait ».
+
+```
+[   6441.1] gpu : pilote attendu 0 ms
+[  11834.4] premiere_image : 4972.0 ms, memoire 56 Mo
+[ 118814.7]   994 images, mediane 28 ms, une sur dix au-dela de 30
+[ 163123.2]   tour lent de 230 ms […] toiles 189.7 + dessin 35.2
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Poképark dézoomé (patch 0011) :** le monde fait alors 962x546 pixels, peints au CPU à chaque image. Il est maintenant dessiné droit sur la toile, par la carte graphique, avec tout le décor dans une seule texture. En G0, la peinture passe de 5,8 à 1,0 ms, et l'image est la même au pixel près, à un Pokémon qui marche près. `ACCUEIL: OK` et `R1: OK`.
+- **Scénario :** il ferme le message du parc, mesure la fanfare depuis son départ, et mesure les images par seconde du parc de près et dézoomé (`parc, dezoome`).
+
+### Prochain run
+
+- **À voir dans le log :** `parc, dezoome`, au moins 15 images par seconde (4 au run 57) ; `ACCUEIL: OK`.
+- **À écouter :** la fanfare du badge, un cri en ouvrant une fiche. **À essayer :** Triangle sur l'accueil, pour relier un dossier.
+- **Échec :** un décor abîmé une fois dézoomé (bords de sprites, morceaux manquants), un dump.
+
 ## 28/12/2026 (suite) — Les sons et le démarrage, hors console
 
 La Vita est prise par un autre projet. Rien n'a tourné sur la console.
@@ -9,14 +51,6 @@ La Vita est prise par un autre projet. Rien n'a tourné sur la console.
 - **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, compilation Vita (71,8 Mo de code).
 - **Pas de gain mesuré au démarrage :** `qemu-arm` n'a ni disque lent ni pilote de la Vita. Gain attendu sur la console : 3 à 4 s sur 14,6.
 - **Cris :** les cris rétro et modernes partent dans `cris.pak` (`tools/fetch-cris.sh`, à lancer sur le Mac avant de préparer le paquet). Vérifié en G0 avec des cris factices ; le script n'a téléchargé aucun vrai cri.
-
-### Prochain run, quand Côme dira que la Vita est libre
-
-- **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement, avec un nouveau paquet (celui du run 56 est dépassé).
-- **Relecture de la PR 15 :** reprendre une longue musique MP3 aurait figé l'app (un fil à part s'en charge maintenant), et un essai du scénario qui lève une exception compte un échec au lieu de tout arrêter.
-- **À voir dans le log :** `gpu : pilote ouvert en … ms, a cote`, puis `gpu : pilote attendu` proche de 0 ; `premiere image` vers 11 s au lieu de 14,6 ; `son du badge : OK`, et la fanfare dans le haut-parleur ; `ACCUEIL: OK`.
-- **À essayer à la main :** l'explorateur de dossiers, une musique, le Poképark.
-- **Échec :** un écran noir ou `gpu : ERREUR` (relancer avec `PKPROBE_GPU_FIL=0`), un dump, un son haché.
 
 ## 28/12/2026 — Fenêtres plus rapides à la première ouverture, hors console
 
