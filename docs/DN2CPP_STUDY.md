@@ -119,10 +119,10 @@ La conversion pour la Vita aboutit, avec ces méthodes neutralisées et `--no-sh
 Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon : toutes les données (95 fichiers), et 152 des 973 fichiers de code, le reste étant extrapolé d'après la taille du C++.
 
 - **Environ 103 Mo de code et de données générés** (100 à 107, intervalle à 95 %). La méthode est crédible : sur PkProbe, la somme des objets dépasse l'eboot lié de 3 % seulement. Avec quelques Mo pour Skia et l'hôte, l'eboot ferait donc environ 105 Mo. L'app n'a pas été liée.
-- C'est **plus que l'eboot actuel**, 84,1 Mo, Mono et Skia compris. Notre AOT ne compile que les méthodes des profils, alors que dn2cpp traduit tout, et sans partager les génériques.
+- C'est **plus que l'eboot actuel**, 84,1 Mo, Mono et Skia compris (`arm-vita-eabi-size` sur l'ELF du run 53 : `text` 81 039 080 + `data` 1 473 518 + `bss` 1 564 060 octets). Notre AOT ne compile que les méthodes des profils, alors que dn2cpp traduit tout, et sans partager les génériques.
 - Ce chiffre est pris avec le réglage normal de la réflexion, celui qui casse deux tests MAUI sur douze. Garder toute la réflexion coûterait plus.
 
-**Et la mémoire totale ?** Avec Mono : 84 Mo d'eboot, jusqu'à 131 Mo de tas et 24 Mo de .dll hors du tas (runs 50 à 53), soit environ 239 Mo. Avec dn2cpp, les 48 Mo de .dll partent et l'eboot grossit d'une vingtaine : **gain possible d'environ 27 Mo**, si le reste du tas ne change pas. C'est un calcul, pas une mesure. Le gain peut être plus grand (les structures internes de Mono partent aussi) ou disparaître (réflexion, fragmentation). Il est en tout cas bien plus faible, en proportion, que sur PkProbe.
+**Et la mémoire totale ?** Avec Mono : 84 Mo d'eboot, jusqu'à 133 Mo de tas et 24 Mo de .dll hors du tas (run 51, après D40), soit environ 241 Mo. Avec dn2cpp, les 48 Mo de .dll partent et l'eboot grossit d'une vingtaine : **gain possible d'environ 27 Mo**, si le reste du tas ne change pas. C'est un calcul, pas une mesure. Le gain peut être plus grand (les structures internes de Mono partent aussi) ou disparaître (réflexion, fragmentation). Il est en tout cas bien plus faible, en proportion, que sur PkProbe.
 
 ## À quoi cet outil pourrait servir
 
@@ -151,7 +151,7 @@ Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me
 
 ## Refaire l'étude
 
-Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
+Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, les adaptations de PkProbe, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
 
 ```
 # dn2cpp 8c1bb5a + dn2cpp-radical.patch + docs/dn2cpp/dn2cpp.patch, .NET 11
@@ -162,7 +162,8 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
   -DCMAKE_BUILD_TYPE=Release -DRADICAL=<radical> -DDN2CPP_ROOT=<dn2cpp> -DGENERATED=<gen>
 ```
 
-- PkProbe a besoin de deux adaptations : `Native.cs` sans appels internes à Mono, et un contexte JSON généré pour son rapport.
+- PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`.
+- Les deux `.csproj.txt` sont à renommer en `.csproj`, dans un dossier à deux niveaux sous la racine du dépôt (pour `Out.cs`), et à compiler avec `-p:PKForge=<copie de PKForge corrigée>`.
 - Sur PC : ajouter `dn2cpp_openssl_aes.cpp` de Radical à l'édition de liens, et `-DDN2CPP_GC_BACKEND=upstream`.
 - Pour `qemu-arm` : `-DDN2CPP_USE_HIGHWAY=OFF`. La ligne sur les pointeurs de 64 bits dans `dn2cpp.patch` ne sert qu'à cet essai.
 - MAUI : `--no-shared-generics`, et `--cut Type::Méthode` pour chaque méthode du tableau de l'étape 2.
