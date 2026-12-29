@@ -1,20 +1,20 @@
 # dn2cpp à la place de Mono : étude
 
-29/12/2026, à la demande de Côme. Étude seulement : le runtime actuel n'a pas changé, et **rien n'a tourné sur la console ni sur Vita3K**.
+29/12/2026, à la demande de Côme. Le runtime actuel n'a pas changé. **PkProbe a tourné sur la console** (dernière section) ; l'app complète, jamais.
 
 [dn2cpp](https://github.com/takuma-komatsu/dn2cpp) traduit les .dll en C++, comme IL2CPP chez Unity. L'eboot ne contient alors plus ni Mono, ni JIT, ni .dll. [Radical](https://github.com/xob0t/radical) y ajoute l'ARM 32 bits et une couche Vita.
 
-Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite vivent ici, hors de `main`. La suite dépend de l'essai de PkProbe sur la console.
+Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite vivent ici, hors de `main`. L'essai de PkProbe sur la console est réussi ; la suite est à choisir avec Côme.
 
 ## Verdict
 
-**Pas de remplacement maintenant.** Très bon sur PkProbe, dn2cpp gagnerait beaucoup moins sur l'app complète. Aucune des trois étapes n'a échoué, au prix de quelques modifications des sources.
+**Pas de remplacement maintenant, mais la piste est validée sur la console pour le cœur de PKForge.** Très bon sur PkProbe, dn2cpp gagnerait beaucoup moins sur l'app complète. Aucune des trois étapes n'a échoué, au prix de quelques modifications des sources.
 
 | | Mono + AOT | dn2cpp |
 |---|---|---|
 | PkProbe, oracle CoreCLR | identique | identique (PC et ARM émulé) |
-| PkProbe, mémoire totale | environ 137 Mo (run 36) | **environ 64 Mo** (estimation) |
-| PkProbe sous `qemu-arm`, total | 4,4 s | environ 1,0 s |
+| PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
+| PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
 | App complète | tourne sur console | convertie, jamais lancée |
 | App complète, taille chargée | 84,1 Mo (run 53) | **environ 105 Mo** (estimation) |
@@ -91,6 +91,8 @@ Environ 97 appels à `JsonSerializer` restent à examiner dans PKForge : ceux sa
 
 ### PkProbe
 
+*Ces chiffres datent d'avant l'essai sur la console. Les mesures réelles sont à la fin du document.*
+
 L'eboot Vita se compile et se lie. Il ne manquait que quatre fonctions système (dans `docs/dn2cpp/lanceur.cpp`). Il n'a pas encore été lancé.
 
 | Mémoire | Mono + AOT, run 36 | dn2cpp |
@@ -144,14 +146,14 @@ Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon
 **Pistes, de la plus sûre à la plus ambitieuse**
 
 1. **Reprendre l'idée sans l'outil.** 16,4 Mo de ressources de PKHeX sont en mémoire, dans PKHeX.Core.dll côté Mono. Les lire dans un fichier, seulement quand elles servent, profiterait à l'app actuelle. Les contextes JSON générés à la compilation aussi : ils évitent de la réflexion au démarrage.
-2. **Un run console de PkProbe en dn2cpp.** L'eboot est prêt (`docs/dn2cpp/`, titre `PKDN00001`, à côté de l'app). Un seul lancement dirait si les 64 Mo et le facteur 4 sont vrais. C'est l'essai le plus rentable si on veut aller plus loin.
+2. **Un run console de PkProbe en dn2cpp.** Fait, et réussi (voir la fin).
 3. **Un oracle plus dur.** Avant de confier une save à dn2cpp : toutes les générations, les conversions, l'édition par lot, et toutes les chaînes formatées, comparées à CoreCLR.
 4. **Alléger le code généré**, la condition pour que l'app y gagne vraiment. `-Os` sur les fichiers froids, génériques partagés une fois le plantage corrigé, réflexion gardée seulement pour les types utiles (`link.xml`).
 5. **Porter l'app entière.** À n'envisager qu'après 2 et 3. Il faudrait rebrancher Skia, le GPU, le son et les entrées de `host/`, et accepter des patchs sur PKForge, donc revoir D34.
 
 Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me paraît pas utile : il faudrait deux GC, deux jeux de types et une frontière entre les deux.
 
-**Pour changer d'avis**, je regarderais : une version de Radical basée sur un dn2cpp plus récent (qui contient le correctif des formats), MAUI avec les génériques partagés (donc un eboot plus petit), l'ARM 32 bits repris dans dn2cpp lui-même, et un run console de PkProbe conforme aux estimations.
+**Pour changer d'avis**, je regarderais : une version de Radical basée sur un dn2cpp plus récent (qui contient le correctif des formats), MAUI avec les génériques partagés (donc un eboot plus petit) et l'ARM 32 bits repris dans dn2cpp lui-même. Le run console de PkProbe, lui, est conforme aux estimations.
 
 ## Refaire l'étude
 
@@ -192,3 +194,29 @@ Paquet `pkdn1`. L'app a traité les deux saves, puis planté ; `log.txt` est res
 - **Plantage :** `pthread_detach`, appelé par le `pthread_join` du lanceur. dn2cpp sort par `_Exit`, et celui de VitaSDK libère le tas pendant que le fil principal tourne encore. C'est donc à la sortie, après le travail. Corrigé dans `lanceur.cpp` (`--wrap=_exit`).
 - **Log vide :** la couche de Radical envoie la console managée vers `sceClibPrintf`, et `_Exit` ne vide pas `stdout`. Le log passe maintenant par `sceIoWrite`, ligne par ligne.
 - **Mémoire :** pas mesurée. Le lanceur note maintenant aussi le plus bas de mémoire libre.
+
+### Second lancement, 29/12/2026 : `PKDN: OK`
+
+Paquet `pkdn2`. Un seul lancement, code de sortie 0, aucun dump, save d'origine inchangée.
+
+- **Résultats :** Émeraude identique au run 36 (73 lignes), `etude.sav` identique à CoreCLR (83 lignes, saves à l'octet près), formats identiques à CoreCLR.
+- **Temps**, même save, 333 MHz, un seul run de chaque côté :
+
+| | Mono + AOT, run 36 | dn2cpp | Rapport |
+|---|---|---|---|
+| Du lancement à `PkProbe : OK` | 15,05 s | 3,4 s | 4,5 |
+| De `debut` à `OK` | 10,55 s | 3,14 s | 3,4 |
+| Première légalité, à froid | 3 761 ms | 1 602 ms | 2,3 |
+| `SaveEngine.Open` | 3 567 ms | 680 ms | 5,2 |
+| Légalité à chaud, moyenne | 6,0 ms | 2,9 ms, dont une analyse à 67 ms ; les autres 0,6 à 1,0 | 2,1 |
+
+- **Mémoire : environ 70 Mo**, contre environ 135 au run 36 (49 d'eboot, 77 de processus, 8 de JIT). Pour dn2cpp : 30 Mo d'eboot (taille de l'ELF) et 40 Mo pris pendant l'essai (mémoire libre au lancement moins mémoire libre à la fin, dont 28 de tas GC). Les deux totaux ne sont pas faits de la même façon, et l'eboot de Mono contient aussi Hello, Battery et toute la BCL : à lire comme « à peu près la moitié ». Le lanceur réserve en plus 32 Mo pour `malloc`, dont 0,5 sert ; à réduire.
+- Les 6 Mo de mémoire contiguë qui restent sont une réserve voulue par la couche de Radical, pas un manque.
+- **Ce que ça ne dit pas :** rien sur l'app complète (MAUI, Skia, GPU, longues sessions).
+
+```
+[   3122.5] legalite : 31 analyses, premiere (a froid) 1602.3 ms, moyenne a chaud 2.9 ms
+PKDN: OK
+[hote] sortie 0 en 4197 ms, libre user au plus bas 171008 Ko
+[hote] memoire a la fin : libre user 171008 Ko, phycont 6144 Ko ; tas GC 28488 Ko dont 7756 libres ; malloc 500 Ko
+```

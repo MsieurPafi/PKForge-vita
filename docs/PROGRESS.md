@@ -1,5 +1,18 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : étude, puis PkProbe sur la console (branche `dn2cpp`)
+
+Étude de dn2cpp à la place de Mono, demandée par Côme : `docs/DN2CPP_STUDY.md`. Le runtime actuel n'a pas changé.
+
+- **Premier lancement (`pkdn1`) :** saves justes, puis plantage à la sortie et log vide. Corrigés dans `docs/dn2cpp/lanceur.cpp`.
+- **Second lancement (`pkdn2`) : `PKDN: OK`.** Mêmes résultats que Mono et CoreCLR, 3,4 s depuis le lancement au lieu de 15,1, environ 70 Mo au lieu de 135.
+- **Reste à savoir :** l'app complète, seulement convertie, ferait un eboot plus gros (environ 105 Mo, contre 84).
+
+```
+PKDN: OK
+[hote] sortie 0 en 4197 ms, libre user au plus bas 171008 Ko
+```
+
 ## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
 
 Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.
