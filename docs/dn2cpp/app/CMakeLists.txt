@@ -1,0 +1,56 @@
+# L'app PKForge complète, convertie par dn2cpp, pour la Vita. Voir docs/DN2CPP_STUDY.md et construire.sh.
+cmake_minimum_required(VERSION 3.20)
+project(pkdnapp C CXX ASM)
+include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+set(APP_LIB "" CACHE FILEPATH "libapp_gen.a, faite par compiler-genere.sh")
+set(RADICAL "" CACHE PATH "dépôt Radical")
+get_filename_component(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_EXTENSIONS ON)
+include("${RADICAL}/runtime/dn2cpp/dn2cpp_vita.cmake")
+
+# Le PAL POSIX de dn2cpp : newlib n'a de dates de fichier qu'à la seconde.
+set(CORE "${DN2CPP_ROOT}/runtime/core")
+set(pal "${CMAKE_CURRENT_BINARY_DIR}/dn2cpp_system_native_vita.cpp")
+add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system_native.cpp" VERBATIM
+  COMMAND sed -e "s/st\\.st_\\([amc]\\)tim\\.tv_sec/st.st_\\1time/" -e "s/st\\.st_[amc]tim\\.tv_nsec/0/"
+    -e "s/{ st\\.st_atim, st\\.st_mtim }/{ { st.st_atime, 0 }, { st.st_mtime, 0 } }/"
+    "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
+set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
+
+add_executable(pkdnapp hote.cpp systeme.cpp entrees.c "${pal}"
+  "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
+target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host" ${RADICAL_DN2CPP_INCLUDES})
+target_compile_definitions(pkdnapp PRIVATE ${RADICAL_DN2CPP_DEFINES})
+target_compile_options(pkdnapp PRIVATE -O2 -g)
+
+# Écran : Skia au GPU et PVR_PSP2, comme vita/host.
+set(PVR "${PKPROBE_ROOT}/external/pvr")
+include("${PKPROBE_ROOT}/host/skia.cmake")
+pkprobe_link_skia(pkdnapp "${PKPROBE_ROOT}/build/vita/skia-gl" "${CMAKE_NM}" freetype bz2 png expat
+  "${PVR}/lib/liblibGLESv2_stub_weak.a" "${PVR}/lib/liblibIMGEGL_stub_weak.a" "${PVR}/lib/liblibgpu_es4_ext_stub_weak.a")
+target_include_directories(pkdnapp PRIVATE "${PVR}/include")
+set(gl_table "${CMAKE_CURRENT_BINARY_DIR}/gl_table.c")
+add_custom_command(OUTPUT "${gl_table}"
+  COMMAND "${PKPROBE_ROOT}/tools/gen-gl-table.sh" "${PVR}/lib/liblibGLESv2_stub_weak.a" "${gl_table}" "${CMAKE_NM}")
+target_sources(pkdnapp PRIVATE "${gl_table}")
+
+add_subdirectory("${PKPROBE_ROOT}/vita/shim" shim)
+separate_arguments(shim_wrap UNIX_COMMAND "${VITA_SHIM_WRAP_FLAGS}")
+target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
+  -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii -Wl,--no-enum-size-warning
+  "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/pkdnapp.map")
+target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita_runtime dn2cpp_vita_gc vita-shim -Wl,--end-group stdc++ m z
+  # pthread en entier : sinon thread_local retombe sur une variable partagée entre les fils.
+  -Wl,--whole-archive pthread -Wl,--no-whole-archive ${RADICAL_DN2CPP_SYSTEM_LIBS}
+  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub)
+set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
+vita_create_self(eboot.bin pkdnapp UNSAFE)
+set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")  # budget mémoire étendu, comme l'app Mono (D29)
+file(GLOB modules "${PVR}/module/*.suprx")
+set(fichiers "")
+foreach(m ${modules})
+  get_filename_component(n "${m}" NAME)
+  list(APPEND fichiers FILE "${m}" "module/${n}")
+endforeach()
+vita_create_vpk(pkdnapp.vpk PKDN00002 eboot.bin VERSION "01.00" NAME "PKForge dn2cpp" ${fichiers})

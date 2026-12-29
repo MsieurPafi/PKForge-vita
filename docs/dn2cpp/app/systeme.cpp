@@ -1,0 +1,103 @@
+// Ce que le PAL POSIX de dn2cpp appelle et que newlib de VitaSDK n'a pas. Règle 6 de CLAUDE.md :
+// une fonction non implémentée renvoie une erreur et logue son nom une fois.
+#include <cerrno>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <pthread.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/uio.h>
+#include <sys/utsname.h>
+#include <time.h>
+#include <unistd.h>
+#include <psp2/io/devctl.h>
+#include "sys/statfs.h"
+extern "C" void probe_log(const char* fmt, ...);
+
+static int manque(const char* nom, bool& dit) {
+  if (!dit) { dit = true; probe_log("[systeme] %s : non implemente, ENOSYS", nom); }
+  errno = ENOSYS;
+  return -1;
+}
+#define STUB(type, nom, args) extern "C" type nom args { static bool dit; return (type)manque(#nom, dit); }
+STUB(int, fstatfs, (int, struct statfs*))
+STUB(int, utimensat, (int, const char*, const struct timespec*, int))
+STUB(int, flock, (int, int))  // Le PAL le prend comme « verrous non pris en charge », comme sous Mono (D21).
+STUB(intptr_t, SystemNative_INotifyInit, ())
+STUB(intptr_t, SystemNative_INotifyAddWatch, (intptr_t, const char*, uint32_t))
+STUB(int32_t, SystemNative_INotifyRemoveWatch, (intptr_t, int32_t))
+extern "C" char* SystemNative_MkdTemp(char*) { static bool dit; manque("SystemNative_MkdTemp", dit); return nullptr; }
+extern "C" unsigned if_nametoindex(const char*) { static bool dit; manque("if_nametoindex", dit); return 0; }
+extern "C" int getpwuid_r(uid_t, struct passwd*, char*, size_t, struct passwd** r) {
+  static bool dit;
+  manque("getpwuid_r", dit);
+  *r = nullptr;
+  return ENOSYS;
+}
+extern "C" int32_t SystemNative_Poll(void*, uint32_t, int32_t, uint32_t* n) {
+  static bool dit;
+  manque("SystemNative_Poll", dit);
+  if (n) *n = 0;
+  return 0x10023;  // ENOSYS dans la numérotation de .NET
+}
+int uname(struct utsname*) { static bool dit; return manque("uname", dit); }
+// Le conseil de lecture anticipée n'a pas d'équivalent ; 0 est la réponse du PAL de .NET dans ce cas.
+extern "C" int posix_fadvise(int, off_t, off_t, int) { return 0; }
+
+extern "C" void syslog(int, const char* fmt, ...) {
+  char b[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof b, fmt, ap);
+  va_end(ap);
+  probe_log("[syslog] %s", b);
+}
+
+// Des fichiers ordinaires seulement : une boucle vaut l'appel unique.
+extern "C" ssize_t readv(int fd, const struct iovec* v, int n) {
+  ssize_t total = 0;
+  for (int i = 0; i < n; i++) {
+    ssize_t r = read(fd, v[i].iov_base, v[i].iov_len);
+    if (r < 0) return total ? total : r;
+    total += r;
+    if ((size_t)r < v[i].iov_len) break;
+  }
+  return total;
+}
+extern "C" ssize_t writev(int fd, const struct iovec* v, int n) {
+  ssize_t total = 0;
+  for (int i = 0; i < n; i++) {
+    ssize_t r = write(fd, v[i].iov_base, v[i].iov_len);
+    if (r < 0) return total ? total : r;
+    total += r;
+    if ((size_t)r < v[i].iov_len) break;
+  }
+  return total;
+}
+extern "C" ssize_t sendfile(int out, int in, off_t* pos, size_t n) {
+  static char b[64 * 1024];  // File.Copy est protégé par le verrou ci-dessous
+  static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+  if (pos) { errno = EINVAL; return -1; }
+  pthread_mutex_lock(&m);
+  ssize_t r = read(in, b, n < sizeof b ? n : sizeof b);
+  for (ssize_t fait = 0; fait < r;) {
+    ssize_t e = write(out, b + fait, r - fait);
+    if (e <= 0) { r = -1; break; }
+    fait += e;
+  }
+  pthread_mutex_unlock(&m);
+  return r;
+}
+
+struct Espace { uint64_t libre, dispo, total; };
+extern "C" int32_t SystemNative_GetSpaceInfoForMountPoint(const char*, Espace* e) {
+  SceIoDevInfo i = {};
+  *e = {};
+  int rv = sceIoDevctl("ux0:", 0x3001, nullptr, 0, &i, sizeof i);
+  if (rv < 0) { probe_log("[systeme] espace libre de ux0: 0x%x", rv); errno = EIO; return -1; }
+  *e = {(uint64_t)i.free_size, (uint64_t)i.free_size, (uint64_t)i.max_size};
+  return 0;
+}

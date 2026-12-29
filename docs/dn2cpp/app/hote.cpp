@@ -1,0 +1,301 @@
+// Hôte Vita de l'app PKForge convertie par dn2cpp (titre PKDN00002, données dans ux0:data/pkdnapp/).
+// Remplace host/main.c et host/pinvoke.c ; l'écran (host/gpu.c, shaders.c), les entrées
+// (host/entrees.c) et les toiles (host/enregistre.c) sont ceux de l'app Mono, sans changement.
+//
+// PC et émulateur (sans __vita__) : seulement la table « pkhote », avec un hôte absent.
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+void dn2cpp_sched_pump();
+[[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
+
+extern "C" {
+void probe_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+struct PinvokeEntry { const char* name; void* fn; };
+#ifdef __vita__
+extern const PinvokeEntry probe_skiasharp_table[];
+void record_begin(void* surface, void* canvas);
+int record_end(void);
+void* record_override(const char* name);
+int gpu_init(void);
+void gpu_swap(void);
+unsigned gpu_copy_screen(int w, int h);
+void gpu_stats_log(const char* label, int frames);
+void probe_mem_log(const char* step);
+int32_t pkh_input_next(int32_t* out);
+int32_t pkh_keyboard_open(const uint16_t* texte, int32_t n, int32_t nombre, int32_t lignes, int32_t max);
+int32_t pkh_keyboard_poll(void);
+const uint16_t* pkh_keyboard_text(void);
+void pkh_keyboard_close(void);
+#endif
+}
+
+#ifdef __vita__
+#include <malloc.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <psp2/appmgr.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
+
+#define DIR "ux0:data/pkdnapp"
+extern "C" {
+// Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
+unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
+unsigned int sceLibcHeapSize = 64 * 1024 * 1024;  // le pilote graphique, comme host/main.c
+unsigned int sceUserMainThreadStackSize = 1024 * 1024;
+void* __stack_base__ = nullptr;
+size_t GC_get_heap_size(void);
+size_t GC_get_free_bytes(void);
+}
+int dn2cpp_app_main(int argc, char** argv);  // le main de generated.cpp, renommé
+int dn2cpp_pal_chdir(const char* path);
+
+static SceUID g_log = -1;
+static uint64_t g_t0;
+static double ms() { return (sceKernelGetProcessTimeWide() - g_t0) / 1000.0; }
+
+// sceIoWrite, une ligne à la fois : rien n'est perdu si l'app plante.
+extern "C" void probe_log(const char* fmt, ...) {
+  char b[2100];
+  int n = snprintf(b, 32, "[%9.1f] ", ms());
+  va_list ap;
+  va_start(ap, fmt);
+  int m = vsnprintf(b + n, 2048, fmt, ap);
+  va_end(ap);
+  if (m < 0) m = 0;
+  if (m > 2047) m = 2047;
+  b[n + m] = '\n';
+  if (g_log >= 0) sceIoWrite(g_log, b, n + m + 1);
+  b[n + m] = 0;
+  sceClibPrintf("[pkdn %s\n", b + 1);
+}
+
+extern "C" void probe_mem_log(const char* step) {
+  static bool budget;
+  if (!budget) {
+    budget = true;
+    SceAppMgrBudgetInfo b = {};
+    b.size = sizeof b;
+    int rv = sceAppMgrGetBudgetInfo(&b);
+    probe_log("memoire : budget (0x%x) principale %u Mo, supplement %s %u Mo, CDRAM %u Mo, PHYCONT %u Mo", (unsigned)rv,
+              (unsigned)(b.total_user_rw_mem >> 20), b.extra_mem_allowed ? "oui" : "non", (unsigned)(b.total_extra_mem >> 20),
+              (unsigned)(b.total_cdram_mem >> 20), (unsigned)(b.total_phycont_mem >> 20));
+  }
+  SceKernelFreeMemorySizeInfo m = {};
+  m.size = sizeof m;
+  sceKernelGetFreeMemorySize(&m);
+  struct mallinfo mi = mallinfo();
+  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo (%s)",
+            m.size_user / 1048576.0, m.size_cdram / 1048576.0, m.size_phycont / 1048576.0, GC_get_heap_size() / 1048576.0,
+            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, step);
+}
+
+#define EXPORT static
+#else
+static double ms() { return 0; }
+extern "C" void probe_log(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vprintf(fmt, ap);
+  va_end(ap);
+  putchar('\n');
+}
+#define EXPORT static
+static int32_t absent(const char* nom) {
+  fprintf(stderr, "[pkhote] %s : pas d'hote sur PC\n", nom);
+  return -1;
+}
+#endif
+
+// ---- Fonctions de PkProbe.Native (Natif.cs) ------------------------------------------------
+
+EXPORT void Pomper() { dn2cpp_sched_pump(); }
+EXPORT double UptimeMs() { return ms(); }
+EXPORT void Log(const char16_t* s, int32_t n) {
+  // Le journal est en UTF-8. Une paire de substitution seule devient U+FFFD.
+  static thread_local char b[2048];
+  size_t o = 0;
+  for (int32_t i = 0; i < n && o + 4 < sizeof b; i++) {
+    uint32_t c = s[i];
+    if (c >= 0xD800 && c < 0xE000) {
+      if (c < 0xDC00 && i + 1 < n && s[i + 1] >= 0xDC00 && s[i + 1] < 0xE000) c = 0x10000 + ((c - 0xD800) << 10) + (s[++i] - 0xDC00);
+      else c = 0xFFFD;
+    }
+    if (c < 0x80) b[o++] = c;
+    else if (c < 0x800) { b[o++] = 0xC0 | c >> 6; b[o++] = 0x80 | (c & 63); }
+    else if (c < 0x10000) { b[o++] = 0xE0 | c >> 12; b[o++] = 0x80 | (c >> 6 & 63); b[o++] = 0x80 | (c & 63); }
+    else { b[o++] = 0xF0 | c >> 18; b[o++] = 0x80 | (c >> 12 & 63); b[o++] = 0x80 | (c >> 6 & 63); b[o++] = 0x80 | (c & 63); }
+  }
+  b[o] = 0;
+  probe_log("%s", b);
+}
+
+#ifdef __vita__
+EXPORT int32_t Hote() { return 1; }
+EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + GC_get_heap_size(); }
+EXPORT int32_t GpuInit() { return gpu_init(); }
+EXPORT double GpuSwap() { double t = ms(); gpu_swap(); return ms() - t; }
+EXPORT void GpuStats(int32_t images) { gpu_stats_log("managé", images); probe_mem_log("mesure"); }
+EXPORT int32_t Record(void* surface, void* canvas) {
+  if (!canvas) return record_end();
+  record_begin(surface, canvas);
+  return 0;
+}
+EXPORT uint32_t GpuCopyScreen(int32_t w, int32_t h) { return gpu_copy_screen(w, h); }
+EXPORT double Present(void*, int32_t, int32_t, int32_t) {
+  static bool dit;
+  if (!dit) { dit = true; probe_log("ERREUR : Present, affichage sans GPU non implemente"); }
+  return -1;
+}
+#define InputNext pkh_input_next
+#define KeyboardOpen pkh_keyboard_open
+#define KeyboardPoll pkh_keyboard_poll
+#define KeyboardText pkh_keyboard_text
+#define KeyboardClose pkh_keyboard_close
+#else
+EXPORT int32_t Hote() { return 0; }
+EXPORT int64_t SystemMemoryUsed() { return absent("SystemMemoryUsed"); }
+EXPORT int32_t GpuInit() { return absent("GpuInit"); }
+EXPORT double GpuSwap() { return absent("GpuSwap"); }
+EXPORT void GpuStats(int32_t) { absent("GpuStats"); }
+EXPORT int32_t Record(void*, void*) { return absent("Record"); }
+EXPORT uint32_t GpuCopyScreen(int32_t, int32_t) { absent("GpuCopyScreen"); return 0; }
+EXPORT double Present(void*, int32_t, int32_t, int32_t) { return absent("Present"); }
+EXPORT int32_t InputNext(int32_t*) { return 0; }  // pas de manette : le scénario simule les boutons
+EXPORT int32_t KeyboardOpen(const uint16_t*, int32_t, int32_t, int32_t, int32_t) { return absent("KeyboardOpen"); }
+EXPORT int32_t KeyboardPoll() { return 0; }
+EXPORT const uint16_t* KeyboardText() { static const uint16_t vide = 0; return &vide; }
+EXPORT void KeyboardClose() {}
+#endif
+
+#define E(nom, fn) {nom, (void*)&fn}
+static const PinvokeEntry g_pkhote[] = {
+    E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("UptimeMs", UptimeMs),
+    E("Present", Present), E("GpuInit", GpuInit), E("GpuSwap", GpuSwap), E("GpuStats", GpuStats), E("Record", Record),
+    E("GpuCopyScreen", GpuCopyScreen), E("InputNext", InputNext), E("KeyboardOpen", KeyboardOpen), E("KeyboardPoll", KeyboardPoll),
+    E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), {nullptr, nullptr}};
+
+static void* chercher(const PinvokeEntry* t, const char* nom) {
+  for (; t->name; t++)
+    if (!strcmp(t->name, nom)) return t->fn;
+  return nullptr;
+}
+
+// Résolution des P/Invoke que dn2cpp ne lie pas lui-même (--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii).
+extern "C" void* __real__Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii(const char*, const char*, const char*, int32_t, int32_t);
+extern "C" void* __wrap__Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii(const char* lib, const char* nom, const char* assembly,
+                                                              int32_t a, int32_t b) {
+  void* f = nullptr;
+  if (!strcmp(lib, "pkhote")) f = chercher(g_pkhote, nom);
+#ifdef __vita__
+  else if (!strcmp(lib, "libSkiaSharp")) {
+    f = record_override(nom);
+    if (!f) f = chercher(probe_skiasharp_table, nom);
+  }
+  if (!f) probe_log("PINVOKE REFUSE : %s!%s (pas de lib dynamique sur Vita)", lib, nom);
+#else
+  else return __real__Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii(lib, nom, assembly, a, b);
+#endif
+  if (!f) dn2cpp_throw_entry_point_not_found(nom);
+  return f;
+}
+
+#ifdef __vita__
+// La console managée, par lignes entières (Out.Log passe par probe_log ; ici, le reste).
+extern "C" void __wrap__Z24dn2cpp_pal_console_writeiPKcj(int, const char* o, size_t n) {
+  static char b[2000];
+  static size_t p;
+  while (n--) {
+    b[p++] = *o++;
+    if (b[p - 1] == '\n' || p == sizeof b - 1) {
+      b[b[p - 1] == '\n' ? p - 1 : p] = 0;
+      probe_log("%s", b);
+      p = 0;
+    }
+  }
+}
+
+// _exit de newlib libère le tas pendant que d'autres fils tournent : on sort sans rien libérer.
+extern "C" void __wrap__exit(int code) {
+  probe_log("fin : code %d", code);
+  probe_mem_log("a la fin");
+  if (g_log >= 0) sceIoClose(g_log);
+  sceKernelExitProcess(code);
+  for (;;) {}
+}
+
+static void* veille(void*) {
+  for (;;) {
+    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
+    sceKernelDelayThread(5 * 1000 * 1000);
+  }
+}
+
+// app.txt : « [NOM=valeur…] arg1 arg2… » sur une ligne, comme l'app Mono.
+static char g_ligne[512] = "PKPROBE_CPU_MHZ=444 --accueil --libre";
+static char g_nom[] = "PkForgeApp";
+static char* g_argv[32] = {g_nom};
+static int g_argc = 1;
+
+static void lire_arguments() {
+  SceUID f = sceIoOpen(DIR "/app.txt", SCE_O_RDONLY, 0);
+  if (f >= 0) {
+    int n = sceIoRead(f, g_ligne, sizeof g_ligne - 1);
+    g_ligne[n > 0 ? n : 0] = 0;
+    sceIoClose(f);
+  }
+  probe_log("arguments : %s", g_ligne);
+  for (char* tok = strtok(g_ligne, " \t\r\n"); tok && g_argc < 31; tok = strtok(nullptr, " \t\r\n")) {
+    char* eq = strchr(tok, '=');
+    if (g_argc == 1 && eq && eq != tok) { *eq = 0; setenv(tok, eq + 1, 1); }
+    else g_argv[g_argc++] = tok;
+  }
+}
+
+static void* app(void*) {
+  // Le GC lit les racines de ce fil jusqu'au haut de sa pile.
+  SceKernelThreadInfo ti = {};
+  ti.size = sizeof ti;
+  if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &ti) >= 0) __stack_base__ = (uint8_t*)ti.stack + ti.stackSize;
+  return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
+}
+
+int main() {
+  g_t0 = sceKernelGetProcessTimeWide();
+  mkdir("ux0:data", 0777);
+  mkdir(DIR, 0777);
+  g_log = sceIoOpen(DIR "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+  if (g_log < 0) sceKernelExitProcess(3);
+  freopen(DIR "/err.txt", "w", stderr);
+  setvbuf(stderr, nullptr, _IONBF, 0);
+  probe_log("PKForge en dn2cpp : demarrage");
+  probe_mem_log("demarrage");
+  lire_arguments();
+  if (chdir(DIR) != 0 || dn2cpp_pal_chdir(DIR) != 0) { probe_log("ECHEC : chdir %s", DIR); sceKernelExitProcess(2); }
+  if (const char* mhz = getenv("PKPROBE_CPU_MHZ")) {
+    int rv = scePowerSetArmClockFrequency(atoi(mhz));
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    probe_log("cpu : %d MHz (demande %s, retour 0x%x)", scePowerGetArmClockFrequency(), mhz, rv);
+  }
+  setenv("TZ", "UTC", 1);
+  pthread_t t;
+  pthread_create(&t, nullptr, veille, nullptr);
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setstacksize(&at, 8 * 1024 * 1024);
+  if (int rc = pthread_create(&t, &at, app, nullptr)) { probe_log("ECHEC : pthread_create %d", rc); sceKernelExitProcess(4); }
+  pthread_join(t, nullptr);
+  sceKernelExitProcess(5);  // jamais atteint : dn2cpp quitte par _exit
+}
+#endif

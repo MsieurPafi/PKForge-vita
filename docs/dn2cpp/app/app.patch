@@ -1,0 +1,21 @@
+--- managed/PkForgeApp/Plateforme.cs
++++ Plateforme.cs
+@@ -29,6 +29,7 @@
+     /// <summary>Exécute ce qui était en file au début de l'appel (pas ce qui s'y ajoute).</summary>
+     public static int Vider()
+     {
++        PkProbe.Native.Pomper(); // les suites d'await de ce fil (dn2cpp ne les exécute que si on le demande)
+         int n = File.Count, faits = 0;
+         while (faits < n && File.TryDequeue(out var action)) { faits++; action(); }
+         return faits;
+--- managed/PkForgeApp/Hote/Programme.cs
++++ Programme.cs
+@@ -35,7 +35,7 @@
+ 
+     public static int Main(string[] args)
+     {
+-        PkProbe.Out.Log($"PkForgeApp : debut a {PkProbe.Out.UptimeMs():F0} ms ({(PkProbe.Out.OnMono ? "mono" : "coreclr")})");
++        PkProbe.Out.Log($"PkForgeApp : debut a {PkProbe.Out.UptimeMs():F0} ms ({(PkProbe.Out.OnMono ? "hote" : "pc")})");
+         if (args.Length == 0) { PkProbe.Out.Log("usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]"); return 2; }
+         try { return Lancer(args); }
+         catch (Exception erreur) { PkProbe.Out.Log($"ECHEC : {erreur}"); return 1; }

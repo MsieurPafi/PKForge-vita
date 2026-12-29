@@ -1,0 +1,10 @@
+AC=--cut
+Microsoft.Maui.Controls.HybridWebView::EvaluateJavaScriptAsync
+Microsoft.Maui.Controls.HybridWebView::InvokeJavaScriptAsync
+Microsoft.Maui.Controls.VisualTypeConverter::ScanAllAssemblies
+Microsoft.Maui.Controls.WebView::EvaluateJavaScriptAsync
+Microsoft.Maui.Diagnostics.LayoutDiagnosticMetrics::RecordArrange
+Microsoft.Maui.Diagnostics.LayoutDiagnosticMetrics::RecordMeasure
+System.Runtime.GCFrameRegistration::RegisterForGCReporting
+System.Runtime.GCFrameRegistration::UnregisterForGCReporting
+Microsoft.Maui.Hosting.AppHostBuilderExtensions::ConfigureEnvironmentVariables
