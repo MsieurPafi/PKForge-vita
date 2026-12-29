@@ -182,3 +182,13 @@ Après le run 59, un seul lancement. App à part, titre `PKDN00001` ; elle n'éc
 - **À voir dans `log.txt` :** `PKDN: OK`, puis `[hote] memoire a la fin`. `verifier.sh` doit dire IDENTIQUE pour `etude.sav`, les formats et les saves écrites.
 - **À comparer au run 36** (Mono + AOT, 333 MHz) : 15,1 s au total, première légalité 3,8 s, `SaveEngine.Open` 3,6 s, environ 137 Mo. Attendu ici : 31,8 Mo d'eboot, et une trentaine de Mo de tas.
 - **Échec :** un `.psp2dmp`, pas de fin de log en 200 s, une ligne `EXCEPTION` ou `non implemente`, ou une différence avec l'oracle.
+
+### Premier lancement, 29/12/2026 : les saves sont bonnes, plantage à la sortie
+
+Paquet `pkdn1`. L'app a traité les deux saves, puis planté ; `log.txt` est resté vide. La save d'origine n'a pas changé (sha256).
+
+- **Juste sur la console :** `etude.out.sav` et `etude.edit.out.sav` identiques à CoreCLR ; les deux saves écrites à partir d'Émeraude identiques à l'original et à celle produite sous Mono. Légalité : 6/6 et 30/30.
+- **Temps :** la seconde save commence 3,1 s après le début du programme, à comparer aux 9,9 s que Mono + AOT met pour la même Émeraude (run 36). À confirmer avec un log complet.
+- **Plantage :** `pthread_detach`, appelé par le `pthread_join` du lanceur. dn2cpp sort par `_Exit`, et celui de VitaSDK libère le tas pendant que le fil principal tourne encore. C'est donc à la sortie, après le travail. Corrigé dans `lanceur.cpp` (`--wrap=_exit`).
+- **Log vide :** la couche de Radical envoie la console managée vers `sceClibPrintf`, et `_Exit` ne vide pas `stdout`. Le log passe maintenant par `sceIoWrite`, ligne par ligne.
+- **Mémoire :** pas mesurée. Le lanceur note maintenant aussi le plus bas de mémoire libre.
