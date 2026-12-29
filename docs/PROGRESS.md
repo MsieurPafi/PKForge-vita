@@ -1,5 +1,35 @@
 # Journal
 
+## 29/12/2026 — Run console 61 : plus d'app figée, première fois en 3.60
+
+Un lancement, sur la deuxième Vita de Côme (PCH-2000, 3.60, 10.0.0.22), en installation complète. 558 s, 191 appuis, code 0, `ACCUEIL: OK`, aucun dump, aucune ligne `veille`. `emerald.sav` a gardé son sha256. Commit 35296bb.
+
+Cette Vita est sur le Wi-Fi local mais volontairement coupée d'internet : ne rien changer à son réseau.
+
+| | Run 59 (3.65) | Run 61 (3.60, autre console, premier lancement) |
+|---|---|---|
+| Première image, depuis le lancement | 11,8 s (run 57) | 11,8 s |
+| Équipe, carte soulevée | 225 ms par image | 28 |
+| Ramassages à la main | 19, de 1,1 s | 2, de 0,5 s |
+| Parc, vue normale | 28 ms par image (run 57) | 32 |
+| Parc dézoomé | 36 images par seconde | 24 |
+
+- **D48 est validé** sur un lancement : le blocage était intermittent, il faudra d'autres runs pour en être sûr.
+- **Le parc dézoomé est plus lent** qu'au run 59, sans cause connue. Ce n'est pas la même console, et les images de Pokémon n'y étaient pas encore en cache.
+- **Retours de Côme :** parc dézoomé « pas parfait mais ça tient », « encore un petit freeze » au cri sans en être sûr, déplacement dans l'équipe « ok » avec un peu moins de fluidité.
+
+### Ce qui reste, d'après le log
+
+- **La mémoire monte** de 117 à 146 Mo en 6 minutes de jeu. L'animation d'arrivée au parc a alors échoué (`OutOfMemoryException` dans `Ressources.Lire`, vue dans `pkforge.log` seulement). `LoadGateAsync` décode trois cartes entières de 5,5 Mo pour n'en garder qu'un coin.
+- **Le premier cri** était bien chargé d'avance, mais le même appui a pris 3,3 s de code de PKForge.
+- **Un tour de 4,1 s** après une save écrite, dont 3,5 s hors de l'image et hors d'un appui : du travail envoyé au fil de l'écran, que le log ne nomme pas.
+
+```
+[ 379468.0]   tour lent de 4063 ms (0 appuis, 0 ms de code de PKForge, 7 methodes compilees), dont l'image : 525.6 ms
+[ 496171.5] ramassage a la main : 146 -> 141 Mo en 528 ms
+[ 507033.2]   tour lent de 3817 ms (1 appuis, 3262 ms de code de PKForge, 39 methodes compilees), dont l'image : 553.1 ms
+```
+
 ## 29/12/2026 — Run console 60 : app figée avant la première image, cause trouvée
 
 Un lancement. Écran noir, rien dans le log après 11,0 s, pas de dump. Le bouton PS répondait, Côme a quitté l'app. Les trois saves ont gardé leur sha256. Rien de ce que ce run devait mesurer n'a été mesuré.
@@ -16,27 +46,11 @@ Un lancement. Écran noir, rien dans le log après 11,0 s, pas de dump. Le bouto
 - **Reproduit sous `qemu-arm`**, en y activant ce verrou, qui n'existe que sur la Vita : 2 lancements sur 3 figés juste après `accueil_construit`, dont un sans aucun délai ajouté. C'est la cause très probable du run 60. Sans dump, ce n'est pas une preuve directe.
 - Le défaut date du patch 0014. Les fils de D46 et D47 compilent pendant le démarrage, ce qui rend la rencontre plus fréquente.
 
-### Corrigé, hors console seulement
+### Corrigé, validé au run 61
 
 - **`patches/runtime/0031` :** le verrou d'écriture est toujours pris en dernier. Avec un contrôle temporaire qui signale tout verrou pris pendant une écriture : 10 endroits avant, aucun après. 4 lancements sur 4 vont jusqu'à `ACCUEIL: OK`, dont 2 avec des écritures ralenties de 2 ms.
 - **`host/veille.c` :** si l'écran n'avance plus pendant 20 s, l'état de tous les fils va dans le log. À 90 s sans avancer ni calculer, l'app s'arrête d'elle-même et laisse un dump.
   Essayé en G0 avec un blocage provoqué : signalé, puis arrêté. Aucun signalement sur un parcours normal. La partie propre à la Vita (état des fils, dump) n'est que compilée.
-
-### Prochain run (61), sur la deuxième Vita de Côme
-
-PCH-2000 en 3.60, à l'adresse 10.0.0.22 : l'app n'a jamais tourné sur ce firmware. C'est une installation complète, avec le VPK. Cette Vita est sur le Wi-Fi local mais pas sur internet : ne rien changer à son réseau.
-
-- **À voir dans le log**, en plus des points du run 60 ci-dessous : `premiere_image`, et aucune ligne `ERREUR : veille`.
-- **En cas de blocage :** attendre 2 minutes sans quitter l'app, le temps que le dump s'écrive, puis `tools/coredump.sh`.
-- **À voir dans le log :**
-  - `etagere_prete`, vers 8,5 s ou moins (9,9 au run 59) ;
-  - `equipe, carte soulevee`, moins de 50 ms par image (225 au run 59) ;
-  - `ramassage a la main`, quelques lignes au plus, et pas toutes les 20 s ;
-  - `avance : cri charge a part`, puis pas de tour de plus de 0,8 s au premier cri ;
-  - `ACCUEIL: OK`.
-- **À essayer :** le parc dézoomé avec la caméra poussée à fond, Croix sur un Pokémon du parc, un Pokémon déplacé dans l'équipe.
-- **Échec :** une carte soulevée floue ou qui garde les anciens PV, une erreur de mémoire, un accueil figé plus de 2 s après les cartouches, un dump.
-
 
 ## 29/12/2026 — Run console 59 : parc dézoomé fluide, et trois lenteurs trouvées
 

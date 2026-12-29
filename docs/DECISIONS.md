@@ -430,4 +430,4 @@
 - **Choix :** la troisième (`patches/runtime/0031`). `mono_codegen` résout toutes les adresses, puis ouvre l'écriture. `handle_thunk` se protège par ce seul verrou. Entre `mono_vita_jit_write_begin` et `end`, on ne fait qu'écrire : ni verrou de Mono, ni code managé.
 - **Aussi :** l'attente ne passe plus en mode GC-safe. Un fil qui attend peut tenir un verrou simple de Mono, et s'arrêter pour le GC à la sortie figerait ceux qui veulent ce verrou.
 - **Et si ça recommence :** `host/veille.c` décrit les fils dans le log, puis force un dump. `PKPROBE_VEILLE_S=0` la coupe.
-- **État :** vérifié sous `qemu-arm` avec le verrou activé. Pas encore sur la Vita.
+- **État :** vérifié sous `qemu-arm` avec le verrou activé, et un lancement complet sur la Vita au run 61. La veille ne s'est pas déclenchée.
