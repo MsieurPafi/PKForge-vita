@@ -61,10 +61,15 @@ unsigned int sceUserMainThreadStackSize = 1024 * 1024;
 void* __stack_base__ = nullptr;
 size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
+void GC_set_abort_func(void (*)(const char*));
+void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
 int dn2cpp_app_main(int argc, char** argv);  // le main de generated.cpp, renommé
 int dn2cpp_pal_chdir(const char* path);
+void veille_demarrer(SceUID journal, uint64_t t0);  // veille.cpp
+void veille_pouls();
+void veille_finir();
 
 static SceUID g_log = -1;
 static uint64_t g_t0;
@@ -125,7 +130,12 @@ static int32_t absent(const char* nom) {
 
 // ---- Fonctions de PkProbe.Native (Natif.cs) ------------------------------------------------
 
-EXPORT void Pomper() { dn2cpp_sched_pump(); }
+EXPORT void Pomper() {
+#ifdef __vita__
+  veille_pouls();
+#endif
+  dn2cpp_sched_pump();
+}
 EXPORT double UptimeMs() { return ms(); }
 EXPORT void Log(const char16_t* s, int32_t n) {
   // Le journal est en UTF-8. Une paire de substitution seule devient U+FFFD.
@@ -165,6 +175,9 @@ static void lister_modules(const char* quand) {
   probe_log("modules (%s) :%s", quand, l);
 }
 EXPORT int32_t GpuInit() {
+  // Le GC est démarré : ses erreurs vont au journal (sinon, au descripteur 2, que freopen a pu déplacer).
+  GC_set_abort_func([](const char* m) { probe_log("ECHEC : le GC abandonne : %s", m ? m : "(sans message)"); });
+  GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); });
   // Une app « safe » n'a pas accès à vs0: : c'est le noyau qui charge la libc de Sony, avant main, parce que l'eboot
   // en importe une fonction (CMakeLists.txt). Les pilotes GLES en ont besoin.
   const uint32_t* w = (const uint32_t*)((uintptr_t)&sceLibcGetFD & ~3u);
@@ -293,6 +306,7 @@ extern "C" void __wrap__Z24dn2cpp_pal_console_writeiPKcj(int, const char* o, siz
 
 // _exit de newlib libère le tas pendant que d'autres fils tournent : on sort sans rien libérer.
 extern "C" void __wrap__exit(int code) {
+  veille_finir();
   probe_log("fin : code %d", code);
   probe_mem_log("a la fin");
   if (g_log >= 0) sceIoClose(g_log);
@@ -300,7 +314,7 @@ extern "C" void __wrap__exit(int code) {
   for (;;) {}
 }
 
-static void* veille(void*) {
+static void* garder_eveille(void*) {
   for (;;) {
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
@@ -361,6 +375,7 @@ int main() {
   freopen(DIR "/err.txt", "w", stderr);
   setvbuf(stderr, nullptr, _IONBF, 0);
   probe_log("PKForge en dn2cpp : demarrage");
+  veille_demarrer(g_log, g_t0);
   probe_mem_log("demarrage");
   essai_fichiers();
   lire_arguments();
@@ -373,7 +388,7 @@ int main() {
   }
   setenv("TZ", "UTC", 1);
   pthread_t t;
-  if (int rc = pthread_create(&t, nullptr, veille, nullptr)) probe_log("ERREUR : pthread_create de la veille %d", rc);
+  if (int rc = pthread_create(&t, nullptr, garder_eveille, nullptr)) probe_log("ERREUR : pthread_create de la veille %d", rc);
   pthread_attr_t at;
   pthread_attr_init(&at);
   pthread_attr_setstacksize(&at, 8 * 1024 * 1024);

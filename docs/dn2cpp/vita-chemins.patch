@@ -1,0 +1,15 @@
+diff --git a/runtime/core/intrinsics/dn2cpp_system_io.cpp b/runtime/core/intrinsics/dn2cpp_system_io.cpp
+index 5f99575e..5fc66434 100644
+--- a/runtime/core/intrinsics/dn2cpp_system_io.cpp
++++ b/runtime/core/intrinsics/dn2cpp_system_io.cpp
+@@ -92,7 +92,9 @@ constexpr size_t kDn2cppMaxPathBytes = 4096;
+ // the Windows policy too, with its device root ("ux0:", "app0:/") in the place of
+ // a drive. Linux, macOS and wasm keep the POSIX policy: they run the Unix CoreLib,
+ // where '\' is an ordinary file-name character.
+-#if defined(_WIN32) || defined(__vita__) || defined(__SWITCH__)
++// A build that transpiles the Unix CoreLib for the Vita defines DN2CPP_WINDOWS_PATH_SYNTAX=0.
++#if defined(DN2CPP_WINDOWS_PATH_SYNTAX)
++#elif defined(_WIN32) || defined(__vita__) || defined(__SWITCH__)
+ #define DN2CPP_WINDOWS_PATH_SYNTAX 1
+ #else
+ #define DN2CPP_WINDOWS_PATH_SYNTAX 0

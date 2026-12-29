@@ -20,7 +20,7 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp systeme.cpp entrees.c "${pal}"
+add_executable(pkdnapp hote.cpp veille.cpp systeme.cpp entrees.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
 target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host" ${RADICAL_DN2CPP_INCLUDES})
 target_compile_definitions(pkdnapp PRIVATE ${RADICAL_DN2CPP_DEFINES})
@@ -47,8 +47,10 @@ separate_arguments(shim_wrap UNIX_COMMAND "${VITA_SHIM_WRAP_FLAGS}")
 foreach(f Open Rename Link Unlink MkDir FStat FTruncate Write PWrite PRead CopyFile FSync)
   list(APPEND suivi -Wl,--wrap=SystemNative_${f})
 endforeach()
+# Le CoreLib converti est celui de Linux : « / » partout. dn2cpp suppose celui de Windows sur Vita (vita-chemins.patch).
+target_compile_definitions(dn2cpp_vita_runtime PRIVATE DN2CPP_WINDOWS_PATH_SYNTAX=0)
 target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
-  ${suivi}
+  ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
   # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
   # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.

@@ -1,5 +1,21 @@
 # Journal
 
+## 29/12/2026 — dn2cpp : troisième essai console, GPU OK, gel après 18 s (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « libc de Sony pour le pilote GPU ». Aucun dump.
+- **Résultat :** le pilote GPU s'ouvre, 21 ms par image quand le curseur bouge. L'app se fige à 17,7 s sur l'écran des boîtes, Côme l'a fermée. Le scénario n'est pas allé jusqu'à l'écriture d'une save.
+- **Saves :** `fsync` n'y est pour rien (ligne `fichiers :`). dn2cpp fabrique des chemins en `\` sur Vita. Corrigé par `docs/dn2cpp/vita-chemins.patch`, pas encore relancé.
+- **Gel :** cause inconnue. Ajouté : `docs/dn2cpp/app/veille.cpp`, et les messages du GC dans le journal.
+- **À lire au prochain run :** aucune ligne `MkDir … errno 22`, puis `apres la pose : save de travail ecrite` et `R1: OK`. Si l'app se fige : `ERREUR : veille`, la pile de chaque fil en `code+…` (à passer à `arm-vita-eabi-addr2line -e pkdnapp.elf`, en ajoutant 0x81000000), puis un `.psp2dmp`.
+
+```
+[     47.4] fichiers : creation 0x40010283, ecriture 0x5, sync 0x0 et 0x0, fermeture 0x0, sync ux0 0x0, renommage sur un fichier 0x80010011, suppression 0x0, renommage 0x0
+[   2102.0] gpu : EGL 1.4, OpenGL ES 2.0 build 1.8@869593, PowerVR SGX 543MP
+[   2590.8] [systeme] MkDir(/ux0:/data/pkdnapp/\ux0:\data\pkdnapp\data\bank) : errno 22
+[  17692.7] curseur x24 : bouton a l'ecran 51.3 ms (pire 255.3)
+[  17726.0]     toile HorizontalStackLayout/20x20 : 24 fois, 0.4 ms      <- dernière ligne
+```
+
 ## 29/12/2026 — dn2cpp : deuxième essai console, PKForge s'affiche, `R1: ECHEC` (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « eboot safe ». Aucun dump.

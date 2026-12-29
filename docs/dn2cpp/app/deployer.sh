@@ -23,14 +23,17 @@ if [ "${1:-}" != --sans-installer ]; then
   log "promote"; commande "promote ux0:data/pkdnapp-pkg" 90
 fi
 curl -sS "$FTP/" -Q "DELE ux0:/data/pkdnapp/log.txt" -o /dev/null 2>/dev/null || true
+dumps() { curl -sS --list-only "$FTP/ux0:/data/" 2>/dev/null | tr -d "\r" | grep psp2dmp | sort || true; }
+mkdir -p resultats
+dumps > resultats/dumps-avant.txt
 log "launch PKDN00002 : l'écran de PKForge joue seul un scénario, puis l'app se ferme"
 commande "launch PKDN00002"
-mkdir -p resultats
 fini=0
 for _ in $(seq 90); do
   sleep 10
   curl -sSf "$FTP/ux0:/data/pkdnapp/log.txt" -o resultats/log.txt 2>/dev/null || continue
   if grep -q 'fin : code' resultats/log.txt; then fini=1; break; fi
+  if grep -q 'arret force' resultats/log.txt; then log "l'app s'est figée, la veille l'a arrêtée"; sleep 30; break; fi
   if grep -q 'ECHEC : ' resultats/log.txt; then log "l'app a renoncé"; break; fi
 done
 sleep 3
@@ -39,5 +42,10 @@ for f in log.txt err.txt ui.json ui-1-boite.png ui-2-editeur.png ui-3-boites.png
   ui-15-evolution.png ui-16-evolue.png ui-17-objets.png; do
   curl -sSf "$FTP/ux0:/data/pkdnapp/$f" -o "resultats/$f" 2>/dev/null || log "$f absent"
 done
+if [ "$fini" = 0 ]; then # seulement les dumps de ce lancement
+  dumps | comm -13 resultats/dumps-avant.txt - | while read -r d; do
+    log "dump $d"; curl -sS "$FTP/ux0:/data/$d" -o "resultats/$d" < /dev/null
+  done
+fi
 [ "$fini" = 1 ] || { log "ECHEC : pas de fin normale (plantage ? voir ux0:data/*.psp2dmp)"; tail -20 resultats/log.txt 2>/dev/null || true; exit 1; }
 grep -E 'fin : code|R1|ECHEC|ERREUR|REFUSE|premiere_image|total_depuis|memoire :' resultats/log.txt
