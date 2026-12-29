@@ -43,7 +43,14 @@ for ligne in open(os.environ["FORMES"], encoding="utf-8"):
         else: cle = base + (f"/{dossier}" if dossier != "0000" or brillant else "") + ("/0001" if brillant else "")
         # Le drapeau 2 dit si le sprite chromatique existe ; un portrait peut exister sans lui.
         cles[cle] = (brillant, not brillant or bool(drapeaux & 2))
-def presente(rel): return (src / rel).is_file() and (src / rel).stat().st_size > 0
+def presente(rel):
+    try:
+        with open(src / rel, "rb") as f:
+            if not rel.endswith(".png"): return bool(f.read(1))
+            # Un PNG coupé en route garde un bon en-tête, mais perd sa fin (que six images de
+            # PMDCollab font suivre de quelques octets).
+            return b"\0\0\0\0IEND\xaeB\x60\x82" in f.read()
+    except OSError: return False
 voulus, coupes = [], {}
 def veut(rel): voulus.append(rel)
 veut("credit_names.txt")
@@ -108,8 +115,13 @@ telecharge() { # étape
   n=$(grep -c '^url' "$config" || true)
   if [ "$n" -gt 0 ]; then
     log "$1 : $n fichiers à télécharger"
-    # Une erreur 404 est normale : tous les Pokémon n'ont pas de portrait.
-    curl -fsL --retry 3 --parallel --parallel-max 24 -K "$config" || true
+    # Une erreur 404 est normale : tous les Pokémon n'ont pas de portrait. Toute autre
+    # laisserait un Pokémon hors du paquet sans rien dire.
+    curl -fsL --retry 3 --parallel --parallel-max 24 -w '%{http_code} %{url}\n' -K "$config" > "$DEST/reponses.txt" || true
+    grep -v '^200 \|^404 ' "$DEST/reponses.txt" > "$DEST/echecs.txt" || true
+    log "$1 : $(grep -c '^200 ' "$DEST/reponses.txt" || true) reçus, $(grep -c '^404 ' "$DEST/reponses.txt" || true) inexistants"
+    [ ! -s "$DEST/echecs.txt" ] && [ "$(wc -l < "$DEST/reponses.txt")" -eq "$n" ] \
+      || { echo "ERREUR : $1, des téléchargements ont échoué (external/pmd/echecs.txt, reponses.txt), relance le script" >&2; exit 1; }
   fi
   rm -f "$config"
 }

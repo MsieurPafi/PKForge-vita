@@ -1,4 +1,4 @@
-From 86087886cd5825f6a06a749921c1dc9cbb37715b Mon Sep 17 00:00:00 2001
+From bf152f8f3020aefe5bd4a2d5ab66c5fe3423c49f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 16:59:40 +0000
 Subject: [PATCH] =?UTF-8?q?Parc=20:=20les=20artistes=20des=20portraits=20d?=
@@ -10,8 +10,8 @@ Content-Transfer-Encoding: 8bit
 
 ---
  .../Services/PokeparkSpriteService.cs           | 17 ++++++++++++++++-
- src/PKForge.App/Views/PokeparkPage.cs           |  7 ++++++-
- 2 files changed, 22 insertions(+), 2 deletions(-)
+ src/PKForge.App/Views/PokeparkPage.cs           |  6 +++++-
+ 2 files changed, 21 insertions(+), 2 deletions(-)
 
 diff --git a/src/PKForge.App/Services/PokeparkSpriteService.cs b/src/PKForge.App/Services/PokeparkSpriteService.cs
 index 899b9fe..5791580 100644
@@ -49,21 +49,23 @@ index 899b9fe..5791580 100644
          or System.Xml.XmlException or FormatException or OverflowException or UnauthorizedAccessException;
  
 diff --git a/src/PKForge.App/Views/PokeparkPage.cs b/src/PKForge.App/Views/PokeparkPage.cs
-index dd5d957..220d996 100644
+index dd5d957..c9254e8 100644
 --- a/src/PKForge.App/Views/PokeparkPage.cs
 +++ b/src/PKForge.App/Views/PokeparkPage.cs
-@@ -1279,8 +1279,13 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+@@ -1279,8 +1279,12 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
              foreach (var mon in _scene.Residents.DistinctBy(p => (p.Species, p.Form, p.Shiny)))
              {
                  var artists = PokeparkSpriteService.Artists(_walking.GetAttribution(mon.Species, mon.Form, mon.Shiny), names);
-+                // Without the animated sprite, its portrait can still be on show: name who drew that one.
-+                var portrait = artists.Count > 0 ? []
-+                    : PokeparkSpriteService.Artists(await _walking.PortraitAttributionAsync(mon.Species, mon.Form, mon.Shiny), names);
++                // The portrait on its card is often drawn by someone else.
++                var portrait = PokeparkSpriteService.Artists(await _walking.PortraitAttributionAsync(mon.Species, mon.Form, mon.Shiny), names)
++                    .Except(artists).ToList();
                  sprites.Add(new(_park.SpeciesName(mon.Species) + (mon.Shiny ? " (shiny)" : ""),
 -                    artists.Count > 0 ? string.Join(", ", artists) : "PKHeX's sprite, until its animated sprite loads",
-+                    artists.Count > 0 ? string.Join(", ", artists)
-+                        : portrait.Count > 0 ? "PKHeX's sprite; portrait by " + string.Join(", ", portrait)
-+                        : "PKHeX's sprite, until its animated sprite loads",
++                    (artists.Count > 0 ? string.Join(", ", artists) : "PKHeX's sprite, until its animated sprite loads")
++                        + (portrait.Count > 0 ? "; portrait by " + string.Join(", ", portrait) : ""),
                      (mon.Species, mon.Form, mon.Shiny)));
              }
              sprites.Add(new("PMD SpriteCollab", "the community that draws the Mystery Dungeon sprites (CC BY-NC 4.0); the original sprites by CHUNSOFT"));
+-- 
+2.43.0
+
