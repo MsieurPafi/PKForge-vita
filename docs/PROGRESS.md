@@ -1,5 +1,19 @@
 # Journal
 
+## 29/12/2026 — Prochain run (63) : le parc avec ses portraits et ses animations
+
+**À déployer** sur la deuxième Vita, par-dessus le run 62 : l'eboot, les .dll de l'app, `chauffe.txt`, `app.txt` et `pmd.pak` (93 Mo). Un lancement.
+
+**Ce qu'on doit voir :**
+- `pmd.pak : 33030 fichiers` à l'entrée du parc, puis un Pokémon qui marche et son portrait sur la fiche ;
+- `gpu : libc de Sony -> 0x8002d013 (deja chargee)`, puis `memoire : tas de la libc de Sony, forme …`, l'usage du pilote, jamais lu jusqu'ici ;
+- `ACCUEIL: OK`, et une mémoire libre proche des 38 Mo du run 62.
+
+**Ce qui signalerait un échec :**
+- le parc plus lent qu'au run 61 (32 ms par image, 24 images par seconde dézoomé) ;
+- un cadre encore vide, ou `non disponible sur la Vita : reseau (raw.githubusercontent.com)` ;
+- un « tour lent » de plus d'une seconde à l'entrée du parc : la lecture de l'index prend 0,6 s au plus sous `qemu-arm`, hors du fil de l'écran.
+
 ## 29/12/2026 — Run console 62 : 38 Mo de mémoire libre, plus de blocage de 3 à 4 s
 
 Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 61. 281 s, 46 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` a gardé son sha256. Commit 108f29e.
