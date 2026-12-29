@@ -520,10 +520,10 @@ public static partial class Programme
         // Un ramassage fige l'écran une demi-seconde. Au run 59, la mémoire utile avait dépassé 135 Mo,
         // et il revenait toutes les 20 s pour rien : il faut maintenant 12 Mo de plus qu'après le dernier.
         // Le plancher suit la mémoire quand elle descend : Skia rend ses images un peu après le ramassage.
-        // Près du plein (le tas fait 168 Mo, et il est morcelé), un ramassage toutes les 2 minutes au plus.
+        // Près du plein (le tas fait 200 Mo, D49, et il est morcelé), un ramassage toutes les 2 minutes au plus.
         s_plancher = Math.Min(s_plancher, memoire);
         double menage = Vite.Ms(s_menage);
-        bool plein = memoire > Math.Max(135, s_plancher + 12) && menage > 20_000 || memoire > 150 && menage > 120_000;
+        bool plein = memoire > Math.Max(167, s_plancher + 12) && menage > 20_000 || memoire > 182 && menage > 120_000;
         s_seconde += 2;
         if (s_seconde % 30 == 0 || plein)
             // Pas de GC.GetTotalMemory ici : il parcourt le tas, 150 ms d'arrêt (run 59).
