@@ -5,7 +5,7 @@
          report["process_mb"] = Mb(Out.ProcessMemory());
          report["total_ms"] = Out.UptimeMs() - t0;
 -        File.WriteAllText(report["exec"] as string == "jit" ? "report-jit.json" : "report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-+        File.WriteAllText(report["exec"] as string == "jit" ? "report-jit.json" : "report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = ReportJson.Default }));
++        File.WriteAllText(Entree.Dossier + "report.json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = ReportJson.Default }));
          Out.Log($"memoire : GC {report["gc_heap_mb"]} Mo, processus {report["process_mb"]} Mo ; rapport ecrit");
  
          Out.Log(ok && g5 ? "PkProbe : OK" : "PkProbe : ECHEC");

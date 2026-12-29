@@ -59,7 +59,7 @@ object o = 0.0206514285;   $"{o:F1}"      CoreCLR : 0.0      dn2cpp : 0.02065142
 object i = 1234;           $"{i:N0}"      CoreCLR : 1,234    dn2cpp : 1234
 ```
 
-**Correctif :** dn2cpp a réglé ce défaut le 26/12/2026 (`e9cc0d8c`), deux jours après la version figée par Radical. Reporté sur la version avec les ajouts Vita (`docs/dn2cpp/format.patch`, neuf fichiers, un seul conflit dans le code), il donne la même sortie que CoreCLR sur `docs/dn2cpp/Formats.cs` : nombres, dates, enums, `Guid`, types maison, alignements. Vérifié sur PC seulement. PkProbe et l'app n'ont pas été reconvertis avec.
+**Correctif :** dn2cpp a réglé ce défaut le 26/12/2026 (`e9cc0d8c`), deux jours après la version figée par Radical. Reporté sur la version avec les ajouts Vita (`docs/dn2cpp/format.patch`, neuf fichiers, un seul conflit dans le code), il donne la même sortie que CoreCLR sur `docs/dn2cpp/Formats.cs` : nombres, dates, enums, `Guid`, types maison, alignements. PkProbe, reconverti avec, donne aussi la même sortie que CoreCLR sous `qemu-arm`. L'app n'a pas été reconvertie.
 
 `string.Format` et les valeurs typées (`double`) sont justes. Le tri de chaînes, `ToUpper` et les comparaisons de culture aussi, sur quelques cas.
 
@@ -89,7 +89,7 @@ Environ 97 appels à `JsonSerializer` restent à examiner dans PKForge : ceux sa
 
 ### PkProbe
 
-L'eboot Vita se compile et se lie. Il ne manquait que quatre fonctions système (`docs/dn2cpp/vita_glue.cpp`). Il n'a jamais été lancé.
+L'eboot Vita se compile et se lie. Il ne manquait que quatre fonctions système (dans `docs/dn2cpp/lanceur.cpp`). Il n'a pas encore été lancé.
 
 | Mémoire | Mono + AOT, run 36 | dn2cpp |
 |---|---|---|
@@ -142,7 +142,7 @@ Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon
 **Pistes, de la plus sûre à la plus ambitieuse**
 
 1. **Reprendre l'idée sans l'outil.** 16,4 Mo de ressources de PKHeX sont en mémoire, dans PKHeX.Core.dll côté Mono. Les lire dans un fichier, seulement quand elles servent, profiterait à l'app actuelle. Les contextes JSON générés à la compilation aussi : ils évitent de la réflexion au démarrage.
-2. **Un run console de PkProbe en dn2cpp.** L'eboot est presque prêt. Un seul lancement dirait si les 64 Mo et le facteur 4 sont vrais. C'est l'essai le plus rentable si on veut aller plus loin.
+2. **Un run console de PkProbe en dn2cpp.** L'eboot est prêt (`docs/dn2cpp/`, titre `PKDN00001`, à côté de l'app). Un seul lancement dirait si les 64 Mo et le facteur 4 sont vrais. C'est l'essai le plus rentable si on veut aller plus loin.
 3. **Un oracle plus dur.** Avant de confier une save à dn2cpp : toutes les générations, les conversions, l'édition par lot, et toutes les chaînes formatées, comparées à CoreCLR.
 4. **Alléger le code généré**, la condition pour que l'app y gagne vraiment. `-Os` sur les fichiers froids, génériques partagés une fois le plantage corrigé, réflexion gardée seulement pour les types utiles (`link.xml`).
 5. **Porter l'app entière.** À n'envisager qu'après 2 et 3. Il faudrait rebrancher Skia, le GPU, le son et les entrées de `host/`, et accepter des patchs sur PKForge, donc revoir D34.
@@ -164,7 +164,9 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
   -DCMAKE_BUILD_TYPE=Release -DRADICAL=<radical> -DDN2CPP_ROOT=<dn2cpp> -DGENERATED=<gen>
 ```
 
-- PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`.
+- PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`, avec `Entree.cs` et `Formats.cs` (les trois essais du run console).
+- Avant de compiler pour la Vita : renommer `main` en `dn2cpp_app_main` dans `generated.cpp`, et mettre `etude.sav` et `box1.pk3` à côté de `CMakeLists.txt`.
+- `verifier.sh` compare le log de la console à l'oracle.
 - Les deux `.csproj.txt` sont à renommer en `.csproj`, dans un dossier à deux niveaux sous la racine du dépôt (pour `Out.cs`), et à compiler avec `-p:PKForge=<copie de PKForge corrigée>`.
 - Sur PC : ajouter `dn2cpp_openssl_aes.cpp` de Radical à l'édition de liens, et `-DDN2CPP_GC_BACKEND=upstream`.
 - Pour `qemu-arm` : `-DDN2CPP_USE_HIGHWAY=OFF`. La ligne sur les pointeurs de 64 bits dans `dn2cpp.patch` ne sert qu'à cet essai.
