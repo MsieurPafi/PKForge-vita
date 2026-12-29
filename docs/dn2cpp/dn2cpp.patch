@@ -1,0 +1,41 @@
+diff --git a/runtime/core/platform/dn2cpp_unix_abi.h b/runtime/core/platform/dn2cpp_unix_abi.h
+index cf3e0e86..88316ff2 100644
+--- a/runtime/core/platform/dn2cpp_unix_abi.h
++++ b/runtime/core/platform/dn2cpp_unix_abi.h
+@@ -9,7 +9,7 @@
+ #include <sys/uio.h>
+ 
+ // Managed Interop.Sys layouts use the target pointer width, including wasm32.
+-#if !defined(__EMSCRIPTEN__)
++#if !defined(__EMSCRIPTEN__) && !defined(__arm__) // etude : essai sous qemu-arm
+ static_assert(sizeof(void*) == 8, "The native Unix PAL requires 64-bit pointers");
+ #endif
+ 
+diff --git a/src/Dn2Cpp.Transpiler/MethodCompiler.EmitIntrinsic.ValueTypes.cs b/src/Dn2Cpp.Transpiler/MethodCompiler.EmitIntrinsic.ValueTypes.cs
+index 17472237..da7f599e 100644
+--- a/src/Dn2Cpp.Transpiler/MethodCompiler.EmitIntrinsic.ValueTypes.cs
++++ b/src/Dn2Cpp.Transpiler/MethodCompiler.EmitIntrinsic.ValueTypes.cs
+@@ -2552,7 +2552,7 @@ internal sealed partial class MethodCompiler
+             }
+             // object? UnsafeGetTarget() — null once the target was collected or
+             // UnsafeSetTargetToNull ran (the free-entry probe in CWT's resize scan).
+-            case "UnsafeGetTarget" when ps.Length == 0:
++            case "UnsafeGetTarget" or "get_Target" when ps.Length == 0:
+             {
+                 var r = Pop();
+                 Push(StackKind.Ref, "Dn2CppObject*", $"dn2cpp_dependenthandle_target({DHVal(r)})");
+@@ -2572,6 +2572,14 @@ internal sealed partial class MethodCompiler
+             }
+             // void UnsafeSetTargetToNull() — CWT's Remove: retire the entry without
+             // freeing the cell (the container's resize/finalizer disposes it later).
++            case "get_Dependent" when ps.Length == 0:
++            {
++                var r = Pop();
++                string t = NewTemp("Dn2CppObject*");
++                Emit($"{t} = nullptr; dn2cpp_dependenthandle_target_and_dependent({DHVal(r)}, &{t});");
++                Push(StackKind.Ref, "Dn2CppObject*", t);
++                return true;
++            }
+             case "UnsafeSetTargetToNull" when ps.Length == 0:
+             {
+                 var r = Pop();

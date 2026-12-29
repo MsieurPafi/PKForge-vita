@@ -1,0 +1,200 @@
+diff --git a/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs b/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs
+index acd2fd7..6e5077b 100644
+--- a/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs
++++ b/src/PKForge.Engine/BoundlessBlack2/BoundlessBlack2Data.cs
+@@ -16,11 +16,11 @@ internal sealed class BoundlessBlack2Data
+ {
+     public static BoundlessBlack2Data Instance { get; } = new();
+ 
+-    private sealed record SpeciesEntry(string Name, int NatDex, int[] Base, int Growth, int[] Types, int Gender, int[] Abilities, int Forms, string? Rom);
+-    private sealed record FormEntry(string? Name, string Pk, int[] Base, int[] Types, int[] Abilities);
+-    private sealed record MoveEntry(string Name, int Pp);
+-    private sealed record ItemEntry(string Name, string Pocket, int National);
+-    private sealed record AbilityEntry(string Name, int National);
++    internal sealed record SpeciesEntry(string Name, int NatDex, int[] Base, int Growth, int[] Types, int Gender, int[] Abilities, int Forms, string? Rom);
++    internal sealed record FormEntry(string? Name, string Pk, int[] Base, int[] Types, int[] Abilities);
++    internal sealed record MoveEntry(string Name, int Pp);
++    internal sealed record ItemEntry(string Name, string Pocket, int National);
++    internal sealed record AbilityEntry(string Name, int National);
+ 
+     private readonly Dictionary<int, SpeciesEntry> _species;
+     private readonly Dictionary<string, FormEntry> _forms;
+@@ -85,7 +85,7 @@ internal sealed class BoundlessBlack2Data
+     {
+         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"boundlessblack2.{file}")
+                            ?? throw new InvalidOperationException($"Missing boundlessblack2.{file}.");
+-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
++        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = PKForge.Engine.BlackJson.Default };
+         return JsonSerializer.Deserialize<Dictionary<TKey, T>>(stream, options)
+                ?? throw new InvalidOperationException($"boundlessblack2.{file} is empty.");
+     }
+diff --git a/src/PKForge.Engine/EliteRedux/EliteReduxData.cs b/src/PKForge.Engine/EliteRedux/EliteReduxData.cs
+index 0897c1b..32967a4 100644
+--- a/src/PKForge.Engine/EliteRedux/EliteReduxData.cs
++++ b/src/PKForge.Engine/EliteRedux/EliteReduxData.cs
+@@ -80,7 +80,7 @@ internal sealed class EliteReduxData
+     {
+         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("eliteredux.eliteredux.json")
+             ?? throw new InvalidDataException("The Elite Redux data pack is missing from the build.");
+-        var pack = JsonSerializer.Deserialize<Pack>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
++        var pack = JsonSerializer.Deserialize<Pack>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = PKForge.Engine.EliteReduxJson.Default })
+             ?? throw new InvalidDataException("The Elite Redux data pack could not be read.");
+         return new EliteReduxData(pack);
+     }
+@@ -194,7 +194,7 @@ internal sealed class EliteReduxData
+ 
+     // ── Pack model ──
+ 
+-    private sealed class Pack
++    internal sealed class Pack
+     {
+         public int MaxSpecies { get; set; }
+         public int MaxMove { get; set; }
+@@ -205,7 +205,7 @@ internal sealed class EliteReduxData
+         public List<AbilityEntry> Abilities { get; set; } = [];
+     }
+ 
+-    private sealed class SpeciesEntry
++    internal sealed class SpeciesEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+@@ -219,14 +219,14 @@ internal sealed class EliteReduxData
+         public bool Hidden { get; set; }
+     }
+ 
+-    private sealed class MoveEntry
++    internal sealed class MoveEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+         public int Pp { get; set; }
+     }
+ 
+-    private sealed class ItemEntry
++    internal sealed class ItemEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+@@ -234,7 +234,7 @@ internal sealed class EliteReduxData
+         public bool Bag { get; set; }
+     }
+ 
+-    private sealed class AbilityEntry
++    internal sealed class AbilityEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+diff --git a/src/PKForge.Engine/EtudeJson.cs b/src/PKForge.Engine/EtudeJson.cs
+new file mode 100644
+index 0000000..d1e2d41
+--- /dev/null
++++ b/src/PKForge.Engine/EtudeJson.cs
+@@ -0,0 +1,15 @@
++using System.Text.Json.Serialization;
++using PKForge.Engine.Expansion; using PKForge.Engine.EliteRedux; using PKForge.Engine.BoundlessBlack2; using PKForge.Engine.SoulGold;
++namespace PKForge.Engine;
++[JsonSerializable(typeof(ExpansionData.Pack)), JsonSerializable(typeof(List<ExpansionData.ItemEntry>))]
++internal partial class ExpansionJson : JsonSerializerContext;
++[JsonSerializable(typeof(EliteReduxData.Pack))]
++internal partial class EliteReduxJson : JsonSerializerContext;
++[JsonSerializable(typeof(Dictionary<int, BoundlessBlack2Data.SpeciesEntry>)), JsonSerializable(typeof(Dictionary<string, BoundlessBlack2Data.FormEntry>)),
++ JsonSerializable(typeof(Dictionary<int, BoundlessBlack2Data.MoveEntry>)), JsonSerializable(typeof(Dictionary<int, BoundlessBlack2Data.ItemEntry>)),
++ JsonSerializable(typeof(Dictionary<int, BoundlessBlack2Data.AbilityEntry>)), JsonSerializable(typeof(Dictionary<string, int[][]>)),
++ JsonSerializable(typeof(Dictionary<string, int[]>)), JsonSerializable(typeof(Dictionary<int, int[]>))]
++internal partial class BlackJson : JsonSerializerContext;
++[JsonSerializable(typeof(Dictionary<int, SoulGoldData.SpeciesEntry>)), JsonSerializable(typeof(Dictionary<int, SoulGoldData.MoveEntry>)),
++ JsonSerializable(typeof(Dictionary<int, SoulGoldData.ItemEntry>)), JsonSerializable(typeof(Dictionary<int, SoulGoldData.AbilityEntry>)), JsonSerializable(typeof(Dictionary<int, string>))]
++internal partial class SoulGoldJson : JsonSerializerContext;
+diff --git a/src/PKForge.Engine/Expansion/ExpansionData.cs b/src/PKForge.Engine/Expansion/ExpansionData.cs
+index b3bec77..5b5b55d 100644
+--- a/src/PKForge.Engine/Expansion/ExpansionData.cs
++++ b/src/PKForge.Engine/Expansion/ExpansionData.cs
+@@ -107,7 +107,7 @@ internal sealed class ExpansionData
+         var assembly = Assembly.GetExecutingAssembly();
+         using var stream = assembly.GetManifestResourceStream(resource)
+             ?? throw new InvalidDataException($"The item table {resource} is missing from the build.");
+-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
++        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = PKForge.Engine.ExpansionJson.Default };
+         var items = JsonSerializer.Deserialize<List<ItemEntry>>(stream, options)
+             ?? throw new InvalidDataException($"The item table {resource} could not be read.");
+         return items.ToDictionary(item => item.Id, item => item.Name);
+@@ -147,7 +147,7 @@ internal sealed class ExpansionData
+         var assembly = Assembly.GetExecutingAssembly();
+         using var stream = assembly.GetManifestResourceStream("expansion.expansion.json")
+             ?? throw new InvalidDataException("The expansion data pack is missing from the build.");
+-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
++        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = PKForge.Engine.ExpansionJson.Default };
+         var pack = JsonSerializer.Deserialize<Pack>(stream, options)
+             ?? throw new InvalidDataException("The expansion data pack could not be read.");
+         return new ExpansionData(pack);
+@@ -276,7 +276,7 @@ internal sealed class ExpansionData
+ 
+     // ── Pack model ──
+ 
+-    private sealed class Pack
++    internal sealed class Pack
+     {
+         public int MaxSpecies { get; set; }
+         public int MaxMove { get; set; }
+@@ -288,7 +288,7 @@ internal sealed class ExpansionData
+         public List<AbilityEntry> Abilities { get; set; } = [];
+     }
+ 
+-    private sealed class SpeciesEntry
++    internal sealed class SpeciesEntry
+     {
+         public int Id { get; set; }
+         public int Nat { get; set; }
+@@ -304,20 +304,20 @@ internal sealed class ExpansionData
+         public int Growth { get; set; }
+     }
+ 
+-    private sealed class MoveEntry
++    internal sealed class MoveEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+         public int Pp { get; set; }
+     }
+ 
+-    private sealed class ItemEntry
++    internal sealed class ItemEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+     }
+ 
+-    private sealed class AbilityEntry
++    internal sealed class AbilityEntry
+     {
+         public int Id { get; set; }
+         public string Name { get; set; } = string.Empty;
+diff --git a/src/PKForge.Engine/SoulGold/SoulGoldData.cs b/src/PKForge.Engine/SoulGold/SoulGoldData.cs
+index a790756..1bfa399 100644
+--- a/src/PKForge.Engine/SoulGold/SoulGoldData.cs
++++ b/src/PKForge.Engine/SoulGold/SoulGoldData.cs
+@@ -21,10 +21,10 @@ internal sealed class SoulGoldData
+ {
+     public static SoulGoldData Instance { get; } = new();
+ 
+-    private sealed record SpeciesEntry(string Name, int NatDex, int[] Base, int Growth, int[] Types, int Gender, int[] Abilities);
+-    private sealed record MoveEntry(string Name, int Pp);
+-    private sealed record ItemEntry(string Name, string Pocket);
+-    private sealed record AbilityEntry(string Name);
++    internal sealed record SpeciesEntry(string Name, int NatDex, int[] Base, int Growth, int[] Types, int Gender, int[] Abilities);
++    internal sealed record MoveEntry(string Name, int Pp);
++    internal sealed record ItemEntry(string Name, string Pocket);
++    internal sealed record AbilityEntry(string Name);
+ 
+     private readonly Dictionary<int, SpeciesEntry> _species;
+     private readonly Dictionary<int, MoveEntry> _moves;
+@@ -59,7 +59,7 @@ internal sealed class SoulGoldData
+     {
+         using var stream = Assembly.GetExecutingAssembly()
+             .GetManifestResourceStream($"soulgold.{file}") ?? throw new InvalidOperationException($"Missing soulgold.{file}.");
+-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
++        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = PKForge.Engine.SoulGoldJson.Default };
+         return JsonSerializer.Deserialize<Dictionary<int, T>>(stream, options)
+                ?? throw new InvalidOperationException($"soulgold.{file} is empty.");
+     }

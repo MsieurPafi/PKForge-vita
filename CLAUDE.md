@@ -41,6 +41,7 @@ Le probe est terminé : le Mono de .NET 10 exécute PKHeX.Core et le cœur de PK
 - `docs/DECISIONS.md` : pour chaque décision, le contexte, les options envisagées, le choix et sa raison.
 - `docs/PHASE0.md` : les résultats bruts de la reconnaissance.
 - `docs/UI_STUDY.md` : la piste UI (Skia, inventaire MAUI, estimations R1, R2, R3).
+- `docs/DN2CPP_STUDY.md` : étude de dn2cpp comme remplaçant de Mono (étude seule, rien n'est branché).
 - `docs/PROBE_REPORT.md` : à la fin, les chiffres de G4, G5 et U1, le verdict go / no-go et la recommandation UI.
 
 ## Scripts attendus

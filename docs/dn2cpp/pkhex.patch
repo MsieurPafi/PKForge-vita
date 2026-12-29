@@ -1,0 +1,91 @@
+diff --git a/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs b/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
+index 9f401bf..452606d 100644
+--- a/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
++++ b/PKHeX.Core/Editing/Bulk/Base/BatchEditingBase.cs
+@@ -226,7 +226,7 @@ public ModifyResult TryModify(TObject entity, IEnumerable<StringInstruction> fil
+ 
+     private static Dictionary<string, PropertyInfo> GetPropertyDictionary(Type type, Func<Type, IEnumerable<PropertyInfo>> selector, int expectedMax)
+     {
+-        var dict = new Dictionary<string, PropertyInfo>(expectedMax);
++        var dict = new Dictionary<string, PropertyInfo>(expectedMax, StringComparer.Ordinal);
+         var localProps = selector(type);
+         foreach (var p in localProps)
+             dict.TryAdd(p.Name, p);
+@@ -487,10 +487,10 @@ private static bool TryApplyBinaryIntegerOperationCore<T>(InstructionOperation o
+                     result = left ^ right;
+                     return true;
+                 case InstructionOperation.BitwiseShiftLeft:
+-                    result = left << int.CreateChecked(right);
++                    result = left << int.Parse(right.ToString()!, CultureInfo.InvariantCulture);
+                     return true;
+                 case InstructionOperation.BitwiseShiftRight:
+-                    result = left >> int.CreateChecked(right);
++                    result = left >> int.Parse(right.ToString()!, CultureInfo.InvariantCulture);
+                     return true;
+                 default:
+                     result = default;
+diff --git a/PKHeX.Core/Legality/RNG/PIDIV.cs b/PKHeX.Core/Legality/RNG/PIDIV.cs
+index 8415e53..63b923b 100644
+--- a/PKHeX.Core/Legality/RNG/PIDIV.cs
++++ b/PKHeX.Core/Legality/RNG/PIDIV.cs
+@@ -5,7 +5,7 @@ namespace PKHeX.Core;
+ /// <summary>
+ /// Stores details about a <see cref="PKM.EncryptionConstant"/> (PID) and any associated details being traced to a known correlation.
+ /// </summary>
+-[StructLayout(LayoutKind.Explicit, Size = 10)]
++[StructLayout(LayoutKind.Explicit)]
+ public readonly struct PIDIV
+ {
+     internal static readonly PIDIV None;
+diff --git a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter3DS.cs b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter3DS.cs
+index 50a5da3..65f45a5 100644
+--- a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter3DS.cs
++++ b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter3DS.cs
+@@ -18,7 +18,7 @@ public static class WordFilter3DS
+     /// </summary>
+     /// <remarks>No need to keep the original pattern strings around; the <see cref="Regex"/> object retrieves this via <see cref="Regex.ToString()"/></remarks>
+     private static readonly ConcurrentDictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> PreviouslyChecked =
+-        new ConcurrentDictionary<string, int>().GetAlternateLookup<ReadOnlySpan<char>>();
++        new ConcurrentDictionary<string, int>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+ 
+     private const int MAX_COUNT = (1 << 17) - 1; // arbitrary cap for max dictionary size
+     private const int NoMatch = -1;
+diff --git a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter5.cs b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter5.cs
+index 0174e7d..648583f 100644
+--- a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter5.cs
++++ b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilter5.cs
+@@ -14,7 +14,7 @@ public static class WordFilter5
+ 
+     private static Dictionary<string, int> GetDictionary(ReadOnlySpan<string> input)
+     {
+-        var result = new Dictionary<string, int>(input.Length);
++        var result = new Dictionary<string, int>(input.Length, StringComparer.Ordinal);
+         for (int i = 0; i < input.Length; i++)
+             result[input[i]] = i;
+         return result;
+diff --git a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilterNX.cs b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilterNX.cs
+index ee4d567..d418b51 100644
+--- a/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilterNX.cs
++++ b/PKHeX.Core/Legality/Restrictions/WordFilter/WordFilterNX.cs
+@@ -21,7 +21,7 @@ public static class WordFilterNX
+     /// Due to some messages repeating (Trainer names), keep a list of repeated values for faster lookup.
+     /// </summary>
+     private static readonly ConcurrentDictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> Lookup =
+-        new ConcurrentDictionary<string, int>().GetAlternateLookup<ReadOnlySpan<char>>();
++        new ConcurrentDictionary<string, int>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+ 
+     private const int MAX_COUNT = (1 << 17) - 1; // arbitrary cap for max dictionary size
+     private const int NoMatch = -1;
+diff --git a/PKHeX.Core/PKM/Util/SpeciesName.cs b/PKHeX.Core/PKM/Util/SpeciesName.cs
+index 4782dd8..3fe925b 100644
+--- a/PKHeX.Core/PKM/Util/SpeciesName.cs
++++ b/PKHeX.Core/PKM/Util/SpeciesName.cs
+@@ -69,7 +69,7 @@ public static class SpeciesName
+         {
+             var speciesList = names[i];
+             var capacity = Math.Max(speciesList.Length - 1, 0);
+-            var dict = new Dictionary<string, ushort>(capacity);
++            var dict = new Dictionary<string, ushort>(capacity, StringComparer.Ordinal);
+             for (ushort species = 1; species < speciesList.Length; species++)
+             {
+                 var key = speciesList[species];

@@ -1,0 +1,168 @@
+# dn2cpp à la place de Mono : étude
+
+29/12/2026, à la demande de Côme. Étude seulement : le runtime actuel n'a pas changé, et **rien n'a tourné sur la console ni sur Vita3K**.
+
+[dn2cpp](https://github.com/takuma-komatsu/dn2cpp) traduit les .dll en C++, comme IL2CPP chez Unity. L'eboot ne contient alors plus ni Mono, ni JIT, ni .dll. [Radical](https://github.com/xob0t/radical) y ajoute l'ARM 32 bits et une couche Vita.
+
+## Verdict
+
+**Pas de remplacement maintenant.** Très bon sur PkProbe, dn2cpp gagnerait beaucoup moins sur l'app complète. Aucune des trois étapes n'a échoué, au prix de quelques modifications des sources.
+
+| | Mono + AOT | dn2cpp |
+|---|---|---|
+| PkProbe, oracle CoreCLR | identique | identique (PC et ARM émulé) |
+| PkProbe, mémoire totale | environ 137 Mo (run 36) | **environ 64 Mo** (estimation) |
+| PkProbe sous `qemu-arm`, total | 4,4 s | environ 1,0 s |
+| Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
+| App complète | tourne sur console | convertie, jamais lancée |
+| App complète, taille chargée | 84,1 Mo (run 53) | **environ 105 Mo** (estimation) |
+
+Ce qui retient :
+
+1. **Une différence silencieuse trouvée** : `$"{valeur:F1}"` ignore le format quand la valeur est de type `object`. Pas d'exception, juste un mauvais texte. Pour un éditeur de saves, c'est le type de défaut le plus gênant.
+2. **PKForge doit être modifié** (JSON par réflexion, `GetAlternateLookup`), contre D34 qui veut ses sources telles quelles.
+3. **Treize méthodes de l'app ne se traduisent pas**, et MAUI fait planter le convertisseur dans son mode normal.
+4. **L'eboot de l'app grossirait**, d'environ 84 à 105 Mo, ce qui mange une bonne partie de la mémoire gagnée.
+5. **L'outil est jeune** : premier commit en août 2026, presque un seul auteur. Il demande .NET 11 (nous sommes figés sur 10.0.16), et l'ARM 32 bits n'existe que dans le patch de Radical.
+
+## Ce qui a été utilisé
+
+| | Version |
+|---|---|
+| dn2cpp | `8c1bb5a` (base de Radical) avec `dn2cpp-radical.patch` ; `7994faf` (dernier commit) pour vérifier les défauts |
+| Radical | `d1161c5` |
+| .NET | SDK 11.0.101 (image Docker de Microsoft) ; oracle en .NET 10 |
+| VitaSDK | GCC 15.2.0, celui du projet |
+
+La save est une Émeraude **synthétique et légale** (six Pokémon dans l'équipe, faits à partir de `box1.pk3`), pas la save de Côme.
+
+## Étape 1 : PkProbe et PKHeX.Core sur PC — réussie
+
+- `compare-oracle.sh` : IDENTIQUE, 83 lignes. Les deux saves écrites sont identiques à l'octet près à celles de CoreCLR. G3 et G5 passent, ainsi que la boîte de G4.
+- 69 014 méthodes traduites, sans aucun trou. Conversion en 90 s, compilation en 100 s sur 4 cœurs.
+- 79 ms au total, contre environ 430 pour CoreCLR, qui compile au vol. Processus : 64 Mo contre 74.
+
+**Corrections nécessaires** (`docs/dn2cpp/pkhex.patch` et `pkforge.patch`) :
+
+| Problème | Contournement |
+|---|---|
+| `PIDIV` : `[StructLayout(Explicit, Size = 10)]` refusé | enlever `Size = 10` |
+| `GetAlternateLookup<ReadOnlySpan<char>>()` lève une exception avec le comparateur par défaut. Défaut de dn2cpp, reproduit dans un programme minimal, aussi sur son dernier commit | passer `StringComparer.Ordinal`, à cinq endroits |
+| `System.Text.Json` par réflexion : constructeurs supprimés | contextes générés à la compilation |
+
+**Pas testé :** la conversion entre générations. `PKM.TransferPropertiesWithReflection` est signalée comme réflexion non reconnue, donc un échec y est possible.
+
+**La différence silencieuse**, que `compare-oracle.sh` n'a pas vue :
+
+```
+object o = 0.0206514285;   $"{o:F1}"      CoreCLR : 0.0      dn2cpp : 0.0206514285
+object i = 1234;           $"{i:N0}"      CoreCLR : 1,234    dn2cpp : 1234
+```
+
+`string.Format` et les valeurs typées (`double`) sont justes. Le tri de chaînes, `ToUpper` et les comparaisons de culture aussi, sur quelques cas.
+
+## Étape 2 : MAUI et SkiaSharp — réussie avec des réserves
+
+Programme de 12 tests (`docs/dn2cpp/MauiSkia.cs`), comparé à CoreCLR sur PC.
+
+- **SkiaSharp : rien à signaler.** La vue d'ensemble des boîtes de `PKForge.Chrome`, en 960×544, donne exactement les mêmes pixels, en 4,6 à 5,7 ms par image contre 5,1.
+- **MAUI :** mise en page identique (`Grid`, `Border`, `FlexLayout`, piles). Injection de dépendances, styles, commandes, gestes et liaisons typées fonctionnent.
+- **Réflexion :** 10 tests sur 12 avec le réglage normal. Avec `--reflection-trim-level none`, 11 sur 12, mais l'exécutable PC passe de 36,9 à 65,4 Mo. Le dernier échec vient des convertisseurs `TypeDescriptor` (`GridLength`).
+- **Génériques partagés :** le convertisseur plante sur MAUI (`body uses rgctx but the planning pass did not record it`), y compris au dernier commit. `--no-shared-generics` passe, avec plus de code.
+- **App complète :** 221 481 méthodes sur 221 494 passent l'analyse. Les 13 autres :
+
+| Où | Effet si on les neutralise |
+|---|---|
+| `StatusToast.RunAsync` | plus de messages courts |
+| `CryService.DownloadAllAsync` | plus de téléchargement des cris (déjà hors ligne, D39) |
+| `AppLog.Install` | exceptions non observées non loguées |
+| `BatchMods.ParseDate`, `BatchEditingBase` (`int.CreateChecked`) | édition par lot à adapter |
+| `StringUtil` (`DecodeChar`) | décodage hexadécimal à adapter |
+| MAUI : `HybridWebView` (2), mesures de diagnostic (2), `VisualTypeConverter`, `CommandCanExecuteSubscription` | corrigé dans dn2cpp pour le dernier, sans doute sans effet pour les autres |
+| .NET : `GCFrameRegistration` | propre au GC de CoreCLR |
+
+Environ 97 appels à `JsonSerializer` restent à examiner dans PKForge : ceux sans contexte généré échoueraient.
+
+## Étape 3 : ARMv7 avec les ajouts de Radical — réussie pour PkProbe, l'app complète reste à prouver
+
+### PkProbe
+
+L'eboot Vita se compile et se lie. Il ne manquait que quatre fonctions système (`docs/dn2cpp/vita_glue.cpp`). Il n'a jamais été lancé.
+
+| Mémoire | Mono + AOT, run 36 | dn2cpp |
+|---|---|---|
+| Eboot chargé | 51,6 Mo, dont 42,9 de code | 30,8 Mo, dont **7,4 de code** |
+| Tas, et .dll pour Mono | 77 Mo | 23,9 Mo (GC) + 8,8 Mo (malloc) |
+| Zone du JIT | 8 Mo | aucune |
+| **Total** | **environ 137 Mo** | **environ 64 Mo** |
+
+À lire avec prudence :
+
+- le tas de dn2cpp est mesuré dans un binaire ARM **Linux** sous `qemu-arm`, pas sur la Vita ;
+- l'eboot de Mono contient aussi Hello, Battery et toute la BCL en AOT, donc l'écart sur le code est en partie injuste ;
+- 16,4 Mo des 30,8 sont les ressources de PKHeX.Core.
+
+Sous `qemu-arm`, la sortie est aussi IDENTIQUE à l'oracle et les saves identiques à l'octet près :
+
+| `qemu-arm` | Mono AOT (`PROGRESS.md`) | dn2cpp |
+|---|---|---|
+| Première légalité | 1 316 ms | 486 ms |
+| `SaveEngine.Open` | 1 271 ms | 236 ms |
+| Total | 4 361 ms | environ 1 000 ms |
+
+Les deux colonnes viennent de sessions différentes : c'est un ordre de grandeur. Plus longue pause du GC : 19,6 ms.
+
+### App complète
+
+La conversion pour la Vita aboutit, avec ces méthodes neutralisées et `--no-shared-generics` : 329 824 méthodes, 1,6 Go de C++, 1 066 fichiers.
+
+Tout compiler aurait pris environ 1 h 30. La taille vient donc d'un échantillon : toutes les données (95 fichiers), et 152 des 973 fichiers de code, le reste étant extrapolé d'après la taille du C++.
+
+- **Environ 103 Mo de code et de données générés** (100 à 107, intervalle à 95 %). La méthode est crédible : sur PkProbe, la somme des objets dépasse l'eboot lié de 3 % seulement. Avec quelques Mo pour Skia et l'hôte, l'eboot ferait donc environ 105 Mo. L'app n'a pas été liée.
+- C'est **plus que l'eboot actuel**, 84,1 Mo, Mono et Skia compris. Notre AOT ne compile que les méthodes des profils, alors que dn2cpp traduit tout, et sans partager les génériques.
+- Ce chiffre est pris avec le réglage normal de la réflexion, celui qui casse deux tests MAUI sur douze. Garder toute la réflexion coûterait plus.
+
+**Et la mémoire totale ?** Avec Mono : 84 Mo d'eboot, jusqu'à 131 Mo de tas et 24 Mo de .dll hors du tas (runs 50 à 53), soit environ 239 Mo. Avec dn2cpp, les 48 Mo de .dll partent et l'eboot grossit d'une vingtaine : **gain possible d'environ 27 Mo**, si le reste du tas ne change pas. C'est un calcul, pas une mesure. Le gain peut être plus grand (les structures internes de Mono partent aussi) ou disparaître (réflexion, fragmentation). Il est en tout cas bien plus faible, en proportion, que sur PkProbe.
+
+## À quoi cet outil pourrait servir
+
+**Ce qu'il apporterait à l'app**
+
+- **Un peu de mémoire**, environ 27 Mo d'après le calcul de l'étape 3. C'est notre limite la plus proche : 12 Mo libres au plus bas au run 53.
+- **Des premières ouvertures plus courtes.** Il n'y a plus de JIT, donc plus de méthodes compilées à la première ouverture d'une fenêtre. Le premier dessin et les shaders resteraient.
+- **Un démarrage plus court.** Pas de Mono à lancer ni de .dll à ouvrir. Gain non mesuré.
+
+**Ce qu'il ne réglerait pas**
+
+- Le temps du pilote graphique, le remplissage de l'écran et le premier dessin de Skia sont les mêmes.
+- Le GC (Boehm) est prudent et ne déplace pas les objets : sur une longue session, le tas pourrait se morceler. À mesurer avant tout engagement.
+
+**Pistes, de la plus sûre à la plus ambitieuse**
+
+1. **Reprendre l'idée sans l'outil.** 16,4 Mo de ressources de PKHeX sont en mémoire, dans PKHeX.Core.dll côté Mono. Les lire dans un fichier, seulement quand elles servent, profiterait à l'app actuelle. Les contextes JSON générés à la compilation aussi : ils évitent de la réflexion au démarrage.
+2. **Un run console de PkProbe en dn2cpp.** L'eboot est presque prêt. Un seul lancement dirait si les 64 Mo et le facteur 4 sont vrais. C'est l'essai le plus rentable si on veut aller plus loin.
+3. **Un oracle plus dur.** Avant de confier une save à dn2cpp : toutes les générations, les conversions, l'édition par lot, et toutes les chaînes formatées, comparées à CoreCLR.
+4. **Alléger le code généré**, la condition pour que l'app y gagne vraiment. `-Os` sur les fichiers froids, génériques partagés une fois le plantage corrigé, réflexion gardée seulement pour les types utiles (`link.xml`).
+5. **Porter l'app entière.** À n'envisager qu'après 2 et 3. Il faudrait rebrancher Skia, le GPU, le son et les entrées de `host/`, et accepter des patchs sur PKForge, donc revoir D34.
+
+Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me paraît pas utile : il faudrait deux GC, deux jeux de types et une frontière entre les deux.
+
+**Pour changer d'avis**, je regarderais : le défaut de format corrigé, MAUI avec les génériques partagés (donc un eboot plus petit), l'ARM 32 bits repris dans dn2cpp lui-même, et un run console de PkProbe conforme aux estimations.
+
+## Refaire l'étude
+
+Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
+
+```
+# dn2cpp 8c1bb5a + dn2cpp-radical.patch + docs/dn2cpp/dn2cpp.patch, .NET 11
+dotnet dn2cpp.dll PkProbe.dll -r PKHeX.Core.dll -r PKForge.Engine.dll -r PKForge.Domain.dll \
+  -r PKHeX.Core.AutoMod.dll --auto-ref -o gen
+# Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll), puis
+cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
+  -DCMAKE_BUILD_TYPE=Release -DRADICAL=<radical> -DDN2CPP_ROOT=<dn2cpp> -DGENERATED=<gen>
+```
+
+- PkProbe a besoin de deux adaptations : `Native.cs` sans appels internes à Mono, et un contexte JSON généré pour son rapport.
+- Sur PC : ajouter `dn2cpp_openssl_aes.cpp` de Radical à l'édition de liens, et `-DDN2CPP_GC_BACKEND=upstream`.
+- Pour `qemu-arm` : `-DDN2CPP_USE_HIGHWAY=OFF`. La ligne sur les pointeurs de 64 bits dans `dn2cpp.patch` ne sert qu'à cet essai.
+- MAUI : `--no-shared-generics`, et `--cut Type::Méthode` pour chaque méthode du tableau de l'étape 2.
