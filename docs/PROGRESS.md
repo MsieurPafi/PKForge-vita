@@ -1,5 +1,55 @@
 # Journal
 
+## 29/12/2026 — Run console 59 : parc dézoomé fluide, et trois lenteurs trouvées
+
+Un lancement de 613 s, dont 512 s de jeu (179 appuis). Code 0, pas de plantage ni d'erreur d'écran. Les trois saves ont gardé leur sha256.
+
+| | Run 57 | Run 59 |
+|---|---|---|
+| Première image, depuis `Main` | 5,0 s | 4,9 s |
+| Cartouches prêtes, même départ | 8,5 s | **9,9 s** |
+| Parc dézoomé | 4 images par seconde | 36 |
+| Choisir la save, 1er puis 2e tour | 0,73 puis 0,29 s | 0,69 puis 0,17 s |
+| Ouvrir Bank | 1,08 s | 0,90 s |
+| Ouvrir Saves | 1,38 s | 1,17 s |
+
+- **D47 :** 13 756 méthodes préparées en 1,8 s, première save ouverte à part en 0,4 s. Le gain sur les fenêtres est petit (0,2 s), et les pages construites pendant la lecture des saves ont retardé les cartouches de 1,5 s.
+- **`ACCUEIL: ECHEC`, à cause du scénario :** trois appuis sur Rond n'ont pas suffi à fermer les messages du parc. Côme en sort bien avec Rond.
+- **Validés par Côme :** la fanfare, les cris, l'explorateur de dossiers, la sortie du parc.
+- **Lenteurs vues par Côme :** la caméra du parc dézoomé, le premier cri, un Pokémon déplacé dans l'équipe.
+
+### Les causes, dans le log
+
+- **Un gel de 1,1 s, 19 fois.** `Programme.Suivre` ramassait la mémoire au-dessus de 135 Mo. Elle est restée au-dessus : deux ramassages complets, jusqu'à toutes les 20 s, pour rien. Un de ces gels tombe pendant la visite du parc. C'est la cause probable du gel de la caméra, pas une certitude.
+- **La ligne « suivi »** fige aussi l'écran 150 ms toutes les 30 s : `GC.GetTotalMemory` parcourt le tas.
+- **Équipe : 225 ms par image**, tant qu'une carte est soulevée, au lieu de 31. Sa taille change à chaque image, donc ses textes et ses contours étaient refaits.
+- **Premier cri : 2,5 s**, dont 2,0 à lire la liste de `cris.pak` et à compiler 154 méthodes sur le fil de l'écran.
+
+```
+[ 209657.2]   tour lent de 227 ms […] toiles 59.8 + dessin 126.5 + affichage 40.2
+[ 425752.7]   tour lent de 2518 ms (1 appuis, 1979 ms de code de PKForge, 154 methodes compilees)
+[ 507049.1] memoire apres ramassage a la main : 145 Mo, 145 Mo sans les dechets
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Mémoire :** un seul ramassage, et seulement 12 Mo au-dessus de ce que le dernier a laissé. Le suivi ne parcourt plus le tas.
+- **Équipe (patchs 0013 et 0014) :** la carte soulevée est peinte une fois puis agrandie, et le tracé du fond garde son chemin. En G0, une texture part au GPU 0 à 7 fois en 10 s, au lieu d'environ 200.
+- **Cri :** la réponse passe par un autre fil, et un cri est chargé d'avance sans être joué. Sous `qemu-arm`, le premier ne fige plus l'écran (0,54 s avant).
+- **Cartouches :** les pages se préparent après elles, quand rien ne bouge depuis 0,4 s.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, `ACCUEIL: OK` sous `qemu-arm` en AOT.
+
+### Prochain run (60)
+
+- **À voir dans le log :**
+  - `etagere_prete`, vers 8,5 s ou moins (9,9 au run 59) ;
+  - `equipe, carte soulevee`, moins de 50 ms par image (225 au run 59) ;
+  - `ramassage a la main`, quelques lignes au plus, et pas toutes les 20 s ;
+  - `avance : cri charge a part`, puis pas de tour de plus de 0,8 s au premier cri ;
+  - `ACCUEIL: OK`.
+- **À essayer :** le parc dézoomé avec la caméra poussée à fond, Croix sur un Pokémon du parc, un Pokémon déplacé dans l'équipe.
+- **Échec :** une carte soulevée floue ou qui garde les anciens PV, une erreur de mémoire, un accueil figé plus de 2 s après les cartouches, un dump.
+
 ## 29/12/2026 (suite) — Les fenêtres s'ouvrent plus vite, hors console
 
 - **Outil :** `PKPROBE_SAMPLE_PILES=1` et `tools/piles.py` disent quel code de PKForge appelle ce qui coûte.

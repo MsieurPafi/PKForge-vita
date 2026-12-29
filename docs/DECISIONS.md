@@ -417,8 +417,8 @@
 - **Choix :** la troisième, en trois parties.
   - **Les méthodes** (`host/chauffe.c`, `patches/runtime/0030`) : l'app note les méthodes prises dans l'AOT dans `chauffe.txt`. Au lancement suivant, un fil à part résout leurs références, sans les lancer et sans constructeur statique. La liste ne vaut que pour un build ; `tools/chauffe.py` en fabrique une à livrer avec l'app. `PKPROBE_CHAUFFE=0` pour comparer.
   - **La première save** (`Hote/Avance.cs`) : un fil l'ouvre une fois, puis l'oublie. Rien n'est écrit, et les réglages du moteur (`MakeActive`) ne bougent pas.
-  - **Les pages** Boîtes, Bank et Saves : construites et mises en page une fois sur le fil de l'interface, pendant que l'étagère se remplit ou que l'accueil est au repos, puis oubliées. PKForge fait pareil avec le Poképark. `PKPROBE_AVANCE=0` pour comparer.
+  - **Les pages** Boîtes, Bank et Saves : construites et mises en page une fois sur le fil de l'interface, quand l'accueil est au repos, puis oubliées. PKForge fait pareil avec le Poképark. `PKPROBE_AVANCE=0` pour comparer.
 - **Aussi :** `patches/pkforge/0012`, le fond d'une boîte est teinté avant d'être agrandi. Une image des boîtes passe de 280 à 85 ms sous `qemu-arm`, et aucun pixel ne change de plus de 1 sur 255.
 - **Résultat sous `qemu-arm` :** des boîtes ouvertes en 0,77 s au lieu de 1,16, du bouton à l'image finale. La première fenêtre passe de 122 à 98 ms.
-- **Limite :** si le joueur appuie pendant qu'une page se construit, son appui attend (0,4 s sous `qemu-arm` pour les boîtes).
-- **État :** vérifié hors console, pas encore sur la Vita.
+- **Limite :** si le joueur appuie pendant qu'une page se construit, son appui attend (0,4 s sous `qemu-arm` pour les boîtes, 1,6 s sur la Vita).
+- **État :** essayé au run 59. Bank et Saves s'ouvrent 0,2 s plus vite, le choix de la save 0,04 s au premier tour. Les pages, préparées alors pendant la lecture des saves, retardaient l'étagère de 1,5 s : elles passent maintenant après. Le premier cri est chargé d'avance de la même façon. Ces deux changements ne sont pas encore essayés sur la Vita.
