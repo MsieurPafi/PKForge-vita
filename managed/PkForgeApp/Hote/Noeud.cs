@@ -426,6 +426,8 @@ public sealed partial class Noeud : IViewHandler
     private SKRect _propre;
     private SKMatrix? _transformation;
     private SKMatrix _monde = SKMatrix.Identity;
+    /// <summary>Le défilement d'une vue défilante, en pixels entiers : il décale ce que ses enfants peignent.</summary>
+    private SKPointI _glissement;
     private double _opacite = 1;
     private bool _montree, _sale;
 
@@ -473,8 +475,8 @@ public sealed partial class Noeud : IViewHandler
         if (avant != Pixels || !_montree) Perimer();
         // La garde est sans la transformation du nœud : seuls ses parents la contiennent.
         else if (transforme != _transformation || Vue.Opacity != _opacite) Parent?.Perimer();
-        // Un aplat est en pixels de l'écran.
-        if (Vue.Opacity < 1 && monde != _monde) Perimer();
+        // Un aplat est en pixels de l'écran, mais il suit un défilement s'il est entier.
+        if (Vue.Opacity < 1 && monde != _monde && !(_voileEntier && SeuleTranslation(monde, _monde))) Perimer();
         (_monde, _opacite) = (monde, Vue.Opacity);
 
         bool nouvelle = !_montree;
@@ -487,10 +489,12 @@ public sealed partial class Noeud : IViewHandler
         _montree = true;
         _propre = propre;
         _etendue = propre;
-        double ex = x0 - _defilX, ey = y0 - _defilY;
+        // Un défilement est une translation : les enfants gardent leurs pixels, donc leurs peintures.
+        _glissement = Vue is IScrollView ? new SKPointI((int)Math.Round(_defilX * d), (int)Math.Round(_defilY * d)) : default;
+        var dedans = _glissement == default ? monde : SKMatrix.Concat(monde, SKMatrix.CreateTranslation(-_glissement.X, -_glissement.Y));
         foreach (var enfant in Enfants)
         {
-            var e = enfant.Positionner(ex, ey, monde, sale);
+            var e = enfant.Positionner(x0, y0, dedans, sale);
             if (!e.IsEmpty) _etendue.Union(e);
         }
         if (Rogne) _etendue = SKRect.Intersect(_etendue, propre);

@@ -407,6 +407,27 @@ public static partial class Programme
         foreach (var (vue, c) in toiles.OrderByDescending(x => x.Value.Ms).Take(4)) PkProbe.Out.Log($"    toile {vue} : {c.N} fois, {c.Ms / c.N:F1} ms");
     }
 
+    private static bool s_capturerDefilement;
+    private static int s_defilements;
+
+    /// <summary>Un doigt qui fait défiler vers le bas puis vers le haut, 8 pixels par image : le prix d'une image.</summary>
+    private static void Defilement(string nom, SKPoint de)
+    {
+        var images = new List<Ecran.Bilan>();
+        Tactile.Poser(0, de.X, de.Y);
+        for (int i = 1; i <= 40; i++)
+        {
+            Tactile.Deplacer(0, de.X, de.Y - 8 * (i <= 30 ? i : 60 - i));
+            var b = Tour();
+            if (b.Dessinee) images.Add(b);
+            if (i == 20 && s_capturerDefilement) Ecran.Capturer($"bouton-{++s_defilements:D2}a-defile.png");
+        }
+        Tactile.Lever(0, de.X, de.Y - 160);
+        Calmer(nom, 3_000);
+        if (images.Count == 0) { PkProbe.Out.Log($"{nom} : rien n'a defile"); return; }
+        Decrire($"{nom} : {images.Count} images, moyenne", Moyenne(images));
+    }
+
     /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>
     private static void Glisser(string nom, SKPoint de, SKPoint vers)
     {
@@ -457,6 +478,10 @@ public static partial class Programme
         foreach (var nom in args[suite + 1].Split(','))
         {
             PkProbe.Out.Log($"bouton {nom}");
+            // « Bas » : fiche défilée en bas, qui y reste ; « T700x300 » : toucher ce point.
+            if (nom == "Bas") { Tactile.Poser(0, 760, 430); for (int i = 1; i <= 40; i++) { Tactile.Deplacer(0, 760, 430 - 20 * i); Tour(); } Tactile.Lever(0, 760, -370); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom[0] == 'T' && nom.Split('x') is [var tx, var ty]) { var ou = new SKPoint(int.Parse(tx[1..]), int.Parse(ty)); Glisser($"toucher {ou}", ou, ou); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom == "Doigt") { s_capturerDefilement = true; Defilement("fiche au doigt", new(760, 430)); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
             Calmer(nom, s_profil ? 1_500 : 10_000);

@@ -30,6 +30,8 @@ public sealed partial class Noeud
         }
     }
 
+    private static readonly SKRect SansBord = SKRect.Create(-32768, -32768, 65536, 65536);
+
     /// <summary>Peint le nœud et ses enfants, sans sa transformation : la garde y survit.</summary>
     private void Rejouer(SKCanvas canvas, SKRect zone)
     {
@@ -42,7 +44,8 @@ public sealed partial class Noeud
             try
             {
                 using var enregistreur = new SKPictureRecorder();
-                PeindreTout(enregistreur.BeginRecording(SKRect.Create(-4096, -4096, 8192, 8192)), zone);
+                // Tout, même hors de l'écran : un défilement l'amènera peut-être sans refaire la garde.
+                PeindreTout(enregistreur.BeginRecording(SansBord), SansBord);
                 _garde = enregistreur.EndRecording();
             }
             finally { s_enregistre = false; }
@@ -63,6 +66,7 @@ public sealed partial class Noeud
         int etat = canvas.Save();
         Peindre(canvas);
         if (Rogne) canvas.ClipRect(Pixels);
+        if (_glissement != default) canvas.Translate(-_glissement.X, -_glissement.Y);
         foreach (var enfant in Enfants) enfant.Dessiner(canvas, zone);
         canvas.RestoreToCount(etat);
     }

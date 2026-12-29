@@ -103,6 +103,11 @@ public sealed partial class Noeud
     // Un nœud à demi transparent, avec ses enfants, aplati au CPU et gardé tant que rien n'y change.
     private SKImage? _voile;
     private SKRectI _voileBords;
+    private SKMatrix _voileParents;  // celle des parents quand il a été fait : il se pose par rapport à eux
+    private bool _voileEntier;       // rien n'a été coupé au bord de l'écran
+
+    private static bool SeuleTranslation(in SKMatrix a, in SKMatrix b) =>
+        a.ScaleX == b.ScaleX && a.ScaleY == b.ScaleY && a.SkewX == b.SkewX && a.SkewY == b.SkewY && a.Persp0 == b.Persp0 && a.Persp1 == b.Persp1 && a.Persp2 == b.Persp2;
 
     private void DessinerVoile(SKCanvas canvas, double opacite)
     {
@@ -110,18 +115,21 @@ public sealed partial class Noeud
         var parents = Parent?._monde ?? SKMatrix.Identity;
         if (_voile is null)
         {
-            _voileBords = SKRectI.Intersect(SKRectI.Ceiling(_etendue, true), new SKRectI(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+            var entier = SKRectI.Ceiling(_etendue, true);
+            _voileEntier = entier.Width <= DeviceDisplay.Largeur && entier.Height <= DeviceDisplay.Hauteur;
+            _voileBords = _voileEntier ? entier : SKRectI.Intersect(entier, new SKRectI(0, 0, DeviceDisplay.Largeur, DeviceDisplay.Hauteur));
+            _voileParents = parents;
             if (_voileBords.Width <= 0 || _voileBords.Height <= 0) return;
             using var enregistreur = new SKPictureRecorder();
             var dedans = enregistreur.BeginRecording(_voileBords);
             dedans.Concat(parents); // _etendue compte les transformations des parents
-            DessinerDedans(dedans, _voileBords);
+            DessinerDedans(dedans, SansBord);
             using var peinture = enregistreur.EndRecording();
             _voile = AuCpu(peinture, _voileBords.Width, _voileBords.Height, _voileBords.Left, _voileBords.Top);
         }
         using var pinceau = new SKPaint { Color = SKColors.White.WithAlpha((byte)(opacite * 255)) };
         int etat = canvas.Save();
-        if (!parents.IsIdentity && parents.TryInvert(out var inverse)) canvas.Concat(inverse);
+        if (!_voileParents.IsIdentity && _voileParents.TryInvert(out var inverse)) canvas.Concat(inverse);
         canvas.DrawImage(_voile, _voileBords.Left, _voileBords.Top, pinceau);
         canvas.RestoreToCount(etat);
     }

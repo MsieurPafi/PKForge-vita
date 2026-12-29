@@ -137,6 +137,10 @@ public static partial class Programme
                 Ecran.Capturer("accueil-5-equipe.png");
                 Jouer("reposer", 1, PadButton.B);
                 Calmer("reposer", 2_000);
+                // La fiche du Pokémon, tirée au doigt : 43 ms par image au run 64 (D53).
+                Jouer("vers la fiche", 2, PadButton.Right, PadButton.Left);
+                Calmer("fiche", 1_000);
+                Defilement("fiche au doigt", new(760, 430));
             }
             Revenir($"boites, tour {tour}");
         }

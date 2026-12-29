@@ -1,5 +1,31 @@
 # Journal
 
+## Prochain run (65) — défilement de la fiche
+
+Un lancement sur la deuxième Vita, par-dessus le run 64. À demander à Côme avant.
+
+- **À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`.
+- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : N images, moyenne …`, nettement sous 43 ms ; `jit :` sous 225 au moment de « a toi » (225 au run 64, dont la lecture des XML du parc).
+- **Signes d'échec :** une ligne `ERREUR` ou `veille` ; `fiche au doigt : rien n'a defile` ; un texte ou un bouton qui manque après un défilement (une garde incomplète).
+- **Questions pour Côme :** la fiche défile-t-elle mieux au doigt ? Croix puis « Edit », puis les flèches : ça convient pour tout atteindre sans toucher l'écran ?
+
+## 29/12/2026 — Run console 64b : la même app, jouée par Côme
+
+Relance du build du run 64, sans rien installer. 354 s, 133 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` intact, `emerald.out.sav` réécrit pendant la partie.
+
+- **Côme :** l'ouverture des fenêtres « a l'air bien ». Il remarque deux choses sur la fiche d'un Pokémon : elle ne défile qu'au doigt, et peu d'images par seconde.
+- **Ouverture des fenêtres :** 11 ouvertures, 91 à 408 ms de préparation, 0 méthode compilée pendant celle-ci. L'objectif de 160 ms n'est pas tenu : le JIT n'était pas la seule cause. Restent la première peinture (peindre 14 à 179 ms, flush 9 à 163) et la copie de l'écran, 63 à 71 ms quelle que soit la fenêtre.
+- **JIT :** 487 méthodes pour 133 appuis (1 141 pour 49 au run 63).
+- **Défilement :** pendant la tranche de 30 s où la fiche a sans doute défilé (positions à 3,3 ms par image, contre 0,2 ailleurs), 42,9 ms par image en moyenne, une sur dix au-delà de 69. Corrigé hors console (D53).
+- **Seulement au doigt :** c'est PKForge. Aux boutons, on entre dans la fiche par le menu du Pokémon (« Edit »), et le défilement suit le curseur.
+- **Reste :** trois appuis à 1,1-1,2 s de code de PKForge, sans méthode compilée (la page des boîtes, 90 mesures ensuite).
+
+```
+[ 137358.8]   244 images, mediane 28 ms, une sur dix au-dela de 69, 15 methodes compilees ; moyenne : 42.9 ms
+[ 146304.6] entree d'une fenetre : 408 ms de preparation (peindre 179, flush 163, envoi et copie 66, 0 methodes compilees), puis 10 images en 161 ms
+[ 354226.2] memoire : libre principale 37.0 Mo, CDRAM 63.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
+
 ## 29/12/2026 — Run console 64 : heure locale et parc dézoomé validés, fenêtres pas encore mesurées
 
 Un lancement sur la deuxième Vita, par-dessus le run 63, au commit c0de706. 680 s, code 0, aucune ligne `ERREUR` ni `veille`, saves au même sha256. Personne n'a appuyé : l'app s'est fermée au bout de dix minutes, donc aucune fenêtre ne s'est ouverte à la main.
@@ -10,7 +36,7 @@ Un lancement sur la deuxième Vita, par-dessus le run 63, au commit c0de706. 680
 - **Mémoire :** 39 Mo libres à la fin.
 - **`ACCUEIL: ECHEC, son du badge` :** fausse alerte. La fanfare a duré 3 797 ms, le contrôle en exigeait 3 800 (3 813 et 3 800 aux runs 62 et 63). Il accepte maintenant dès 3 600.
 - **Fin du mode libre :** elle vient maintenant après dix minutes sans appui, au lieu de dix minutes en tout.
-- **Reste à voir :** les lignes `entree d'une fenetre`, avec une relance à la main du même build. Au run 62, la préparation prenait 112 à 322 ms ; on attend moins de 160 ms.
+- **Fenêtres :** voir le run 64b, la relance à la main du même build.
 
 ```
 [   3342.6] heure de l'app : 19:33, UTC 18:33

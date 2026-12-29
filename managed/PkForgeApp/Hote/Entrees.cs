@@ -149,7 +149,8 @@ namespace PKForge.App.Hote
         private static bool Envoyer(Noeud? n, MotionEventActions action, SKPoint p)
         {
             if (n?.Ecoutee is not { } vue) return false;
-            vue.Envoyer(action, p.X - n.Pixels.Left, p.Y - n.Pixels.Top);
+            var q = n.Dans(p) ?? p;
+            vue.Envoyer(action, q.X - n.Pixels.Left, q.Y - n.Pixels.Top);
             return true;
         }
 
