@@ -70,6 +70,8 @@ if [ "${GPU:-0}" = 1 ]; then
   mkdir -p "$OUT/app/module"
   cp "$ROOT/external/pvr/module/"*.suprx "$OUT/app/module/"
 fi
+# PKForge seule : la vraie app, sans parcours de test.
+[ "${APPS[0]}" != PkForgeApp ] || APP_ARGS="${APP_ARGS:---accueil --jouer}"
 echo "${APP_ENV:+$APP_ENV }${APPS[0]}.dll${APP_ARGS:+ $APP_ARGS}" > "$OUT/app/app.txt"
 log "app.txt : $(cat "$OUT/app/app.txt")"
 

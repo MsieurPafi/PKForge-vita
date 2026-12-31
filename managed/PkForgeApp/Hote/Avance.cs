@@ -59,6 +59,7 @@ public static class Avance
                 PkProbe.Out.Log($"avance : premiere save ouverte a part en {Vite.Ms(t):F0} ms");
                 Icones();
                 Cri();
+                Balls(services);
             }
             catch (Exception e)
             {
@@ -90,6 +91,17 @@ public static class Avance
         lecteur.Release();
         File.Delete(chemin);
         PkProbe.Out.Log($"avance : cri charge a part en {Vite.Ms(t):F0} ms");
+    }
+
+    /// <summary>Les icônes de la liste des Balls : 37 petits fichiers, 7 s sur le fil de l'écran la première fois (run 73).</summary>
+    private static void Balls(IServiceProvider services)
+    {
+        long t = Stopwatch.GetTimestamp();
+        var noms = services.GetRequiredService<IGameDataService>().BallNames;
+        int n = 0;
+        for (int i = 1; i < noms.Count; i++)
+            if (noms[i].Length > 0 && BallIconCache.PathOf(i) is not null) n++;
+        PkProbe.Out.Log($"avance : {n} icones de Balls en {Vite.Ms(t):F0} ms");
     }
 
     /// <summary>

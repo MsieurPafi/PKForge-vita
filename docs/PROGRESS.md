@@ -1,5 +1,20 @@
 # Journal
 
+## 31/12/2026 — Côme rejoue la version 73 : le manque de mémoire ne revient pas
+
+Même version que le run 73, deuxième lancement, code 0. 122 appuis, 0 erreur d'écran. Côme : « Ça tient ! » et « on se contente des 6 s » (enregistrement d'Écarlate).
+
+- **Saves :** Écarlate enregistrée deux fois (3,3 Mo) puis rouverte, Lune, Perle et Émeraude ouvertes entre-temps. `pkforge.log` : aucune erreur, contre deux `OutOfMemoryException` au run 72.
+- **Save écrite relue sur le Mac avec PKHeX :** hash interne valide, 365 Pokémon valides, un seul bloc changé sur 6 264 (l'équipe, 2 octets : une Ball et des PP Plus).
+- **Mémoire à la fin :** tas 147 Mo pris et 11 libres, plus grand bloc 25 Mo, 14,7 Mo de gros objets hors du tas, 36 Mo de mémoire principale libre.
+- **Vu en jouant :** 7,4 s à la première ouverture de la liste des Balls (37 icônes copiées une par une, 0,19 s chacune).
+
+Corrigé ensuite, hors console :
+- `patches/pkforge/0021` et `Avance.Balls` : ces icônes sont copiées à part pendant que l'accueil attend, et cherchées une seule fois ;
+- `patches/pkforge/0022`, `tools/item-icons.py` : les icônes d'objets viennent de PKHeX et partent dans `assets.pak` (735 objets, 0,5 Mo). Un objet sans icône montre la tuile « ? » de PKForge, dont le PNG était invalide ;
+- `patches/pkforge/0023` : sans ICU, `Normalize` ne sépare pas les accents, et « Poké Ball » restait sans icône. Les recherches avec accent ailleurs dans PKForge ont la même limite ;
+- `--jouer` : l'app sans parcours de test ni fermeture automatique.
+
 ## 31/12/2026 — Run console 73 : neuf passages sur neuf, tas morcelé compris
 
 Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage ni manque de mémoire. Saves écrites au même sha256 que sur la machine de dev.

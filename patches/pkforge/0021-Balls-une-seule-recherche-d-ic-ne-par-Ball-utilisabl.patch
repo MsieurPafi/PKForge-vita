@@ -1,0 +1,128 @@
+From e944523af1f78cf89d97657d17a14fb50c3286e6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 17:09:13 +0000
+Subject: [PATCH] =?UTF-8?q?Balls=20:=20une=20seule=20recherche=20d'ic?=
+ =?UTF-8?q?=C3=B4ne=20par=20Ball,=20utilisable=20d'avance?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La première ouverture de la liste copiait 37 fichiers sur le fil de l'écran :
+7,2 s sur la Vita (run 73).
+---
+ src/PKForge.App/Services/BallIconCache.cs | 35 +++++++++++++++++++++++
+ src/PKForge.App/Views/BankEntryEditor.cs  | 16 +----------
+ src/PKForge.App/Views/BoxBrowserPage.cs   | 20 +------------
+ 3 files changed, 37 insertions(+), 34 deletions(-)
+ create mode 100644 src/PKForge.App/Services/BallIconCache.cs
+
+diff --git a/src/PKForge.App/Services/BallIconCache.cs b/src/PKForge.App/Services/BallIconCache.cs
+new file mode 100644
+index 0000000..6f5615b
+--- /dev/null
++++ b/src/PKForge.App/Services/BallIconCache.cs
+@@ -0,0 +1,35 @@
++namespace PKForge.App.Services;
++
++/// <summary>Bundled ball icons, copied to cache once so the pickers can load them by file path.</summary>
++public static class BallIconCache
++{
++    // One disk check per ball and per run: a file check is slow on some storage.
++    private static readonly Dictionary<int, string?> Paths = [];
++
++    /// <summary>Path of the ball's icon; null when none is bundled. Safe from any thread.</summary>
++    public static string? PathOf(int ball)
++    {
++        lock (Paths)
++        {
++            if (Paths.TryGetValue(ball, out var known)) return known;
++            return Paths[ball] = Copy(ball);
++        }
++    }
++
++    private static string? Copy(int ball)
++    {
++        var cache = Path.Combine(FileSystem.CacheDirectory, $"ballicon-{ball}.png");
++        if (File.Exists(cache)) return cache;
++        try
++        {
++            using var asset = FileSystem.OpenAppPackageFileAsync($"balls/_ball{ball}.png").GetAwaiter().GetResult();
++            using var output = File.Create(cache);
++            asset.CopyTo(output);
++            return cache;
++        }
++        catch
++        {
++            return null;
++        }
++    }
++}
+diff --git a/src/PKForge.App/Views/BankEntryEditor.cs b/src/PKForge.App/Views/BankEntryEditor.cs
+index 1a201b8..6344115 100644
+--- a/src/PKForge.App/Views/BankEntryEditor.cs
++++ b/src/PKForge.App/Views/BankEntryEditor.cs
+@@ -98,25 +98,11 @@ public static class BankEntryEditor
+         for (var id = 1; id < names.Count; id++)
+         {
+             if (names[id].Length == 0) continue;
+-            items.Add(new PickItem(id, names[id], BallIconPath(id)));
++            items.Add(new PickItem(id, names[id], BallIconCache.PathOf(id)));
+         }
+         return items;
+     }
+ 
+-    private static string? BallIconPath(int ball)
+-    {
+-        var cache = System.IO.Path.Combine(FileSystem.CacheDirectory, $"ballicon-{ball}.png");
+-        if (File.Exists(cache)) return cache;
+-        try
+-        {
+-            using var asset = FileSystem.OpenAppPackageFileAsync($"balls/_ball{ball}.png").GetAwaiter().GetResult();
+-            using var output = File.Create(cache);
+-            asset.CopyTo(output);
+-            return cache;
+-        }
+-        catch { return null; }
+-    }
+-
+     /// <summary>Anything the d-pad can land on: rows highlight themselves, buttons get the gold ring.</summary>
+     private interface IFocusTarget
+     {
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index da32eca..7df8851 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -5249,29 +5249,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         for (var id = 1; id < data.BallNames.Count; id++)
+         {
+             if (data.BallNames[id].Length == 0) continue;
+-            items.Add(new PickItem(id, data.BallNames[id], BallIconPath(id)));
++            items.Add(new PickItem(id, data.BallNames[id], BallIconCache.PathOf(id)));
+         }
+         return items;
+     }
+ 
+-    /// <summary>Bundled ball icon copied to cache once so Image can load it by file path.</summary>
+-    private static string? BallIconPath(int ball)
+-    {
+-        var cache = System.IO.Path.Combine(FileSystem.CacheDirectory, $"ballicon-{ball}.png");
+-        if (File.Exists(cache)) return cache;
+-        try
+-        {
+-            using var asset = FileSystem.OpenAppPackageFileAsync($"balls/_ball{ball}.png").GetAwaiter().GetResult();
+-            using var output = File.Create(cache);
+-            asset.CopyTo(output);
+-            return cache;
+-        }
+-        catch
+-        {
+-            return null;
+-        }
+-    }
+-
+     /// <summary>A tappable name field: caption + current value as a name, opens the searchable picker (or the Pokédex).</summary>
+     private View NamedPicker(string caption, string vmProperty, IReadOnlyList<string> names, Func<List<PickItem>>? itemsFactory, bool openPokedex = false, bool shaded = false,
+         Func<Task>? open = null, View? leading = null, Func<string?>? shownName = null)
+-- 
+2.43.0
+

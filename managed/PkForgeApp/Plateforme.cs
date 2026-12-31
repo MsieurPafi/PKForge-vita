@@ -89,6 +89,8 @@ public static class FileSystem
         }
     }
 
+    public static Task<bool> AppPackageFileExistsAsync(string nom) => Task.FromResult(Paquet.Value.Contient(nom));
+
     private static readonly ConcurrentDictionary<string, byte> Absents = new();
     private static readonly Lazy<Ressources> Paquet = new(() => new Ressources("assets.pak"));
 
@@ -115,6 +117,8 @@ public static class FileSystem
             }
             PkProbe.Out.Log($"{chemin} : {_index.Count} fichiers");
         }
+
+        public bool Contient(string nom) => _index.ContainsKey(nom);
 
         public byte[]? Lire(string nom)
         {

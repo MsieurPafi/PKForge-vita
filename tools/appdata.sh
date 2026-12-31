@@ -28,6 +28,8 @@ copy_appdata() {
     if [ -n "$wav" ]; then en_wav "${f[0]}" "$dest/$dst"; else cp "${f[@]}" "$dest/$dst"; fi
     printf '[appdata] %s : %s (%d)\n' "$app" "$dst" "$n"
   done < "$list"
+  # Les icônes d'objets, que PKForge télécharge sur Android.
+  [ "$app" != PkForgeApp ] || python3 "$ROOT/tools/item-icons.py" "$pkforge/external/PKHeX" "$dest/assets/items"
   # assets/ part en un seul fichier (tools/pack-assets.py) ; les autres dossiers restent tels quels.
   if [ -d "$dest/assets" ]; then
     python3 "$ROOT/tools/pack-assets.py" "$dest/assets" "$dest/assets.pak"

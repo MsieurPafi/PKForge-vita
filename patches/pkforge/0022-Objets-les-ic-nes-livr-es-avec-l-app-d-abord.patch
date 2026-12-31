@@ -1,0 +1,302 @@
+From 5a8c79f767bba9e932481e3f8d0a9f65a4350961 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 17:13:29 +0000
+Subject: [PATCH 22/23] =?UTF-8?q?Objets=20:=20les=20ic=C3=B4nes=20livr?=
+ =?UTF-8?q?=C3=A9es=20avec=20l'app=20d'abord?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sans réseau, les listes d'objets n'avaient que des points d'interrogation. ItemArt
+cherche l'icône dans le paquet de l'app avant le cache et le téléchargement.
+---
+ src/PKForge.App/Services/ItemArt.cs      | 95 +++++++++++-------------
+ src/PKForge.App/Views/BankEntryEditor.cs |  4 +-
+ src/PKForge.App/Views/BankSearchPage.cs  |  4 +-
+ src/PKForge.App/Views/BoxBrowserPage.cs  | 14 +---
+ src/PKForge.App/Views/EventGallery.cs    |  4 +-
+ src/PKForge.App/Views/ItemBankPage.cs    |  2 +-
+ src/PKForge.App/Views/PickerMenu.cs      |  2 +-
+ 7 files changed, 54 insertions(+), 71 deletions(-)
+
+diff --git a/src/PKForge.App/Services/ItemArt.cs b/src/PKForge.App/Services/ItemArt.cs
+index 4101eeb..4099493 100644
+--- a/src/PKForge.App/Services/ItemArt.cs
++++ b/src/PKForge.App/Services/ItemArt.cs
+@@ -20,9 +20,40 @@ public static class ItemArt
+     /// </summary>
+     public static string Slug(string itemName) => SpritePack.ItemSlug(itemName);
+ 
++    // An icon shipped with the app rather than cached on disk; Decode reads both.
++    private const string Bundled = "bundled:";
++    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> BundledPaths = new();
++
++    private static string? BundledPath(string itemName) => BundledPaths.GetOrAdd(Slug(itemName), static slug =>
++    {
++        // Every TM (and HM) shares one disc, every TR another.
++        var name = slug.Length > 2 && char.IsAsciiDigit(slug[2]) && slug[..2] is ("tm" or "hm" or "tr")
++            ? slug[..2] == "tr" ? "tr" : "tm" : slug;
++        var path = $"items/{name}.png";
++        return name.Length > 0 && FileSystem.AppPackageFileExistsAsync(path).GetAwaiter().GetResult() ? Bundled + path : null;
++    });
++
++    /// <summary>The item's icon if it can be shown right away (bundled or cached), else null. For <see cref="Decode"/>.</summary>
++    public static string? Ready(string itemName)
++    {
++        if (BundledPath(itemName) is { } bundled) return bundled;
++        var cache = Path.Combine(FileSystem.AppDataDirectory, "items", Slug(itemName) + ".png");
++        return File.Exists(cache) ? cache : null;
++    }
++
++    /// <summary>Decodes an icon path, bundled or on disk; null when it is missing or unreadable.</summary>
++    public static SkiaSharp.SKBitmap? Decode(string path)
++    {
++        if (!path.StartsWith(Bundled, StringComparison.Ordinal))
++            return File.Exists(path) ? SkiaSharp.SKBitmap.Decode(path) : null;
++        using var asset = FileSystem.OpenAppPackageFileAsync(path[Bundled.Length..]).GetAwaiter().GetResult();
++        return SkiaSharp.SKBitmap.Decode(asset);
++    }
++
+     /// <summary>True when the icon is on disk, or a recent attempt found none upstream.</summary>
+     public static bool IsCachedOrKnownMissing(string itemName)
+     {
++        if (BundledPath(itemName) is not null) return true;
+         var cache = Path.Combine(FileSystem.AppDataDirectory, "items", Slug(itemName) + ".png");
+         return File.Exists(cache) || IsFreshMiss(cache + ".miss");
+     }
+@@ -31,6 +62,7 @@ public static class ItemArt
+     public static async Task<string?> GetAsync(string itemName)
+     {
+         if (string.IsNullOrWhiteSpace(itemName)) return null;
++        if (BundledPath(itemName) is { } bundled) return bundled;
+         var slug = Slug(itemName);
+         var directory = Path.Combine(FileSystem.AppDataDirectory, "items");
+         var cache = Path.Combine(directory, slug + ".png");
+@@ -80,9 +112,14 @@ public static class ItemArt
+     /// A tiny pixel capsule tile drawn once and reused whenever a sprite is missing,
+     /// so bag rows never render blank. Pure-local: no network, no dependency on names.
+     /// </summary>
+-    public static string PlaceholderPath()
++    public static string PlaceholderPath() => Placeholder.Value;
++
++    // Asked for every missing icon of a long list: made or checked once per run.
++    private static readonly Lazy<string> Placeholder = new(MakePlaceholder);
++
++    private static string MakePlaceholder()
+     {
+-        var path = Path.Combine(FileSystem.AppDataDirectory, "items", "_placeholder.png");
++        var path = Path.Combine(FileSystem.AppDataDirectory, "items", "_placeholder-v2.png");
+         if (File.Exists(path)) return path;
+         try
+         {
+@@ -103,7 +140,7 @@ public static class ItemArt
+                     var o = (y * 24 + x) * 4;
+                     px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 0xFF;
+                 }
+-            File.WriteAllBytes(path, EncodePng(px, 24, 24));
++            File.WriteAllBytes(path, EncodePng(px, 24, 24)); // v2: the first one had no valid PNG header
+             return path;
+         }
+         catch
+@@ -114,54 +151,10 @@ public static class ItemArt
+ 
+     private static byte[] EncodePng(byte[] rgba, int width, int height)
+     {
+-        var stride = 1 + width * 4;
+-        var raw = new byte[height * stride];
+-        for (var y = 0; y < height; y++)
+-        {
+-            raw[y * stride] = 0; // filter: none
+-            Array.Copy(rgba, y * width * 4, raw, y * stride + 1, width * 4);
+-        }
+-        using var output = new MemoryStream();
+-        output.Write("\x89PNG\r\n\x1a\n"u8);
+-        Span<byte> ihdr = stackalloc byte[13];
+-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(ihdr[..4], (uint)width);
+-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(ihdr.Slice(4, 4), (uint)height);
+-        ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
+-        WriteChunk(output, "IHDR"u8, ihdr.ToArray());
+-        WriteChunk(output, "IDAT"u8, Deflate(raw));
+-        WriteChunk(output, "IEND"u8, []);
+-        return output.ToArray();
+-    }
+-
+-    private static void WriteChunk(Stream to, ReadOnlySpan<byte> type, byte[] data)
+-    {
+-        Span<byte> header = stackalloc byte[8];
+-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header, (uint)data.Length);
+-        to.Write(header);
+-        to.Write(type);
+-        to.Write(data);
+-        uint crc = 0xFFFFFFFF;
+-        foreach (var b in type) crc = CrcStep(crc, b);
+-        foreach (var b in data) crc = CrcStep(crc, b);
+-        Span<byte> tail = stackalloc byte[4];
+-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(tail, ~crc);
+-        to.Write(tail);
+-    }
+-
+-    private static uint CrcStep(uint crc, byte b)
+-    {
+-        crc ^= b;
+-        for (var k = 0; k < 8; k++)
+-            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+-        return crc;
+-    }
+-
+-    private static byte[] Deflate(byte[] raw)
+-    {
+-        using var zipped = new MemoryStream();
+-        using (var deflate = new System.IO.Compression.DeflateStream(zipped, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+-            deflate.Write(raw);
+-        return zipped.ToArray();
++        var info = new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Opaque);
++        using var image = SkiaSharp.SKImage.FromPixelCopy(info, rgba);
++        using var png = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
++        return png.ToArray();
+     }
+ 
+     /// <summary>
+diff --git a/src/PKForge.App/Views/BankEntryEditor.cs b/src/PKForge.App/Views/BankEntryEditor.cs
+index 6344115..f0bc5ff 100644
+--- a/src/PKForge.App/Views/BankEntryEditor.cs
++++ b/src/PKForge.App/Views/BankEntryEditor.cs
+@@ -81,13 +81,11 @@ public static class BankEntryEditor
+     /// <summary>Held-item list with sprites for anything already cached (misses show name only).</summary>
+     private static List<PickItem> ItemIcons(IReadOnlyList<string> names)
+     {
+-        var directory = System.IO.Path.Combine(FileSystem.AppDataDirectory, "items");
+         var items = new List<PickItem> { new(0, "(none)") };
+         for (var id = 1; id < names.Count; id++)
+         {
+             if (names[id].Length == 0) continue;
+-            var cached = System.IO.Path.Combine(directory, ItemArt.Slug(names[id]) + ".png");
+-            items.Add(new PickItem(id, names[id], File.Exists(cached) ? cached : null));
++            items.Add(new PickItem(id, names[id], ItemArt.Ready(names[id])));
+         }
+         return items;
+     }
+diff --git a/src/PKForge.App/Views/BankSearchPage.cs b/src/PKForge.App/Views/BankSearchPage.cs
+index 113bbe7..2752cb2 100644
+--- a/src/PKForge.App/Views/BankSearchPage.cs
++++ b/src/PKForge.App/Views/BankSearchPage.cs
+@@ -419,7 +419,6 @@ public sealed class BankSearchPage : IPadPagingHandler
+     {
+         var tally = HeldItemSearch.Tally(_all.Select(_facts.HeldItem));
+         var holders = tally.Sum(t => t.Count);
+-        var directory = Path.Combine(FileSystem.AppDataDirectory, "items");
+         var items = new List<PickItem>
+         {
+             new(0, "All (no item filter)"),
+@@ -428,8 +427,7 @@ public sealed class BankSearchPage : IPadPagingHandler
+         foreach (var (id, count) in tally)
+         {
+             var name = HeldItemSearch.NameOf(_data.ItemNames, id);
+-            var cached = Path.Combine(directory, ItemArt.Slug(name) + ".png");
+-            items.Add(new PickItem(id, name, File.Exists(cached) ? cached : null, $"{count} Pokémon"));
++            items.Add(new PickItem(id, name, ItemArt.Ready(name), $"{count} Pokémon"));
+         }
+         var current = _filter.HeldItemId ?? (_filter.HoldsItemOnly ? -1 : 0);
+         var pick = await PickerMenu.ShowAsync(_host, "Held item", items, current);
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index 7df8851..3f2d32c 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -893,13 +893,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+             return;
+         }
+         const int AnyItem = int.MinValue;
+-        var directory = Path.Combine(FileSystem.AppDataDirectory, "items");
+         var items = new List<PickItem> { new(AnyItem, "Any held item", Detail: $"{tally.Sum(t => t.Count)} Pokémon") };
+         foreach (var (id, n) in tally)
+         {
+             var name = HeldItemSearch.NameOf(itemNames, id);
+-            var cached = Path.Combine(directory, ItemArt.Slug(name) + ".png");
+-            items.Add(new PickItem(id, name, File.Exists(cached) ? cached : null, $"{n} Pokémon"));
++            items.Add(new PickItem(id, name, ItemArt.Ready(name), $"{n} Pokémon"));
+         }
+         var item = await PickerMenu.ShowAsync(_hostGrid, "Find held item", items);
+         if (item is null) return;
+@@ -2803,7 +2801,7 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+             SKImage? image = null;
+             try
+             {
+-                using var bitmap = SKBitmap.Decode(path);
++                using var bitmap = ItemArt.Decode(path);
+                 image = bitmap is null ? null : SKImage.FromBitmap(bitmap);
+             }
+             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+@@ -5159,14 +5157,12 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     /// <summary>The held-item row: holdable items first with their effects, sprites where cached.</summary>
+     private async Task OpenHeldItemPickerAsync(IGameDataService data)
+     {
+-        var directory = System.IO.Path.Combine(FileSystem.AppDataDirectory, "items");
+         var placeholder = ItemArt.PlaceholderPath();
+         string? Icon(int id)
+         {
+             var names = SaveItemNames(data);
+             if ((uint)id >= (uint)names.Count) return placeholder;
+-            var cached = System.IO.Path.Combine(directory, ItemArt.Slug(names[id]) + ".png");
+-            return File.Exists(cached) ? cached : placeholder;
++            return ItemArt.Ready(names[id]) ?? placeholder;
+         }
+         var picked = await InfoPickers.ShowHeldItemsAsync(_hostGrid, "Held item", data, _sessionsFor(),
+             ParseInt(GetVmString(nameof(BoxBrowserViewModel.EditHeldItem))), Icon);
+@@ -5232,12 +5228,10 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     private static List<PickItem> ItemsWithIcons(IReadOnlyList<string> names)
+     {
+         var items = new List<PickItem>(names.Count) { new(0, "(none)") };
+-        var directory = System.IO.Path.Combine(FileSystem.AppDataDirectory, "items");
+         for (var id = 1; id < names.Count; id++)
+         {
+             if (names[id].Length == 0) continue;
+-            var cached = System.IO.Path.Combine(directory, ItemArt.Slug(names[id]) + ".png");
+-            items.Add(new PickItem(id, names[id], File.Exists(cached) ? cached : ItemArt.PlaceholderPath()));
++            items.Add(new PickItem(id, names[id], ItemArt.Ready(names[id]) ?? ItemArt.PlaceholderPath()));
+         }
+         return items;
+     }
+diff --git a/src/PKForge.App/Views/EventGallery.cs b/src/PKForge.App/Views/EventGallery.cs
+index 502582f..80c53a8 100644
+--- a/src/PKForge.App/Views/EventGallery.cs
++++ b/src/PKForge.App/Views/EventGallery.cs
+@@ -386,8 +386,8 @@ public static class EventGallery
+                 SKBitmap? bitmap = null;
+                 try
+                 {
+-                    if (await ItemArt.GetAsync(name) is { } path && File.Exists(path))
+-                        bitmap = SKBitmap.Decode(path);
++                    if (await ItemArt.GetAsync(name) is { } path)
++                        bitmap = ItemArt.Decode(path);
+                 }
+                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException)
+                 {
+diff --git a/src/PKForge.App/Views/ItemBankPage.cs b/src/PKForge.App/Views/ItemBankPage.cs
+index f98d4a7..1eeb65b 100644
+--- a/src/PKForge.App/Views/ItemBankPage.cs
++++ b/src/PKForge.App/Views/ItemBankPage.cs
+@@ -428,7 +428,7 @@ public sealed class ItemBankPage : ContentPage, IPadHandler
+         SKImage? image = null;
+         try
+         {
+-            using var bitmap = SKBitmap.Decode(path);
++            using var bitmap = ItemArt.Decode(path);
+             image = bitmap is null ? null : SKImage.FromBitmap(bitmap);
+         }
+         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+diff --git a/src/PKForge.App/Views/PickerMenu.cs b/src/PKForge.App/Views/PickerMenu.cs
+index 09b4011..66fbb6e 100644
+--- a/src/PKForge.App/Views/PickerMenu.cs
++++ b/src/PKForge.App/Views/PickerMenu.cs
+@@ -166,7 +166,7 @@ public sealed class PickerMenu : IPadHandler
+             SKImage? image = null;
+             try
+             {
+-                using var bitmap = File.Exists(path) ? SKBitmap.Decode(path) : null;
++                using var bitmap = ItemArt.Decode(path);
+                 if (bitmap is not null)
+                 {
+                     // Cropped to the opaque pixels so the art fills its box in whole steps.
+-- 
+2.43.0
+

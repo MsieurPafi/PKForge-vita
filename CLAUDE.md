@@ -67,6 +67,7 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/fetch-cris.sh` — les cris de PokeAPI (environ 29 Mo), regroupés dans `cris.pak` (D45). Facultatif, à lancer avant `tools/build-host.sh`.
 - `tools/fetch-pmd.sh` — les portraits et animations de PMDCollab pour le Poképark (environ 93 Mo), regroupés dans `pmd.pak` (D50). Facultatif, à lancer avant `tools/build-host.sh`.
 - `tools/pack-assets.py` — regroupe les ressources de PKForge dans `assets.pak`. Appelé par `tools/appdata.sh`.
+- `tools/item-icons.py` — les icônes des objets, prises dans PKHeX et nommées comme PKForge les cherche. Appelé par `tools/appdata.sh`.
 - `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.
 - `tools/fetch-skia.sh` — piste UI : sources de `mono/skia` au commit de SkiaSharp 3.116.1 dans `external/skia`, puis `patches/skia/` (D23).
