@@ -54,7 +54,9 @@ void pkh_keyboard_close(void);
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
 // Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
-unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
+// VitaSDK réserve toute cette taille dès le démarrage. L'app en utilise 23 Mo au plus aux mesures (essais 6 à 13) ;
+// probe_mem_log donne le vrai maximum.
+unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
 // Le pilote graphique : 64 Mo au plus, pris au fur et à mesure (D49, validé au run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
@@ -95,6 +97,28 @@ extern "C" void probe_log(const char* fmt, ...) {
   sceClibPrintf("[pkdn %s\n", b + 1);
 }
 
+// Ce que malloc prend au tas newlib : le maximum, et le premier refus.
+struct _reent;
+static uint32_t g_malloc_pris, g_malloc_max;
+extern "C" void* __real__sbrk_r(struct _reent*, ptrdiff_t);
+extern "C" void* __wrap__sbrk_r(struct _reent* r, ptrdiff_t n) {  // sous le verrou de malloc
+  void* p = __real__sbrk_r(r, n);
+  if (p != (void*)-1) {
+    g_malloc_pris += (uint32_t)n;
+    if (g_malloc_pris > g_malloc_max) g_malloc_max = g_malloc_pris;
+    return p;
+  }
+  static bool dit;
+  if (n > 0 && !dit) {  // sans probe_log : son %f peut appeler malloc
+    dit = true;
+    char b[120];
+    int l = sceClibSnprintf(b, sizeof b, "ERREUR : tas newlib plein, %u Ko demandes, %u Ko pris sur %u\n", (unsigned)(n >> 10),
+                            (unsigned)(g_malloc_pris >> 10), _newlib_heap_size_user >> 10);
+    if (g_log >= 0 && l > 0) sceIoWrite(g_log, b, l);
+  }
+  return p;
+}
+
 extern "C" void probe_mem_log(const char* step) {
   static bool budget;
   if (!budget) {
@@ -110,9 +134,9 @@ extern "C" void probe_mem_log(const char* step) {
   m.size = sizeof m;
   sceKernelGetFreeMemorySize(&m);
   struct mallinfo mi = mallinfo();
-  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo (%s)",
+  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u (%s)",
             m.size_user / 1048576.0, m.size_cdram / 1048576.0, m.size_phycont / 1048576.0, GC_get_heap_size() / 1048576.0,
-            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, step);
+            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20, step);
 }
 
 #define EXPORT static
