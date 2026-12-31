@@ -1,5 +1,15 @@
 # Journal
 
+## 31/12/2026 — Run console 76 : images et polices ouvertes, liste des Balls en 0,8 s
+
+Trois lancements sur la deuxième Vita, aucune erreur, saves d'origine intactes.
+
+- **`fopen` corrigé :** « image par chemin : lue ». Les listes, les fenêtres et Save data ont enfin la police en pixels de PKForge ; jusqu'au run 75, c'était la police de secours.
+- **Liste des Balls :** 0,84 s avec toutes ses icônes (16,8 s sans icônes au run 74).
+- **`FIABILITE: OK`**, code 0, 247 s ; 23 Mo de mémoire principale libres à la fin. Démarrage normal : la main à 15,1 s.
+- **À corriger :** objets tenus sur Écarlate en 4,6 s. `ItemArt.Ready` contrôlait un fichier par objet ; `patches/pkforge/0024` lit le dossier une fois.
+- **Sac non atteint :** un appui à droite de moins que prévu.
+
 ## 31/12/2026 — Run console 75 : l'essai de lecture d'image plante, et montre la cause
 
 Le lancement par boutons plante à 22,8 s dans `sk_stream_read` : mon essai lisait un flux de Skia sans vérifier qu'il s'était ouvert. Aucune save touchée.
