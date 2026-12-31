@@ -1,5 +1,14 @@
 # Journal
 
+## 31/12/2026 — Run console 74 : saves et démarrage normal bons, liste des Balls à refaire
+
+Trois lancements sur la deuxième Vita, sans Côme (« tu peux [utiliser] la Vita autant que tu veux »). Saves d'origine intactes.
+
+- **Démarrage normal (`--jouer`) :** la main à 16,5 s, aucune erreur.
+- **`FIABILITE: OK` :** 9 passages sur 9 en 247 s, 127 Mo pris et 26 Mo de mémoire principale libres à la fin.
+- **Boutons :** objets tenus avec leurs icônes (0,7 s). Le sac n'a pas été atteint : la première cartouche était Émeraude, pas Écarlate.
+- **Échec, liste des Balls :** 16,8 s cache vidé, et sans icônes. Copier les icônes à part coûtait 0,37 s par fichier (ouverture, puis renommage). Skia ne semble pas lire une image par son chemin sur la console : `--boutons` le vérifie maintenant dans le log.
+
 ## 31/12/2026 — Côme rejoue la version 73 : le manque de mémoire ne revient pas
 
 Même version que le run 73, deuxième lancement, code 0. 122 appuis, 0 erreur d'écran. Côme : « Ça tient ! » et « on se contente des 6 s » (enregistrement d'Écarlate).
@@ -9,10 +18,10 @@ Même version que le run 73, deuxième lancement, code 0. 122 appuis, 0 erreur d
 - **Mémoire à la fin :** tas 147 Mo pris et 11 libres, plus grand bloc 25 Mo, 14,7 Mo de gros objets hors du tas, 36 Mo de mémoire principale libre.
 - **Vu en jouant :** 7,4 s à la première ouverture de la liste des Balls (37 icônes copiées une par une, 0,19 s chacune).
 
-Corrigé ensuite, hors console :
-- `patches/pkforge/0021` et `Avance.Balls` : ces icônes sont copiées à part pendant que l'accueil attend, et cherchées une seule fois ;
-- `patches/pkforge/0022`, `tools/item-icons.py` : les icônes d'objets viennent de PKHeX et partent dans `assets.pak` (735 objets, 0,5 Mo). Un objet sans icône montre la tuile « ? » de PKForge, dont le PNG était invalide ;
-- `patches/pkforge/0023` : sans ICU, `Normalize` ne sépare pas les accents, et « Poké Ball » restait sans icône. Les recherches avec accent ailleurs dans PKForge ont la même limite ;
+Corrigé ensuite :
+- `patches/pkforge/0021`, `tools/item-icons.py` : les icônes d'objets viennent de PKHeX et partent dans `assets.pak` (735 objets, 0,5 Mo). Un objet sans icône montre la tuile « ? » de PKForge, dont le PNG était invalide ;
+- `patches/pkforge/0022` : sans ICU, `Normalize` ne sépare pas les accents, et « Poké Ball » restait sans icône. Les recherches avec accent ailleurs dans PKForge ont la même limite ;
+- `patches/pkforge/0023` : les icônes des Balls se lisent dans l'app, sans copie ;
 - `--jouer` : l'app sans parcours de test ni fermeture automatique.
 
 ## 31/12/2026 — Run console 73 : neuf passages sur neuf, tas morcelé compris

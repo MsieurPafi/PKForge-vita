@@ -1,7 +1,7 @@
-From dbb4324b930aabb63cd43547fa8c814a211cb05c Mon Sep 17 00:00:00 2001
+From ff7a5f734e8e75084d293f50f66ef8851d99f5a2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 31 Dec 2026 17:13:29 +0000
-Subject: [PATCH 22/23] =?UTF-8?q?Objets=20:=20les=20ic=C3=B4nes=20livr?=
+Subject: [PATCH 21/23] =?UTF-8?q?Objets=20:=20les=20ic=C3=B4nes=20livr?=
  =?UTF-8?q?=C3=A9es=20avec=20l'app=20d'abord?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -158,7 +158,7 @@ index 4101eeb..4099493 100644
  
      /// <summary>
 diff --git a/src/PKForge.App/Views/BankEntryEditor.cs b/src/PKForge.App/Views/BankEntryEditor.cs
-index 6344115..f0bc5ff 100644
+index 1a201b8..5205e62 100644
 --- a/src/PKForge.App/Views/BankEntryEditor.cs
 +++ b/src/PKForge.App/Views/BankEntryEditor.cs
 @@ -81,13 +81,11 @@ public static class BankEntryEditor
@@ -199,7 +199,7 @@ index 113bbe7..2752cb2 100644
          var current = _filter.HeldItemId ?? (_filter.HoldsItemOnly ? -1 : 0);
          var pick = await PickerMenu.ShowAsync(_host, "Held item", items, current);
 diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
-index 7df8851..3f2d32c 100644
+index da32eca..3c57886 100644
 --- a/src/PKForge.App/Views/BoxBrowserPage.cs
 +++ b/src/PKForge.App/Views/BoxBrowserPage.cs
 @@ -893,13 +893,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa

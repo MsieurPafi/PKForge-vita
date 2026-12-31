@@ -1,74 +1,48 @@
-From 5f3ffd8360c0dcad829a6ac2e5884d8b3767f8e6 Mon Sep 17 00:00:00 2001
+From 86eab91716c47cd1d74ab38b5f246e11057c5221 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 31 Dec 2026 17:09:13 +0000
-Subject: [PATCH 21/23] =?UTF-8?q?Balls=20:=20une=20seule=20recherche=20d'i?=
- =?UTF-8?q?c=C3=B4ne=20par=20Ball,=20utilisable=20d'avance?=
+Date: Thu, 31 Dec 2026 18:14:08 +0000
+Subject: [PATCH 23/23] =?UTF-8?q?Balls=20:=20les=20ic=C3=B4nes=20lues=20da?=
+ =?UTF-8?q?ns=20l'app,=20sans=20copie=20dans=20le=20cache?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-La première ouverture de la liste copiait 37 fichiers sur le fil de l'écran :
-7,2 s sur la Vita (run 73).
+La première ouverture de la liste copiait 37 fichiers : 7 s sur la Vita au run 73, 17 s
+au run 74 avec un renommage par fichier.
 ---
- src/PKForge.App/Services/BallIconCache.cs | 37 +++++++++++++++++++++++
- src/PKForge.App/Views/BankEntryEditor.cs  | 16 +---------
- src/PKForge.App/Views/BoxBrowserPage.cs   | 20 +-----------
- 3 files changed, 39 insertions(+), 34 deletions(-)
- create mode 100644 src/PKForge.App/Services/BallIconCache.cs
+ src/PKForge.App/Services/ItemArt.cs      |  7 +++++++
+ src/PKForge.App/Views/BankEntryEditor.cs | 16 +---------------
+ src/PKForge.App/Views/BoxBrowserPage.cs  | 20 +-------------------
+ 3 files changed, 9 insertions(+), 34 deletions(-)
 
-diff --git a/src/PKForge.App/Services/BallIconCache.cs b/src/PKForge.App/Services/BallIconCache.cs
-new file mode 100644
-index 0000000..a3c5ed4
---- /dev/null
-+++ b/src/PKForge.App/Services/BallIconCache.cs
-@@ -0,0 +1,37 @@
-+namespace PKForge.App.Services;
-+
-+/// <summary>Bundled ball icons, copied to cache once so the pickers can load them by file path.</summary>
-+public static class BallIconCache
-+{
-+    // One disk check per ball and per run: a file check is slow on some storage.
-+    private static readonly Dictionary<int, string?> Paths = [];
-+
-+    /// <summary>Path of the ball's icon; null when none is bundled. Safe from any thread.</summary>
-+    public static string? PathOf(int ball)
+diff --git a/src/PKForge.App/Services/ItemArt.cs b/src/PKForge.App/Services/ItemArt.cs
+index 4099493..be54461 100644
+--- a/src/PKForge.App/Services/ItemArt.cs
++++ b/src/PKForge.App/Services/ItemArt.cs
+@@ -33,6 +33,13 @@ public static class ItemArt
+         return name.Length > 0 && FileSystem.AppPackageFileExistsAsync(path).GetAwaiter().GetResult() ? Bundled + path : null;
+     });
+ 
++    /// <summary>The bundled icon of a ball, by PKHeX ball id; null when there is none.</summary>
++    public static string? Ball(int ball)
 +    {
-+        lock (Paths)
-+        {
-+            if (Paths.TryGetValue(ball, out var known)) return known;
-+            return Paths[ball] = Copy(ball);
-+        }
++        var path = $"balls/_ball{ball}.png";
++        return FileSystem.AppPackageFileExistsAsync(path).GetAwaiter().GetResult() ? Bundled + path : null;
 +    }
 +
-+    private static string? Copy(int ball)
-+    {
-+        var cache = Path.Combine(FileSystem.CacheDirectory, $"ballicon-{ball}.png");
-+        if (File.Exists(cache)) return cache;
-+        try
-+        {
-+            using var asset = FileSystem.OpenAppPackageFileAsync($"balls/_ball{ball}.png").GetAwaiter().GetResult();
-+            // Written aside first: an app closed halfway must not leave a truncated icon behind.
-+            var part = cache + ".tmp";
-+            using (var output = File.Create(part)) asset.CopyTo(output);
-+            File.Move(part, cache, overwrite: true);
-+            return cache;
-+        }
-+        catch
-+        {
-+            return null;
-+        }
-+    }
-+}
+     /// <summary>The item's icon if it can be shown right away (bundled or cached), else null. For <see cref="Decode"/>.</summary>
+     public static string? Ready(string itemName)
+     {
 diff --git a/src/PKForge.App/Views/BankEntryEditor.cs b/src/PKForge.App/Views/BankEntryEditor.cs
-index 1a201b8..6344115 100644
+index 5205e62..fdfd889 100644
 --- a/src/PKForge.App/Views/BankEntryEditor.cs
 +++ b/src/PKForge.App/Views/BankEntryEditor.cs
-@@ -98,25 +98,11 @@ public static class BankEntryEditor
+@@ -96,25 +96,11 @@ public static class BankEntryEditor
          for (var id = 1; id < names.Count; id++)
          {
              if (names[id].Length == 0) continue;
 -            items.Add(new PickItem(id, names[id], BallIconPath(id)));
-+            items.Add(new PickItem(id, names[id], BallIconCache.PathOf(id)));
++            items.Add(new PickItem(id, names[id], ItemArt.Ball(id)));
          }
          return items;
      }
@@ -91,15 +65,15 @@ index 1a201b8..6344115 100644
      private interface IFocusTarget
      {
 diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
-index da32eca..7df8851 100644
+index 3c57886..38dbdac 100644
 --- a/src/PKForge.App/Views/BoxBrowserPage.cs
 +++ b/src/PKForge.App/Views/BoxBrowserPage.cs
-@@ -5249,29 +5249,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+@@ -5243,29 +5243,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
          for (var id = 1; id < data.BallNames.Count; id++)
          {
              if (data.BallNames[id].Length == 0) continue;
 -            items.Add(new PickItem(id, data.BallNames[id], BallIconPath(id)));
-+            items.Add(new PickItem(id, data.BallNames[id], BallIconCache.PathOf(id)));
++            items.Add(new PickItem(id, data.BallNames[id], ItemArt.Ball(id)));
          }
          return items;
      }

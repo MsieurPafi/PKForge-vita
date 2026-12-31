@@ -494,11 +494,26 @@ public static partial class Programme
         PkProbe.Out.Log("dix minutes sans appui : fin");
     }
 
+    /// <summary>Skia lit-il une image par son chemin ? La liste des Balls est restée sans icônes sur la console (run 74).</summary>
+    private static void ImageParChemin()
+    {
+        string chemin = System.IO.Path.Combine(FileSystem.CacheDirectory, "essai-image.png");
+        using (var image = new SKBitmap(8, 8)) System.IO.File.WriteAllBytes(chemin, image.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        using var parChemin = SKBitmap.Decode(chemin);
+        using var parOctets = SKBitmap.Decode(System.IO.File.ReadAllBytes(chemin));
+        using var flux = new SKFileStream(chemin);
+        var tete = new byte[8];
+        int lus = flux.Read(tete, 8);
+        PkProbe.Out.Log($"image par chemin : {(parChemin is null ? "ERREUR, non lue" : "lue")}, par octets : {(parOctets is null ? "non lue" : "lue")} ; flux valide {flux.IsValid}, {flux.Length} octets, {lus} lus ({Convert.ToHexString(tete)})");
+        System.IO.File.Delete(chemin);
+    }
+
     /// <summary>--boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.</summary>
     private static void Rejouer(string[] args)
     {
         int suite = Array.IndexOf(args, "--boutons"), rang = 0;
         if (suite < 0) return;
+        ImageParChemin();
         foreach (var nom in args[suite + 1].Split(','))
         {
             PkProbe.Out.Log($"bouton {nom}");
