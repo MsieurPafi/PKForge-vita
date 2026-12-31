@@ -5,7 +5,8 @@
 // de l'app (fichiers.txt) :
 //   première ligne : la version, aussi dans version.txt du dossier ;
 //   ensuite        : « <taille> <chemin> », « - » pour une taille libre, et « ? » devant le
-//                    chemin d'un fichier facultatif (cris, images du parc).
+//                    chemin d'un fichier facultatif (cris, images du parc), « ! » devant
+//                    un fichier que le joueur va chercher lui-même (pilote, PUBLIC=1).
 // La liste entière n'est regardée qu'au premier lancement d'une version : plus de 200 fichiers
 // se comptent en secondes sur la carte mémoire. installe.txt garde la dernière version vue
 // complète. Un .vpk de développement n'a pas de liste : on ne regarde que l'indispensable.
@@ -59,7 +60,7 @@ complet_verifier (const char *liste, const char *dossier, char *message, size_t 
 {
 	static const char *indispensables[] = { "app.txt", "lib/System.Private.CoreLib.dll" };
 	char version[128] = "", vue[128], ligne[512], noms[1024] = "";
-	int mauvais = 0;
+	int mauvais = 0, pilote = 0;
 
 	for (size_t i = 0; i < sizeof (indispensables) / sizeof (*indispensables); i++)
 		if (etat (dossier, indispensables[i], "-") != 1) {
@@ -98,13 +99,18 @@ complet_verifier (const char *liste, const char *dossier, char *message, size_t 
 		if (!nom)
 			continue;
 		*nom++ = 0;
-		int facultatif = nom[0] == '?';
-		int e = etat (dossier, nom + facultatif, ligne);
+		int facultatif = nom[0] == '?', a_chercher = nom[0] == '!';
+		nom += facultatif + a_chercher;
+		int e = etat (dossier, nom, ligne);
 		if (e == 1 || (e == 0 && facultatif))
 			continue;
+		if (a_chercher) {
+			pilote++;
+			continue;
+		}
 		if (mauvais++ < NOMMES) {
 			size_t n = strlen (noms);
-			snprintf (noms + n, sizeof (noms) - n, "\n%s (%s)", nom + facultatif, e == 0 ? "missing" : "damaged or incomplete");
+			snprintf (noms + n, sizeof (noms) - n, "\n%s (%s)", nom, e == 0 ? "missing" : "damaged or incomplete");
 		}
 	}
 	fclose (f);
@@ -116,6 +122,14 @@ complet_verifier (const char *liste, const char *dossier, char *message, size_t 
 			"Some of PKForge's files were not copied correctly.\n\n"
 			"Copy the \"pkprobe\" folder to ux0:data/ again.\n"
 			"Your saves are not affected.\n%s", noms);
+		return 0;
+	}
+	if (pilote) {
+		snprintf (message, taille,
+			"One step left: the graphics driver.\n\n"
+			"PKForge cannot include it. Download PSVita_Release.zip\n"
+			"(version 3.9) from github.com/GrapheneCt/PVR_PSP2\n"
+			"and copy its .suprx files to\n%s/module/", dossier);
 		return 0;
 	}
 	snprintf (ligne, sizeof (ligne), "%s/installe.txt", dossier);

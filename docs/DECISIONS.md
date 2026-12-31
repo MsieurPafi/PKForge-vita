@@ -448,6 +448,7 @@
 - **Contenu (93 Mo) :** 11 401 portraits dans les humeurs dont se sert le parc (19 Mo), et les animations de marche, de repos et de sommeil de 2 403 formes, chromatiques compris (69 Mo).
 - **Ce qui manque :** les autres poses (saut, danse…). Les `AnimData.xml` du paquet ne les citent plus, et PKForge montre le repos à la place, comme pour un Pokémon qui ne les a pas. `PMD_ANIMS` en ajoute.
 - **Licence :** CC BY-NC 4.0. Les noms des artistes sont dans le paquet. `patches/pkforge/0016` cite ceux du portrait dans l'écran des crédits quand l'animation manque. Les images ne vont pas dans git. Une version payante de l'app ne pourrait pas les contenir.
+- **Correction (31/12/2026) :** tout n'est pas en CC BY-NC. Les crédits donnent quatre licences, et une partie des images vient des jeux officiels (`docs/v1/LICENCES.md`).
 - **État :** validé au run 63.
 
 ## D51 — L'app vit à l'heure de la console

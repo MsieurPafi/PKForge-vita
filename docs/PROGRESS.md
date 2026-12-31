@@ -16,6 +16,13 @@
 
 **Échec :** `.vpk` refusé (image de la bulle), écran noir à l'étape 1 ou 2, dump, ou message alors que tout est copié.
 
+## 31/12/2026 — Hors console : préparer la sortie de la v1
+
+Brouillons dans `docs/v1/` : guide d'installation, notes de version, licences, état du paquet. Aucun code changé, rien de publié, aucun run.
+
+- **Première installation :** un `.vpk` et un dossier de plus de 200 fichiers à copier. S'il manque, l'app s'arrête sans message (lu dans `host/main.c`, pas essayé). Aucun paquet complet de la version candidate n'existe.
+- **Diffusion publique :** bloquée par le pilote PVR_PSP2 (aucune licence trouvée), les cris, et une partie de `pmd.pak`.
+
 ## 31/12/2026 — Run console 78 : candidate pour la v1, tout passe
 
 Version `bacac61`, trois lancements sur la deuxième Vita, sans Côme. Aucune erreur, aucun plantage, saves d'origine intactes. Le run 77 (`989a83d`) avait passé le même parcours par boutons.

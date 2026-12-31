@@ -8,14 +8,15 @@
 #     LICENCES/     textes à joindre au paquet
 #   build/release/PKForge-Vita-<version>.zip, et son .sha256
 #
-# Tout est reconstruit par tools/build-host.sh, d'un seul coup : l'eboot et les .dll vont
-# ensemble (D26). Prérequis : ceux de build-host.sh avec AOT=1 GPU=1, un runtime en Release,
-# et tools/fetch-pvr.sh, tools/fetch-cris.sh, tools/fetch-pmd.sh.
+# Tout est refait depuis les sources épinglées et les patchs du commit (10 à 15 minutes) : le
+# paquet correspond ainsi vraiment au commit qu'il affiche, ce que demande la GPL. Prérequis :
+# VITASDK, .NET 10, clang, gn (paquet generate-ninja d'Ubuntu), et tools/fetch-cris.sh et
+# tools/fetch-pmd.sh, sauf avec PUBLIC=1.
 #
 # Usage : tools/build-release.sh <version>     ex. tools/build-release.sh 1.0
 # Variables :
 #   PUBLIC=1  sans le pilote graphique, les cris ni les images du parc, qu'on n'a pas le
-#             droit de redistribuer. L'app dit au joueur quels fichiers du pilote manquent.
+#             droit de redistribuer. L'app dit au joueur où trouver le pilote.
 #   SANS_BUILD=1  reprend build/vita/ tel quel (essai du script seulement).
 set -euo pipefail
 
@@ -37,6 +38,19 @@ if [ "$PUBLIC" != 1 ]; then
 fi
 
 if [ -z "${SANS_BUILD:-}" ]; then
+  # tools/fetch-skia.sh jette ce qui n'est pas commité ; les autres scripts refusent d'eux-mêmes.
+  if [ -d "$ROOT/external/skia/.git" ] && [ -n "$(git -C "$ROOT/external/skia" status --porcelain --untracked-files=no)" ]; then
+    erreur "external/skia contient des modifications ; en faire un patch (patches/skia) ou les jeter"
+  fi
+  log "sources et patchs"
+  "$ROOT/tools/fetch.sh"
+  "$ROOT/tools/fetch-pvr.sh"
+  "$ROOT/tools/fetch-skia.sh"
+  # Un patch retiré rend au fichier son ancienne date, et ninja ne le recompilerait pas.
+  log "compilation complète de Mono et de Skia"
+  rm -rf "$ROOT/build/vita/mono" "$ROOT/build/vita/native" "$ROOT/build/vita/host" "$ROOT/build/vita/skia-gl" "$ROOT/build/aot/cross"
+  CONFIG=Release "$ROOT/tools/build-runtime.sh"
+  GPU=1 "$ROOT/tools/build-skia.sh"
   CONFIG=Release AOT=1 GPU=1 APP_ENV="PKPROBE_AOT=1 PKPROBE_GPU=1 PKPROBE_CPU_MHZ=444" \
     "$ROOT/tools/build-host.sh" PkForgeApp
 fi
@@ -95,7 +109,7 @@ lignes = [version]
 for n in sorted(noms - {"version.txt"} - {"shaders.bin", "chauffe.txt"}):
     taille = "-" if n in LIBRES else (app / n).stat().st_size
     lignes.append(f"{taille} {'?' if n in FACULTATIFS else ''}{n}")
-if public: lignes += [f"- {n}" for n in pilote]
+if public: lignes += [f"- !{n}" for n in pilote]
 with zipfile.ZipFile(sortie / "PKForge.vpk", "a", zipfile.ZIP_DEFLATED) as vpk:
     dedans = set(vpk.namelist())
     voulus = {"eboot.bin", "sce_sys/param.sfo", "sce_sys/icon0.png", "sce_sys/livearea/contents/template.xml"}
