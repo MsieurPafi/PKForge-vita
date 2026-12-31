@@ -1,5 +1,22 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : huitième essai console, `R1: OK` (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp8`.
+- **Résultat :** scénario complet, code 0. Les objets noyau ne s'épuisent plus. Trois saves de travail écrites, original intact.
+- **Reste :** un gel de 20,9 s à l'ouverture de la création (police relue par petits `pread`), puis environ 17 s avant que la liste des espèces réponde (chaque icône interrogée). Corrigés hors console : `app/systeme.cpp`, `vita-dossiers.patch`.
+- **À lire au prochain run :** `[systeme] fichier lu en memoire`, `Pokedex : espece choisie` sous 5 s, aucune ligne `veille` après le démarrage, `R1: OK`.
+- **Saves pour l'examen :** Perle, Ultra-Lune et Écarlate, trouvées par Côme. PKHeX les lit et les réécrit à l'identique sous .NET sur le Mac.
+
+```
+[  28041.3] save ecrite dans boites.out.sav (131072 octets), original intact
+[  88445.8]   1 images ensuite, moyenne : 20913.4 ms = mise en page 0.7 + positions 3.4 + toiles 1040.3 + dessin 16757.7 + affichage 3111.3
+[ 151369.2] creation : faite (CARRYING - place with A, cancel with B)
+[ 159130.8] evolution : faite (Bulbasaur evolved into Ivysaur!)
+[ 165678.7] R1: OK
+[ 168190.3] essai tas (mesure) : LwMutex 0x0, mutex 0x40090263, semaphore 0x4009026f ; vivants 44 semaphores, 7 mutex
+```
+
 ## 31/12/2026 — dn2cpp : sixième et septième essais console, plus de gel, première save écrite (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement par paquet (`pkdnapp6`, `pkdnapp7`).

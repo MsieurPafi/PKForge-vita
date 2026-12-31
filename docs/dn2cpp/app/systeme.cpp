@@ -7,6 +7,8 @@
 #include <cstring>
 #include <pthread.h>
 #include <pwd.h>
+#include <malloc.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/uio.h>
@@ -172,4 +174,43 @@ extern "C" int32_t __wrap_SystemNative_FSync(intptr_t fd) {
   if (rv >= 0) return 0;
   errno = EINVAL;
   return -1;
+}
+
+// Skia ouvre une police par mmap et, sans lui, la relit par pread, deux octets à la fois : 21 s pour les lettres d'une
+// fenêtre (huitième essai). Une lecture seule de fichier entier devient une copie en mémoire ; le reste échoue comme avant.
+static struct { void* p; size_t n; } g_copies[16];
+static pthread_mutex_t g_copies_verrou = PTHREAD_MUTEX_INITIALIZER;
+extern "C" void* __real_mmap(void*, size_t, int, int, int, off_t);
+extern "C" int __real_munmap(void*, size_t);
+extern "C" void* __wrap_mmap(void* a, size_t n, int prot, int flags, int fd, off_t off) {
+  if (a || fd < 0 || prot != PROT_READ || !(flags & MAP_PRIVATE) || !n) return __real_mmap(a, n, prot, flags, fd, off);
+  char* p = (char*)memalign(64, n);
+  size_t lu = 0;
+  while (p && lu < n) {
+    ssize_t r = pread(fd, p + lu, n - lu, off + (off_t)lu);
+    if (r <= 0) break;
+    lu += (size_t)r;
+  }
+  bool note = false;
+  if (p && lu == n) {
+    pthread_mutex_lock(&g_copies_verrou);
+    for (auto& c : g_copies)
+      if (!c.p) { c = {p, n}; note = true; break; }
+    pthread_mutex_unlock(&g_copies_verrou);
+  }
+  probe_log("[systeme] fichier lu en memoire : %u Ko%s", (unsigned)(n / 1024), note ? "" : ", ECHEC");
+  if (note) return p;
+  free(p);
+  errno = ENOMEM;
+  return MAP_FAILED;
+}
+extern "C" int __wrap_munmap(void* p, size_t n) {
+  bool ici = false;
+  pthread_mutex_lock(&g_copies_verrou);
+  for (auto& c : g_copies)
+    if (c.p == p && p) { c.p = nullptr; ici = true; break; }
+  pthread_mutex_unlock(&g_copies_verrou);
+  if (!ici) return __real_munmap(p, n);
+  free(p);
+  return 0;
 }

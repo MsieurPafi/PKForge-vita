@@ -16,7 +16,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, va au bout du scénario et écrit une save au septième essai ; clavier, création et évolution pas encore validés sur console |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, `R1: OK` sur console au huitième essai (boîtes, édition, création, évolution, sac) |
 | App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
@@ -207,6 +207,11 @@ Ce qu'il a fallu en plus des tests :
   - **Correctif, pas encore essayé sur console :** `docs/dn2cpp/vita-verrous.sh` remplace ces verrous par ceux de Radical, qui n'ont pas d'objet noyau. Le journal compte maintenant les sémaphores et les mutex vivants.
   - **Reste ouvert :** le clavier système a refusé de s'ouvrir (`sceImeOpen 0x80100750`), sans doute pour la même raison. Le scénario s'est alors décalé d'une fenêtre : **la création et l'évolution ne sont pas testées**, et la ligne « creation : faite » de cet essai est fausse. Le scénario ferme maintenant cette fenêtre et vérifie mieux la création (`R1: OK` avec .NET sur PC).
   - **À savoir :** dn2cpp ne libère jamais le moniteur d'un objet mort. Avec le correctif ce n'est plus que de la mémoire, quelques dizaines d'octets par objet verrouillé, mais elle monte.
+- **Huitième essai console (31/12/2026, un lancement) : `R1: OK`, code 0.** Avec `vita-verrous.sh`, plus aucun refus du noyau en 168 s : 38 à 44 sémaphores vivants, 7 mutex. Clavier, création, évolution, sac et trois écritures de save passent. 32 Mo libres à la fin.
+  - **Gel de 20,9 s à l'ouverture de la création, cause lue dans la pile du fil de l'écran :** FreeType lit la police par `pread`, deux octets à la fois. Skia ouvre une police par mmap, que notre shim refuse, puis garde un flux sur le fichier. Correctif dans `app/systeme.cpp` : le fichier est lu une fois en mémoire. L'app Mono a le même code.
+  - **Liste des espèces prête environ 17 s après ce gel :** `PokedexPicker` liste le dossier des icônes, et .NET interroge chaque fichier parce que dn2cpp ne donne pas leur type. Correctif : `vita-dossiers.patch`, comme `patches/runtime/0027` pour Mono.
+  - **La minute affichée pour le choix de l'espèce est surtout un défaut du scénario** : il rappuyait jusqu'à sa limite de 60 s, y compris sous .NET sur PC. Corrigé dans `app/app.patch`, 0,6 s sur PC.
+  - Ces trois corrections n'ont pas encore été essayées sur console.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
@@ -250,7 +255,7 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
 ```
 
 - PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`, avec `Entree.cs` et `Formats.cs` (les trois essais du run console).
-- App complète sur la Vita : appliquer aussi `vita-chemins.patch`, puis lancer `vita-verrous.sh <dépôt dn2cpp>`.
+- App complète sur la Vita : appliquer aussi `vita-chemins.patch` et `vita-dossiers.patch`, puis lancer `vita-verrous.sh <dépôt dn2cpp>`.
 - Avant de compiler pour la Vita : renommer `main` en `dn2cpp_app_main` dans `generated.cpp`, et mettre `etude.sav` et `box1.pk3` à côté de `CMakeLists.txt`.
 - `verifier.sh` compare le log de la console à l'oracle.
 - Les deux `.csproj.txt` sont à renommer en `.csproj`, dans un dossier à deux niveaux sous la racine du dépôt (pour `Out.cs`), et à compiler avec `-p:PKForge=<copie de PKForge corrigée>`.

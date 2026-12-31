@@ -38,7 +38,7 @@
          Calmer("saisie fermee", 30_000);
          bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
          PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
-@@ -177,6 +176,7 @@
+@@ -177,24 +176,24 @@
          Ecran.Capturer("ui-10-tour.png");
  
          // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
@@ -46,7 +46,18 @@
          Jouer("case vide", 1, PadButton.A);
          Calmer("case vide", 30_000);
          Jouer("creer un Pokemon", 1, PadButton.A);
-@@ -194,7 +194,7 @@
+         Calmer("choix de l'espece", 30_000);
+         // Run 51 : le Pokédex remplit sa liste plus tard, et l'appui tombait dans le vide.
+         long liste = Stopwatch.GetTimestamp();
+-        int fenetres = Transition.Demandes;
+         do
+         {
+             Jouer("espece", 1, PadButton.A);
+             Calmer("reglages", 30_000);
+         }
+-        while (Transition.Demandes == fenetres && Vite.Ms(liste) < 60_000);
++        while (s_reponses == 0 && Vite.Ms(liste) < 60_000); // la fenêtre suivante n'a pas toujours de fondu : on appuyait 60 s
+         PkProbe.Out.Log($"Pokedex : espece choisie apres {Vite.Ms(liste):F0} ms");
          Ecran.Capturer("ui-14-creer.png");
          Jouer("creation", 1, PadButton.A);
          Calmer("creation", 120_000);
@@ -55,7 +66,7 @@
          PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
          Jouer("menu du Pokemon cree", 1, PadButton.Start);
          Calmer("menu", 30_000);
-@@ -225,6 +225,10 @@
+@@ -225,6 +224,10 @@
          PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
          PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
  
@@ -66,3 +77,19 @@
          Rejouer(args);
          if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
          if (args.Contains("--libre")) Libre();
+@@ -361,6 +364,7 @@
+     /// Joue des boutons et mesure, pour chacun, le temps du bouton à l'écran (code de PKForge et
+     /// première image), puis les images qui suivent (animations) pendant 250 ms au plus.
+     /// </summary>
++    private static int s_reponses; // appuis du dernier Jouer qui ont dessiné une image
+     private static void Jouer(string nom, int fois, params PadButton[] boutons)
+     {
+         var action = new List<double>();
+@@ -390,6 +394,7 @@
+             }
+         }
+         Ecran.SurToile = null;
++        s_reponses = reponse.Count;
+         action.Sort();
+         if (PkProbe.Out.OnMono) PkProbe.Native.GpuStats(reponse.Count + suite.Count); // appels GL et mémoire libre
+         PkProbe.Out.Log($"{nom} x{fois} : bouton a l'ecran {action[action.Count / 2]:F1} ms (pire {action[^1]:F1})");
