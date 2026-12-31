@@ -1,5 +1,15 @@
 # Journal
 
+## 31/12/2026 — Run console 73 : neuf passages sur neuf, tas morcelé compris
+
+Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage ni manque de mémoire. Saves écrites au même sha256 que sur la machine de dev.
+
+- **Gros objets hors du tas (D61) :** jusqu'à 29 Mo, puis ça redescend. 41 Mo de mémoire principale libres à la fin de l'essai.
+- **Tour morcelé :** 10 blocs de 3 Mo gardés, plus grand trou 4 480 Ko. C'est moins sévère que voulu (Écarlate demande 3 188 Ko), donc l'essai ne remplace pas une partie.
+- **Mémoire sans les déchets, à l'accueil :** 121 à 124 Mo au tour 1, 124 à 132 au tour 3. Aucune save fermée retenue, sur 8.
+- **Écarlate :** ouverture 1,6 à 1,8 s, déplacer et écrire 6,1 à 6,5 s (13,0 au run 71, 8,1 au run 72).
+- **Pas de partie :** l'app s'est fermée seule après dix minutes sans appui. Le défaut du run 72 reste à vérifier en jouant.
+
 ## 31/12/2026 — Run console 72 : Écarlate plus rapide, mais la mémoire morcelée arrête une vraie partie
 
 Un lancement sur la deuxième Vita. L'essai automatique passe (`FIABILITE: OK`, saves au bon sha256), puis Côme joue 4 minutes (49 appuis).
