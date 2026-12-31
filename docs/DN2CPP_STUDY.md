@@ -246,8 +246,27 @@ Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me
 `docs/dn2cpp/examen/Examen.cs` rejoue 35 à 45 actions sur chaque save par le moteur de PKForge : réécrire, lire tous les Pokémon, créer (jusqu'à 8), évoluer, déplacer, échanger, dupliquer, libérer, passer par le format de la Banque, éditer, chromatique, attaques, nature, Pokérus, rubans, rencontre, rendre légal, par lot, dresseur, temps de jeu, sac, Pokédex, boîtes, tri. L'empreinte de la save est notée après chaque action, et la save finale est comparée. Le hasard et l'heure sont fixés (`examen.patch`, `comparaison/graine.patch`).
 
 - **PC, 5 saves** (générations 1, 2, 3, 5 et 8, dont 4 vierges fabriquées par PKHeX) : journal et saves identiques entre .NET et dn2cpp, avec l'ancienne version comme avec le fork. 3 actions sont refusées par PKForge, les mêmes des deux côtés.
-- **Limite :** les vraies saves (Perle, Ultra-Lune, Écarlate) ne sont pas encore passées. Elles restent sur le Mac et ne vont que sur la Vita.
+- **PC, avec une fausse Écarlate de 4,4 Mo et 361 Pokémon** (`pkforge-saves.patch`) : 6 saves, 229 lignes de journal, identiques.
+- **Console, dixième essai** (31/12/2026) : Ultra-Lune identique à .NET, puis arrêt par manque de mémoire sur Écarlate.
 - **Sur PC :** `examen.sh <dossier>`. **Sur console :** la même épreuve est dans l'app (`PkForgeApp examen/ --examen`), `console.sh` la joue sous .NET sur le Mac puis sur la Vita, et compare. .NET sert d'arbitre ; Mono reste à passer avec le même code.
+
+### Écarlate et la mémoire
+
+Une save Écarlate pèse 3 à 4 Mo, et chaque ouverture ou réécriture en crée plusieurs copies. Trois causes, toutes reproduites sur PC sous `qemu-arm` avec les blocs mémoire de la Vita imités :
+
+- **Des copies inutiles.** `SaveParser.HackRoute` recopie toute la save à chaque recherche d'un jeu modifié. dn2cpp lit la pile sans connaître les types : ces copies y laissent des adresses et restent en vie. Au-dessus de 2 Mo, la recherche répond maintenant « non » tout de suite, car les jeux modifiés sont tous sur GBA ou DS.
+- **Pas de nettoyage avant d'agrandir.** En mode incrémental, Boehm agrandit toujours le tas, et rend une erreur au premier refus sans avoir tout nettoyé.
+- **Des trous inutilisables.** Un petit objet placé dans un bloc libéré de plusieurs Mo le rend inutile pour la save suivante.
+
+Pour les deux dernières, `GC_LARGE_REGIONS=262144` donne aux gros objets leurs propres blocs et nettoie avant d'agrandir. Cinq saves d'affilée, dont deux Écarlate de 4,4 Mo :
+
+| Mémoire laissée au tas (plus 20 Mo contigus) | Sans réglage | Avec |
+|---|---|---|
+| 95 Mo | échec | passe, identique à .NET |
+| 75 Mo | échec | passe, identique à .NET |
+| 60 Mo | échec | échec à la dernière vérification (deux saves ouvertes) |
+
+L'app avec son écran laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
 
 ## Refaire l'étude
 

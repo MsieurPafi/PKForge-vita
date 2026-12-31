@@ -49,7 +49,9 @@ foreach(f Open Rename Link Unlink MkDir FStat FTruncate Write PWrite PRead CopyF
 endforeach()
 # Le CoreLib converti est celui de Linux : « / » partout. dn2cpp suppose celui de Windows sur Vita (vita-chemins.patch).
 target_compile_definitions(dn2cpp_vita_runtime PRIVATE DN2CPP_WINDOWS_PATH_SYNTAX=0)
-target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
+# Les objets de 256 Ko et plus ont leurs propres blocs, de la bonne taille (dixième essai : une save Écarlate ne tenait plus).
+target_compile_definitions(dn2cpp_vita_gc PRIVATE GC_LARGE_REGIONS=262144 GC_LARGE_GET_MEM=pk_gros_bloc)
+target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=abort -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
   ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=sceKernelCreateMutex -Wl,--wrap=sceKernelDeleteMutex
   -Wl,--wrap=mmap -Wl,--wrap=munmap

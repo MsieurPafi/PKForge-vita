@@ -1,5 +1,13 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : dixième essai console, l'épreuve des saves s'arrête sur Écarlate (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp10` (premier essai du fork).
+- **Résultat : épreuve pas réussie.** Ultra-Lune : 40 actions sur 40, journal et save identiques à .NET, en 36,7 s. Écarlate (copie de secours) : arrêt par manque de mémoire à l'action 2. Écarlate et Perle pas jouées. Les 44 lignes de journal écrites sont identiques à .NET, originaux intacts.
+- **Cause :** `SaveParser.HackRoute` garde une dizaine de copies de la save, et le ramasse-miettes agrandit son tas sans jamais nettoyer avant quand il travaille par petits pas. Tas à 111 Mo, plus rien de libre.
+- **Corrigé hors console :** `docs/dn2cpp/pkforge-saves.patch` et des blocs à part pour les objets de 256 Ko et plus (`GC_LARGE_REGIONS`). Détail et mesures : `docs/DN2CPP_STUDY.md`.
+- **Lenteur trouvée au passage :** « rubans » prenait 23,7 s, la liste des propriétés était refaite pour chaque ruban. Corrigé dans le même patch.
+
 ## 31/12/2026 — dn2cpp : neuvième essai console, plus de gel (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp9`.

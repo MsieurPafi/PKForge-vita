@@ -1,0 +1,27 @@
+--- a/src/PKForge.Engine/SaveEngineSession.cs
++++ b/src/PKForge.Engine/SaveEngineSession.cs
+@@ -582,7 +582,11 @@
+     [UnconditionalSuppressMessage("Trimming", "IL2075",
+         Justification = "PKHeX.Core is preserve=all in the Android linker descriptor; ribbon properties are retained.")]
+     private static bool IsWritableRibbon(Type type, string id) =>
+-        type.GetProperties().Any(p => p.Name == id && p.SetMethod is { IsPublic: true });
++        // Listed once per format: asked for each of a Pokémon's 100 or so ribbons, and slow without a JIT.
++        WritableProperties.GetOrAdd(type, static t => t.GetProperties()
++            .Where(p => p.SetMethod is { IsPublic: true }).Select(p => p.Name).ToHashSet()).Contains(id);
++
++    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, HashSet<string>> WritableProperties = new();
+ 
+     private static string GetRibbonName(string id) =>
+         GameInfo.Strings.Ribbons.GetNameSafe(id, out var name) ? name : HumanizeRibbonName(id);
+--- a/src/PKForge.Engine/SaveParser.cs
++++ b/src/PKForge.Engine/SaveParser.cs
+@@ -335,6 +335,9 @@
+     /// Chronicles, CFRU, Recharged Yellow, Quetzal, Soul Gold, expansion, Elite Redux, Fire Red Extended / Crystal Advance Redux), or null for stock PKHeX.</summary>
+     internal static SaveFormat? HackRoute(ReadOnlySpan<byte> data)
+     {
++        // Every hack lives in a GBA or DS save, 1 MB at most plus an emulator footer. The checks below copy the
++        // whole file several times: on a 3 to 4 MB Switch save, that is the memory a small device does not have.
++        if (data.Length > 2 * 1024 * 1024) return null;
+         if (IsPokemonBoundlessBlack2(data)) return SaveFormat.BoundlessBlack2;
+         if (IsPokemonOriginHeartGold(data)) return SaveFormat.OriginHeartGold;
+         if (IsPokemonUnbound(data)) return SaveFormat.Unbound;

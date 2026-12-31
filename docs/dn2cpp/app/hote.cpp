@@ -379,6 +379,30 @@ extern "C" void __wrap__exit(int code) {
   for (;;) {}
 }
 
+// Un bloc noyau pour un gros objet du GC (GC_LARGE_REGIONS, fork de dn2cpp). Appelé sous le verrou du GC : pas de malloc.
+extern "C" void* pk_gros_bloc(size_t taille) {
+  SceUID id = sceKernelAllocMemBlock("gros objet", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (taille + 4095) & ~4095u, nullptr);
+  if (id < 0) {  // la réserve contiguë, en laissant 6 Mo aux modules du système
+    SceKernelFreeMemorySizeInfo m = {};
+    m.size = sizeof m;
+    size_t arrondi = (taille + 0xfffff) & ~0xfffffu;
+    if (sceKernelGetFreeMemorySize(&m) >= 0 && m.size_phycont >= (int)(arrondi + (6 << 20)))
+      id = sceKernelAllocMemBlock("gros objet", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, arrondi, nullptr);
+  }
+  void* p = nullptr;
+  if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) return nullptr;
+  return p;
+}
+
+// dn2cpp finit ici après une erreur fatale (mémoire) ; le message est dans err.txt. Le script d'essai attend « ECHEC ».
+extern "C" void __real_abort();
+extern "C" void __wrap_abort() {
+  probe_log("ECHEC : arret du programme, voir err.txt");
+  probe_mem_log("a l'arret");
+  __real_abort();
+  for (;;) {}
+}
+
 static void* garder_eveille(void*) {
   for (;;) {
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
