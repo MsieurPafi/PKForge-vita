@@ -220,6 +220,9 @@ int __wrap_fstat (int fd, struct stat *st)
 	ret __wrap_##name proto { NORM (p, path); DEBUT; ret r = __real_##name args; mesurer (#name, p, debut); return r; }
 
 WRAP1 (DIR *, opendir, (const char *path), (p))
+/* newlib n'appelle pas open mais _open_r : sans ceci, Skia n'ouvrait ni image ni
+ * police par un chemin venu du code managé (« /ux0:/… »), et se taisait (run 74). */
+WRAP1 (FILE *, fopen, (const char *path, const char *mode), (p, mode))
 WRAP1 (int, mkdir, (const char *path, mode_t mode), (p, mode))
 WRAP1 (int, rmdir, (const char *path), (p))
 WRAP1 (int, unlink, (const char *path), (p))

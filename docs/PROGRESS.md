@@ -1,5 +1,12 @@
 # Journal
 
+## 31/12/2026 — Run console 75 : l'essai de lecture d'image plante, et montre la cause
+
+Le lancement par boutons plante à 22,8 s dans `sk_stream_read` : mon essai lisait un flux de Skia sans vérifier qu'il s'était ouvert. Aucune save touchée.
+
+- **Cause des icônes absentes :** le `fopen` de newlib appelle `_open_r`, pas `open`. Il recevait donc les chemins venus du code managé (« /ux0:/… ») sans la normalisation de `fs.c`, et échouait. Skia ne pouvait ouvrir par leur chemin ni les images du cache, ni les deux polices de `PixelFont` (remplacées en silence par celle par défaut).
+- **Correction :** `fopen` est enveloppé comme `open` (`vita/shim/fs.c`). L'essai de `--boutons` ne lit plus de flux fermé.
+
 ## 31/12/2026 — Run console 74 : saves et démarrage normal bons, liste des Balls à refaire
 
 Trois lancements sur la deuxième Vita, sans Côme (« tu peux [utiliser] la Vita autant que tu veux »). Saves d'origine intactes.

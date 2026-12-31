@@ -501,10 +501,7 @@ public static partial class Programme
         using (var image = new SKBitmap(8, 8)) System.IO.File.WriteAllBytes(chemin, image.Encode(SKEncodedImageFormat.Png, 100).ToArray());
         using var parChemin = SKBitmap.Decode(chemin);
         using var parOctets = SKBitmap.Decode(System.IO.File.ReadAllBytes(chemin));
-        using var flux = new SKFileStream(chemin);
-        var tete = new byte[8];
-        int lus = flux.Read(tete, 8);
-        PkProbe.Out.Log($"image par chemin : {(parChemin is null ? "ERREUR, non lue" : "lue")}, par octets : {(parOctets is null ? "non lue" : "lue")} ; flux valide {flux.IsValid}, {flux.Length} octets, {lus} lus ({Convert.ToHexString(tete)})");
+        PkProbe.Out.Log($"image par chemin : {(parChemin is null ? "ERREUR, non lue" : "lue")}, par octets : {(parOctets is null ? "non lue" : "lue")}");
         System.IO.File.Delete(chemin);
     }
 
