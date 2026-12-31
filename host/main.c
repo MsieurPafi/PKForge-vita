@@ -254,6 +254,19 @@ probe_mem_log (const char *step)
 	else
 		probe_log ("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo (%s)", info.size_user / 1048576.0,
 			info.size_cdram / 1048576.0, info.size_phycont / 1048576.0, step);
+	// Un tas morcelé refuse un gros bloc alors qu'il reste de la place (run 69) : le plus
+	// grand bloc qu'on y trouve, à 64 Ko près. malloc ne touche pas aux pages, c'est rapide.
+	size_t tient = 0;
+	for (size_t pas = 128u << 20; pas >= 64u << 10; pas >>= 1) {
+		void *bloc = malloc (tient + pas);
+		if (bloc) {
+			tient += pas;
+			free (bloc);
+		}
+	}
+	struct mallinfo mi = mallinfo ();
+	probe_log ("memoire : tas de l'app %u Mo utilises, %u Mo libres en morceaux, plus grand bloc %u Ko", (unsigned) mi.uordblks >> 20,
+		(unsigned) mi.fordblks >> 20, (unsigned) (tient >> 10));
 #ifdef PKPROBE_HAVE_SKIA_GPU
 	gpu_libc_log ();
 #endif
