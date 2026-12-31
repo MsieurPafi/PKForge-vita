@@ -1,13 +1,20 @@
 # Journal
 
-## Prochain run (67) — défilement rapide, et premier menu d'un Pokémon
+## 31/12/2026 — Run console 67 : la fiche défile à 60 images par seconde
 
-Un lancement sur la deuxième Vita, par-dessus le run 66. À demander à Côme avant.
+Un lancement sur la deuxième Vita (nouvelle adresse), avec le paquet run67b, par-dessus le run 66. 245,9 s, 32 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
 
-- **À déployer :** `eboot.bin`, les .dll changées, `chauffe.txt`.
-- **À voir :** `ACCUEIL: OK` ; `fiche au doigt : les 20 dernieres, 1 copies du fond`, nettement sous les 37,2 ms du run 66 ; `avance : menu d'un Pokemon repete` ; `menu du Pokemon, fois 1 : ouvert en …` proche de `fois 2`, et « entree d'une fenetre » sous les 389 ms de préparation du run 66.
-- **Signes d'échec :** `ERREUR` ou `veille` ; plus de deux copies du fond pour un geste ; une partie de l'écran figée ou fausse pendant ou après un défilement (la copie du fond).
-- **Questions pour Côme :** la fiche saccade-t-elle encore quand tu vas vite ? Le menu START s'ouvre-t-il plus vite ?
+- **Côme :** « C'est effectivement mieux ! », pour le défilement rapide et le menu START.
+- **D54 est validé :** 16,0 ms par image sur les vingt dernières images d'un geste, 27,3 sur le geste entier, copie du fond comprise (37,2 au run 66). Une seule copie du fond.
+- **Menu d'un Pokémon :** première ouverture en 716 ms, dont 147 de préparation (389 au run 66) ; deuxième en 441. Répété d'avance en 438 ms.
+- **Reste lent :** sept tours de plus de 200 ms en 32 appuis. Ouvrir les boîtes : 1 147 ms, dont 1 015 de code de PKForge. Une fenêtre jamais ouverte : 958 ms, dont 410 de préparation.
+- **JIT :** 175 méthodes. **Mémoire :** 35 Mo libres à la fin.
+
+```
+[  47008.1] fiche au doigt : les 20 dernieres, 1 copies du fond, 0 images verifiees, moyenne : 16.0 ms = mise en page 0.0 + positions 1.2 + toiles 0.6 + dessin 8.2 + affichage 6.0
+[  47604.9] entree d'une fenetre : 147 ms de preparation (peindre 33, flush 43, envoi et copie 71, 0 methodes compilees), puis 6 images en 164 ms
+[  86183.3] parc, dezoome : 35 images par seconde, mediane 27.0 ms
+```
 
 **Point ouvert, machine de dev seulement :** un lancement en JIT (x64) s'est arrêté sur un SIGSEGV à 0,9 s, avant l'accueil. Il n'est pas revenu en 20 lancements. Rien de tel sur la console, qui tourne en AOT.
 

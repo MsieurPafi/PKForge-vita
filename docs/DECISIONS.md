@@ -491,4 +491,4 @@
 - **Contrepartie :** une toile animée hors de la vue (la carte de l'équipe, toutes les 45 ms) attend la fin du défilement, 200 ms après le dernier mouvement. Sinon la copie serait refaite sans arrêt.
 - **Seulement au doigt :** une relecture a trouvé qu'une flèche pressée pendant l'élan ne changeait la grille à l'écran qu'à la fin de celui-ci, 1,3 s plus tard en G0. Un bouton arrête maintenant l'élan et l'attente (4 à 15 ms), et un défilement qui suit le curseur n'utilise pas la copie. Pseudo-bouton `Lance` de `--boutons`.
 - **Vérifié en G0 :** avec `PKPROBE_UI_VERIFIER`, chaque image posée sur la copie est comparée à l'écran entièrement repeint : 232 images, aucune différence. `PKPROBE_UI_FOND=0` coupe la copie.
-- **État :** à mesurer sur la console, ligne `fiche au doigt : les 20 dernieres`.
+- **État :** validé au run 67 : 16,0 ms par image une fois la copie faite, contre 37,2 au run 66.
