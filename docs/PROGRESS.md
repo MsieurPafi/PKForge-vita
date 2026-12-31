@@ -1,5 +1,14 @@
 # Journal
 
+## 31/12/2026 — Run console 78 : candidate pour la v1, tout passe
+
+Version `bacac61`, trois lancements sur la deuxième Vita, sans Côme. Aucune erreur, aucun plantage, saves d'origine intactes. Le run 77 (`989a83d`) avait passé le même parcours par boutons.
+
+- **Parcours par boutons (code 0, 91 s) :** Écarlate, liste des Balls 0,92 s, objets tenus 0,98 s puis 0,64 (4,6 au run 76), enregistrement, sac 0,75 s avec ses icônes, puis Perle.
+- **`FIABILITE: OK` :** 249 s, 27 Mo de mémoire principale libres et plus grand bloc 38,7 Mo à la fin.
+- **Démarrage normal :** la main à 15,1 s.
+- **Reste à avoir :** l'avis de Côme en jouant, avant de figer la v1.
+
 ## 31/12/2026 — Run console 76 : images et polices ouvertes, liste des Balls en 0,8 s
 
 Trois lancements sur la deuxième Vita, aucune erreur, saves d'origine intactes.
