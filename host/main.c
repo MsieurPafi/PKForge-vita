@@ -58,6 +58,7 @@ int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.s
 #endif
 #ifdef __vita__
 static void tls_probe (void);
+size_t mono_vita_gros_octets (void); // patches/runtime/0035
 #endif
 #ifdef PKPROBE_HAVE_SKIA_GPU
 #include "gpu.h"
@@ -87,8 +88,9 @@ static void tls_probe (void);
 // (run 47, D33). À 144 Mo, sgen ne trouvait plus de bloc de 1 Mo aligné et une
 // modification a échoué, avec 42 Mo libres hors du tas. À 168 Mo, la mémoire
 // a encore manqué une fois au run 61 : les 32 Mo de plus viennent du tas de la
-// libc de Sony, qui n'est plus réservé d'avance (D49).
-int _newlib_heap_size_user = 200 * 1024 * 1024;
+// libc de Sony, qui n'est plus réservé d'avance (D49). Puis 184 au lieu de 200 : les gros
+// objets du GC vont dans des blocs du noyau, hors de ce tas (D61).
+int _newlib_heap_size_user = 184 * 1024 * 1024;
 #else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
@@ -265,8 +267,8 @@ probe_mem_log (const char *step)
 		}
 	}
 	struct mallinfo mi = mallinfo ();
-	probe_log ("memoire : tas de l'app %u Mo utilises, %u Mo libres en morceaux, plus grand bloc %u Ko", (unsigned) mi.uordblks >> 20,
-		(unsigned) mi.fordblks >> 20, (unsigned) (tient >> 10));
+	probe_log ("memoire : tas de l'app %u Mo utilises, %u Mo libres en morceaux, plus grand bloc %u Ko ; gros objets hors du tas %u Ko", (unsigned) mi.uordblks >> 20,
+		(unsigned) mi.fordblks >> 20, (unsigned) (tient >> 10), (unsigned) (mono_vita_gros_octets () >> 10));
 #ifdef PKPROBE_HAVE_SKIA_GPU
 	gpu_libc_log ();
 #endif
@@ -412,6 +414,31 @@ icall_log (MonoString *msg)
 	mono_free (s);
 }
 
+// Essai de fiabilité : morcelle le tas exprès, comme une longue partie (run 72). Remplit la
+// place libre de blocs de <ko> Ko puis en rend un sur deux ; 0 rend le reste. Renvoie les blocs gardés.
+static int32_t
+icall_morceler (int32_t ko)
+{
+	static void *blocs[256];
+	static int n;
+	if (ko <= 0) {
+		for (int i = 0; i < n; i++)
+			free (blocs[i]);
+		n = 0;
+		return 0;
+	}
+#ifdef __vita__
+	while (n < 256 && (blocs[n] = malloc ((size_t) ko << 10)))
+		n++;
+	for (int i = 0; i < n; i += 2) {
+		free (blocs[i]);
+		blocs[i] = NULL;
+	}
+	probe_mem_log ("tas morcele expres");
+#endif
+	return n / 2;
+}
+
 // Mémoire utilisée par le processus, en octets. En G0, RSS, ou avec
 // PKPROBE_MALLOC_STATS=1 ce que la Vita compterait : malloc et tas managé.
 static int64_t
@@ -421,7 +448,7 @@ icall_system_memory_used (void)
 	// Octets alloués dans le tas newlib (tout passe par malloc sur la Vita,
 	// sauf l'arène de code VM de 8 Mo, D17).
 	struct mallinfo mi = mallinfo ();
-	return (int64_t) mi.uordblks;
+	return (int64_t) mi.uordblks + (int64_t) mono_vita_gros_octets ();
 #else
 #ifdef __GLIBC__
 	if (getenv ("PKPROBE_MALLOC_STATS")) {
@@ -997,6 +1024,7 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::Log", (const void *) icall_log);
 	probe_son_register ();
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
+	mono_add_internal_call ("PkProbe.Native::Morceler", (const void *) icall_morceler);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);

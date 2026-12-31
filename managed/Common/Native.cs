@@ -13,6 +13,10 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern long SystemMemoryUsed();
 
+    /// <summary>Morcelle le tas de la Vita en trous de <paramref name="ko"/> Ko ; 0 rend tout.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int Morceler(int ko);
+
     /// <summary>Millisecondes depuis le démarrage de l'hôte.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern double UptimeMs();

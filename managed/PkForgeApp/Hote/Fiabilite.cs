@@ -21,11 +21,22 @@ public static partial class Programme
         var essais = etagere.Saves.Where(s => s.FileName.StartsWith("essai-", StringComparison.Ordinal)).ToArray();
         bool bon = essais.Length > 0;
         PkProbe.Out.Log($"fiabilite : {essais.Length} save(s) d'essai");
+        // Trois tours : le premier normal, puis avec un tas morcelé en trous de 3 Mo, moins qu'une save
+        // Écarlate (run 72 : 47 Mo libres et plus moyen de l'ouvrir), puis encore un tour normal.
+        var tours = new[] { ("tour 1", 0), ("tas morcele", 3072), ("tour 3", 0) };
+        foreach (var (quoi, trous) in tours)
         foreach (var save in essais)
         {
+            if (PkProbe.Out.OnMono && save == essais[0])
+            {
+                PkProbe.Native.Morceler(0);
+                if (trous > 0) PkProbe.Out.Log($"fiabilite : {PkProbe.Native.Morceler(trous)} blocs de {trous} Ko gardes");
+            }
+            // Le tour d'avant a laissé son fichier écrit : chaque tour repart de la même save.
+            File.Delete(Coffre.Sortie(save.DocumentId));
             Pages();
             bool ok = Tenter(() => EssaiSave(services, save), save.FileName);
-            PkProbe.Out.Log($"fiabilite, {save.FileName} : {(ok ? "OK" : "ECHEC")} (page {Devant.GetType().Name})");
+            PkProbe.Out.Log($"fiabilite, {quoi} {save.FileName} : {(ok ? "OK" : "ECHEC")} (page {Devant.GetType().Name})");
             bon &= ok;
             for (int i = 0; i < 12 && Devant is not HomePage; i++) { Jouer("retour", 1, PadButton.B); Calmer("retour", 3_000); }
             Memoire($"{save.FileName}, revenu a l'accueil");

@@ -51,6 +51,8 @@ public static partial class Programme
         long debut = Stopwatch.GetTimestamp(), t = debut;
 
         Aes128.Installer();
+        // Un échec que PKForge rattrape n'était écrit que dans pkforge.log (run 72).
+        AppLog.Written = (niveau, ligne) => { if (niveau is "ERROR" or "WARN") PkProbe.Out.Log($"PKForge {niveau} {ligne}"); };
         var maui = MauiProgram.CreateMauiApp();
         Etape("maui_build", t);
 
@@ -570,7 +572,7 @@ public static partial class Programme
         // Un ramassage fige l'écran une demi-seconde. Au run 59, la mémoire utile avait dépassé 135 Mo,
         // et il revenait toutes les 20 s pour rien : il faut maintenant 12 Mo de plus qu'après le dernier.
         // Le plancher suit la mémoire quand elle descend : Skia rend ses images un peu après le ramassage.
-        // Près du plein (le tas fait 200 Mo, D49, et il est morcelé), un ramassage toutes les 2 minutes au plus.
+        // Près du plein (184 Mo de tas morcelé et environ 25 de gros objets, D61), un ramassage toutes les 2 minutes au plus.
         s_plancher = Math.Min(s_plancher, memoire);
         double menage = Vite.Ms(s_menage);
         bool plein = memoire > Math.Max(167, s_plancher + 12) && menage > 20_000 || memoire > 182 && menage > 120_000;
