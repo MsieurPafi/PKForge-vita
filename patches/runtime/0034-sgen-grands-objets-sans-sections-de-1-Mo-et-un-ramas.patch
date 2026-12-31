@@ -1,0 +1,97 @@
+From d74acb184c11c0583295d8fa2c31777600f39d8c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 15:11:46 +0000
+Subject: [PATCH] sgen : grands objets sans sections de 1 Mo, et un ramassage
+ avant de refuser (Vita)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Au run 69, une copie de 512 Ko a été refusée avec 140 Mo utilisés sur 200. Une section de 1 Mo
+alignée demande près de 2 Mo d'un seul tenant, introuvables dans un tas morcelé. wasm, qui a la
+même contrainte, se passe déjà de sections. Et le GC ne ramasse rien quand l'allocation échoue.
+---
+ src/mono/mono/sgen/sgen-los.c | 25 ++++++++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/src/mono/mono/sgen/sgen-los.c b/src/mono/mono/sgen/sgen-los.c
+index e72f5d4..60e0cc4 100644
+--- a/src/mono/mono/sgen/sgen-los.c
++++ b/src/mono/mono/sgen/sgen-los.c
+@@ -125,7 +125,12 @@ mword sgen_los_memory_usage = 0;
+ /* Total memory used by the LOS allocator */
+ mword sgen_los_memory_usage_total = 0;
+ 
+-#ifdef HOST_WASM
++/*
++ * PS Vita : comme en wasm, pas de sections. Une section de 1 Mo alignée sur 1 Mo
++ * demande près de 2 Mo d'un seul tenant à memalign, introuvables dans un tas de
++ * taille fixe et morcelé alors qu'il reste des dizaines de Mo.
++ */
++#if defined(HOST_WASM) || defined(HOST_VITA) || defined(SGEN_SANS_SECTIONS)
+ const gboolean sgen_los_enable_sections_allocator = 0;
+ #else
+ const gboolean sgen_los_enable_sections_allocator = 1;
+@@ -411,6 +416,10 @@ sgen_los_free_object (LOSObject *obj)
+ 		sgen_memgov_release_space (size, SPACE_LOS);
+ 	} else if (!sgen_los_enable_sections_allocator) {
+ 		size += sizeof (LOSObject);
++#ifndef SGEN_HAVE_OVERLAPPING_CARDS
++		/* Même arrondi qu'à l'allocation, sinon le compte des octets dérive. */
++		size = SGEN_ALIGN_UP_TO (size, CARD_SIZE_IN_BYTES);
++#endif
+ 		sgen_free_os_memory (obj, size, SGEN_ALLOC_HEAP, MONO_MEM_ACCOUNT_SGEN_LOS);
+ 		sgen_los_memory_usage_total -= size;
+ 		sgen_memgov_release_space (size, SPACE_LOS);
+@@ -435,6 +444,7 @@ sgen_los_alloc_large_inner (GCVTable vtable, size_t size)
+ {
+ 	LOSObject *obj = NULL;
+ 	void **vtslot;
++	gboolean collected = FALSE;
+ 
+ 	g_assert (size > SGEN_MAX_SMALL_OBJ_SIZE);
+ 	g_assert ((size & 1) == 0);
+@@ -458,6 +468,7 @@ sgen_los_alloc_large_inner (GCVTable vtable, size_t size)
+ 	los_segment_index += size + sizeof (LOSObject);
+ 	g_assert (los_segment_index <= LOS_SEGMENT_SIZE);
+ #else
++retry:
+ 	sgen_ensure_free_space (size, GENERATION_OLD);
+ 
+ #ifdef USE_MALLOC
+@@ -473,6 +484,8 @@ sgen_los_alloc_large_inner (GCVTable vtable, size_t size)
+ 			if (obj) {
+ 				sgen_los_memory_usage_total += alloc_size;
+ 				obj = randomize_los_object_start (obj, obj_size, alloc_size, pagesize);
++			} else {
++				sgen_memgov_release_space (alloc_size, SPACE_LOS);
+ 			}
+ 		}
+ 	} else if (!sgen_los_enable_sections_allocator) {
+@@ -495,6 +508,8 @@ sgen_los_alloc_large_inner (GCVTable vtable, size_t size)
+ 			obj = (LOSObject *)sgen_alloc_os_memory_aligned (alloc_size, alignment, (SgenAllocFlags)(SGEN_ALLOC_HEAP | SGEN_ALLOC_ACTIVATE), NULL, MONO_MEM_ACCOUNT_SGEN_LOS);
+ 			if (obj)
+ 				sgen_los_memory_usage_total += alloc_size;
++			else
++				sgen_memgov_release_space (alloc_size, SPACE_LOS);
+ 		}
+ 	} else {
+ 		obj = get_los_section_memory (size + sizeof (LOSObject));
+@@ -502,6 +517,14 @@ sgen_los_alloc_large_inner (GCVTable vtable, size_t size)
+ 			memset (obj, 0, size + sizeof (LOSObject));
+ 	}
+ #endif
++#endif
++#if defined(HOST_VITA) || defined(SGEN_SANS_SECTIONS)
++	/* Le tas a une taille fixe : rendre les objets morts avant de refuser. */
++	if (!obj && !collected) {
++		collected = TRUE;
++		sgen_perform_collection (0, GENERATION_OLD, "LOS sans memoire", TRUE, TRUE);
++		goto retry;
++	}
+ #endif
+ 	if (!obj)
+ 		return NULL;
+-- 
+2.43.0
+

@@ -64,9 +64,10 @@ build() {
   "$ROOT/tools/fetch-miniaudio.sh"
   mkdir -p "$OUT/app/lib"
   # -O2 et pas -O3 : avec le GCC 13 ARM d'Ubuntu, -O3 casse read_enum_value
-  # (icall.c), voir D26. Mêmes options que CONFIG=Release sur la Vita.
+  # (icall.c), voir D26. Mêmes options que CONFIG=Release sur la Vita. SGEN_SANS_SECTIONS :
+  # les grands objets du GC comme sur la Vita (patches/runtime/0034).
   local tc=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$ROOT/cmake/arm-linux.toolchain.cmake" -DCMAKE_BUILD_TYPE=Release
-    "-DCMAKE_C_FLAGS_RELEASE=-O2 -g -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -g -DNDEBUG")
+    "-DCMAKE_C_FLAGS_RELEASE=-O2 -g -DNDEBUG -DSGEN_SANS_SECTIONS" "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -g -DNDEBUG")
 
   log "Mono (arm-linux-gnueabihf, config Vita)"
   step mono-configure cmake -S "$SRC/src/mono" -B "$OUT/mono" "${tc[@]}" \
