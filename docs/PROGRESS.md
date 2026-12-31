@@ -1,5 +1,20 @@
 # Journal
 
+## 31/12/2026 — Run console 68 : les boîtes s'ouvrent deux fois plus vite
+
+Un lancement sur la deuxième Vita, au commit 0568d53, par-dessus le run 67b. `ACCUEIL: OK` à 88 s, aucune ligne `ERREUR`, `ECHEC` ni `veille`, saves au même sha256. Personne n'a joué (0 appui) : l'app a été fermée de l'extérieur après 10 minutes, donc sans code de sortie. Le ressenti reste à demander à Côme.
+
+- **Ouvrir une save (D55) :** première fois 1 225 ms (2 039 au run 67), deuxième fois 539 ms (1 219 au run 67).
+- **Page faite d'avance :** 1 037 + 536 ms la première fois, environ 820 + 270 ms ensuite. Au retour à l'accueil, un appui qui tombe pendant ce travail attend environ 1,1 s.
+- **Menu d'un Pokémon :** 832 ms à la première ouverture (716 au run 67), 438 à la deuxième.
+- **Pas de recul ailleurs :** la fiche défile à 16,2 ms par image, le parc dézoomé à 36 images par seconde. Mémoire : 126 à 127 Mo, stable pendant 8 minutes.
+
+```
+[  28206.4] ouvrir la save, tour 1 x1 : bouton a l'ecran 1225.3 ms (pire 1225.3)
+[  32077.9] avance : page des boites gardee, construite en 822 ms, mise en page en 266 ms
+[  32622.7] toucher la cartouche : 539.4 ms
+```
+
 ## 31/12/2026 — Hors console : ouvrir les boîtes plus vite (D55)
 
 - **Page des boîtes gardée d'avance :** en G0, la première image des boîtes passe de 72 à 23 mesures, et la construction de la page ne se fait plus à l'ouverture.

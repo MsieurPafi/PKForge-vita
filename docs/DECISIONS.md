@@ -500,4 +500,4 @@
 - **Choix :** garder la page. `patches/pkforge/0017` note ce que le constructeur lit de la save (nom, lignes selon la génération, DV ou IV, mode Hardcore) et le relit quand la page est donnée. Elle n'écoute rien en attendant, ne sert qu'une fois, et un changement de thème la fait refaire. `Avance` la met aussi en page, panneau d'édition ouvert puis fermé.
 - **Contrepartie :** au retour à l'accueil, une nouvelle page se construit après 1,5 s de calme. Un bouton pressé à ce moment-là attend environ 1 s, une fois.
 - **Vérifié en G0 :** `--pages-gardees` compare la page gardée et une page neuve, vue par vue (textes, couleurs, places), sur des saves de générations 1, 2, 3 et 5, chacune après une autre, sans et avec un Pokémon choisi : 24 comparaisons, toutes identiques. Sans la relecture, l'essai échoue bien. Les captures sont aussi identiques avec et sans `Avance`.
-- **État :** à mesurer sur la console.
+- **État :** mesuré au run 68 : ouvrir une save prend 1 225 ms la première fois et 539 ensuite, contre 2 039 et 1 219 au run 67. Le ressenti de Côme reste à recueillir.
