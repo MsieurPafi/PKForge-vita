@@ -1,8 +1,8 @@
-From e944523af1f78cf89d97657d17a14fb50c3286e6 Mon Sep 17 00:00:00 2001
+From 5f3ffd8360c0dcad829a6ac2e5884d8b3767f8e6 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 31 Dec 2026 17:09:13 +0000
-Subject: [PATCH] =?UTF-8?q?Balls=20:=20une=20seule=20recherche=20d'ic?=
- =?UTF-8?q?=C3=B4ne=20par=20Ball,=20utilisable=20d'avance?=
+Subject: [PATCH 21/23] =?UTF-8?q?Balls=20:=20une=20seule=20recherche=20d'i?=
+ =?UTF-8?q?c=C3=B4ne=20par=20Ball,=20utilisable=20d'avance?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -10,18 +10,18 @@ Content-Transfer-Encoding: 8bit
 La première ouverture de la liste copiait 37 fichiers sur le fil de l'écran :
 7,2 s sur la Vita (run 73).
 ---
- src/PKForge.App/Services/BallIconCache.cs | 35 +++++++++++++++++++++++
- src/PKForge.App/Views/BankEntryEditor.cs  | 16 +----------
- src/PKForge.App/Views/BoxBrowserPage.cs   | 20 +------------
- 3 files changed, 37 insertions(+), 34 deletions(-)
+ src/PKForge.App/Services/BallIconCache.cs | 37 +++++++++++++++++++++++
+ src/PKForge.App/Views/BankEntryEditor.cs  | 16 +---------
+ src/PKForge.App/Views/BoxBrowserPage.cs   | 20 +-----------
+ 3 files changed, 39 insertions(+), 34 deletions(-)
  create mode 100644 src/PKForge.App/Services/BallIconCache.cs
 
 diff --git a/src/PKForge.App/Services/BallIconCache.cs b/src/PKForge.App/Services/BallIconCache.cs
 new file mode 100644
-index 0000000..6f5615b
+index 0000000..a3c5ed4
 --- /dev/null
 +++ b/src/PKForge.App/Services/BallIconCache.cs
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,37 @@
 +namespace PKForge.App.Services;
 +
 +/// <summary>Bundled ball icons, copied to cache once so the pickers can load them by file path.</summary>
@@ -47,8 +47,10 @@ index 0000000..6f5615b
 +        try
 +        {
 +            using var asset = FileSystem.OpenAppPackageFileAsync($"balls/_ball{ball}.png").GetAwaiter().GetResult();
-+            using var output = File.Create(cache);
-+            asset.CopyTo(output);
++            // Written aside first: an app closed halfway must not leave a truncated icon behind.
++            var part = cache + ".tmp";
++            using (var output = File.Create(part)) asset.CopyTo(output);
++            File.Move(part, cache, overwrite: true);
 +            return cache;
 +        }
 +        catch
