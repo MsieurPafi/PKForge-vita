@@ -7,7 +7,7 @@ Trois lancements sur la deuxième Vita, aucune erreur, saves d'origine intactes.
 - **`fopen` corrigé :** « image par chemin : lue ». Les listes, les fenêtres et Save data ont enfin la police en pixels de PKForge ; jusqu'au run 75, c'était la police de secours.
 - **Liste des Balls :** 0,84 s avec toutes ses icônes (16,8 s sans icônes au run 74).
 - **`FIABILITE: OK`**, code 0, 247 s ; 23 Mo de mémoire principale libres à la fin. Démarrage normal : la main à 15,1 s.
-- **À corriger :** objets tenus sur Écarlate en 4,6 s. `ItemArt.Ready` contrôlait un fichier par objet ; `patches/pkforge/0024` lit le dossier une fois.
+- **À corriger :** objets tenus sur Écarlate en 4,6 s. `ItemArt.Ready` contrôlait un fichier par objet (`patches/pkforge/0024` lit le dossier une fois), et PKForge refaisait la liste des noms pour chaque objet (`0025`).
 - **Sac non atteint :** un appui à droite de moins que prévu.
 
 ## 31/12/2026 — Run console 75 : l'essai de lecture d'image plante, et montre la cause
