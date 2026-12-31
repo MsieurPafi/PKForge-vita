@@ -501,3 +501,26 @@
 - **Contrepartie :** au retour à l'accueil, une nouvelle page se construit après 1,5 s de calme. Un bouton pressé à ce moment-là attend environ 1 s, une fois.
 - **Vérifié en G0 :** `--pages-gardees` compare la page gardée et une page neuve, vue par vue (textes, couleurs, places), sur des saves de générations 1, 2, 3 et 5, chacune après une autre, sans et avec un Pokémon choisi : 24 comparaisons, toutes identiques. Sans la relecture, l'essai échoue bien. Les captures sont aussi identiques avec et sans `Avance`.
 - **État :** mesuré au run 68 : ouvrir une save prend 1 225 ms la première fois et 539 ensuite, contre 2 039 et 1 219 au run 67. Le ressenti de Côme reste à recueillir.
+
+## D56 — Arrêter la minuterie de l'équipe en quittant la page des boîtes
+
+- **Contexte :** aux runs 69 et 70b, la mémoire monte de save en save. Le curseur de l'équipe « respire » grâce à une minuterie de 45 ms, que PKForge n'arrête qu'en dessinant une boîte. Quitter la page depuis l'équipe la laisse tourner : elle garde la page et la save, et la redessine 22 fois par seconde.
+- **Choix :** `patches/pkforge/0018` l'arrête dans `OnDisappearing` et la relance au retour. Le défaut vient de PKForge et vaudrait d'être signalé en amont.
+- **Vérifié en G0 :** `--fiabilite` compte les saves fermées encore en mémoire. Une seule reste parfois, sans champ statique qui la tienne, et part ensuite.
+
+## D57 — Grands objets du GC : pas de sections de 1 Mo, et un ramassage avant de refuser
+
+- **Contexte :** sgen range les objets de 8 Ko à 1 Mo dans des sections de 1 Mo alignées sur 1 Mo. `memalign` a besoin de près de 2 Mo d'un seul tenant, introuvables dans un tas morcelé. Et sgen ne ramasse rien quand le système refuse : il lève `OutOfMemoryException`.
+- **Options :** agrandir le tas (essayé au run 70b, sans effet) ; éviter les copies dans PKForge, une par une ; faire comme wasm, qui a la même contrainte et se passe de sections.
+- **Choix :** comme wasm (`patches/runtime/0034`), plus un ramassage complet et un deuxième essai avant de refuser. Le patch rend aussi l'espace compté quand l'allocation échoue. Le journal donne maintenant le plus grand bloc libre du tas.
+
+## D58 — SHA-1, MD5 et AES pour les saves de 7e génération
+
+- **Contexte :** Soleil et Lune signent leur save (MemeCrypto). Sans la bibliothèque crypto d'Android, l'écriture échouait : « Not moved ».
+- **Choix :** SHA-1 et MD5 dans `host/empreinte.c`, à côté de SHA-256 ; AES en C# (`Aes128.cs`), par le point d'extension prévu par PKHeX (`RuntimeCryptographyProvider`). Comparés à .NET et à hashlib : 2 400 et 900 cas, tous identiques.
+
+## D59 — Les polices lues en entier en mémoire
+
+- **Contexte :** Skia ouvre une police par `mmap`. Le nôtre échouait, et FreeType relisait le fichier sur ux0 deux octets à la fois à chaque nouvelle lettre (vu dans l'étude dn2cpp).
+- **Choix :** `mmap` en lecture seule et en privé lit tout le fichier (`vita/shim/mman.c`), avec un seul exemplaire quand le même contenu est ouvert plusieurs fois.
+- **Contrepartie :** environ 11 Mo de tas.

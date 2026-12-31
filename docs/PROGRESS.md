@@ -1,5 +1,32 @@
 # Journal
 
+## 31/12/2026 — Runs console 69 et 70b : trois vraies saves, et la mémoire qui manque à la troisième
+
+Essai `--fiabilite` : pour chaque save `essai-*` (Écarlate, Ultra-Lune, Perle, trouvées par Côme), ouvrir, parcourir neuf boîtes, déplacer un Pokémon d'une boîte vers l'équipe aux boutons, écrire, relire le fichier écrit. Un lancement par run, sur la deuxième Vita. Aucun plantage, les saves d'origine gardent leur sha256.
+
+| Save | Ouverture | Déplacer et écrire | Run 69 | Run 70b |
+|---|---|---|---|---|
+| Écarlate (3,2 Mo) | 2,7 s | 13,2 s | OK | OK |
+| Ultra-Lune | 0,6 s | 2,5 s | OK | OK |
+| Perle | 0,4 s | refusé | ÉCHEC | ÉCHEC |
+
+- **Perle :** `OutOfMemoryException` sur une copie de 512 Ko pendant le contrôle avant écriture, avec 146 Mo utilisés. Rien n'est écrit. Porter le tas de 200 à 220 Mo (run 70b) n'a rien changé : retour à 200.
+- **Saves écrites :** identiques à l'octet près à celles de la machine de dev, relues par PKHeX sous .NET.
+
+```
+[  57025.6] fiabilite, essai-ecarlate.sav : OK (page BoxBrowserPage)
+[  82760.6] fiabilite, essai-lune.sav : OK (page BoxBrowserPage)
+[  96083.9]   equipe vers boite, pose et ecriture en 640 ms : Not moved. Insufficient memory to continue the execution of the program.
+```
+
+Trouvé et corrigé ensuite, hors console :
+
+- **Chaque save fermée restait en mémoire** (D56), avec sa page : environ 16 Mo par Écarlate. En G0, 5 saves retenues sur 5 avant, au plus une après, et pas toujours. `Fuites.cs` a donné le chemin (`PKPROBE_FUITES=1`).
+- **Le tas morcelé** (D57) : patch runtime 0034. Vérifié sous qemu-arm avec un échec provoqué toutes les 40 allocations de grands objets.
+- **Saves de 7e génération :** elles ne s'écrivaient pas du tout, faute de SHA-1, MD5 et AES (D58).
+- **Polices :** lues d'un coup en mémoire (D59).
+- **Relevé dans PKHeX, pas chez nous :** une save de 1re génération dont les boîtes n'ont jamais été rangées par le jeu garde un double du Pokémon quand on sort le seul occupant de la boîte courante.
+
 ## 31/12/2026 — Run console 68 : les boîtes s'ouvrent deux fois plus vite
 
 Un lancement sur la deuxième Vita, au commit 0568d53, par-dessus le run 67b. `ACCUEIL: OK` à 88 s, aucune ligne `ERREUR`, `ECHEC` ni `veille`, saves au même sha256. Personne n'a joué (0 appui) : l'app a été fermée de l'extérieur après 10 minutes, donc sans code de sortie. Le ressenti reste à demander à Côme.
