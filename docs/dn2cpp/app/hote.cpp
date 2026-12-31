@@ -64,6 +64,7 @@ void* __stack_base__ = nullptr;
 size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
 void GC_set_abort_func(void (*)(const char*));
+void GC_set_all_interior_pointers(int);
 void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
@@ -390,7 +391,8 @@ extern "C" void* pk_gros_bloc(size_t taille) {
       id = sceKernelAllocMemBlock("gros objet", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, arrondi, nullptr);
   }
   void* p = nullptr;
-  if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) return nullptr;
+  if (id < 0 || sceKernelGetMemBlockBase(id, &p) < 0) p = nullptr;
+  probe_log("gros bloc : %u Ko%s, tas %u Ko", (unsigned)(taille >> 10), p ? "" : " refuse", (unsigned)(GC_get_heap_size() >> 10));
   return p;
 }
 
@@ -437,6 +439,9 @@ static void* app(void*) {
   SceKernelThreadInfo ti = {};
   ti.size = sizeof ti;
   if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &ti) >= 0) __stack_base__ = (uint8_t*)ti.stack + ti.stackSize;
+  // La couche de Radical compile le GC avec ALL_INTERIOR_POINTERS : tout mot du tas qui tombe au milieu d'un objet le
+  // garde en vie. Avec des saves de plusieurs Mo, elles restent toutes (onzième essai). dn2cpp n'en a pas besoin.
+  GC_set_all_interior_pointers(0);
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 

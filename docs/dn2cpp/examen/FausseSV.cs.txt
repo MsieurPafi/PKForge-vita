@@ -1,0 +1,28 @@
+// Fabrique une fausse save Écarlate de la taille d'une vraie (3 264 385 octets, 361 Pokémon) : FausseSV <sortie>.
+// Programme à part, qui référence PKHeX.Core avec comparaison/graine.patch (Util.Fixe).
+using System.Reflection; using PKHeX.Core;
+Util.Fixe = new Random(5);
+var sav = new SAV9SV { OT = "Exam", TID16 = 12345, SID16 = 1, Language = 2, Version = GameVersion.SL, Gender = 0 };
+var pk0 = new PK9 { Species = 906, CurrentLevel = 12, MetLevel = 5, MetLocation = 6, Move1 = 10, Ball = 4, OriginalTrainerName = "Exam", TID16 = 12345, SID16 = 1, Language = 2, Version = GameVersion.SL, Nature = Nature.Hardy };
+for (int i = 0; i < 361; i++) { var p = (PK9)pk0.Clone(); p.Species = (ushort)(906 + i % 3); p.PID = (uint)Util.Rand.Next(); p.EncryptionConstant = (uint)Util.Rand.Next(); p.ClearNickname(); p.RefreshChecksum(); sav.SetBoxSlotAtIndex(p, i, EntityImportSettings.None); }
+for (int i = 0; i < 4; i++) sav.SetPartySlotAtIndex((PK9)sav.GetBoxSlotAtIndex(i), i, EntityImportSettings.None);
+var blocs = sav.AllBlocks.Where(b => b.Key is not (0x14C5A101 or 0xF8B14C88)).ToList(); int cible = 0x432EB6;
+foreach (var g in blocs.OrderByDescending(b => b.Raw.Length).Take(14)) Console.WriteLine($"{g.Key:X8} {g.Raw.Length}");
+Console.WriteLine($"{blocs.Count} blocs");
+int Taille() => SwishCrypto.Encrypt(blocs).Length;
+var ctor = typeof(SCBlock).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(uint), typeof(SCTypeCode), typeof(Memory<byte>)])!;
+int t = Taille(); Console.WriteLine($"{t} octets");
+cible = 3264385;
+// des blocs de 700 octets en plus, comme une vraie save, puis un dernier au bon compte
+var vide = typeof(SCBlock).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, [typeof(uint), typeof(SCTypeCode)])!;
+for (int i = 0; i < blocs.Count; i++) { var b = blocs[i]; if (b.Type == SCTypeCode.None && b.Raw.Length == 0) blocs[i] = (SCBlock)vide.Invoke([b.Key, SCTypeCode.Bool1]); else if (b.Type == SCTypeCode.None || (b.Type == SCTypeCode.Array && b.SubType == SCTypeCode.None)) { blocs[i] = (SCBlock)ctor.Invoke([b.Key, b.Raw.Length switch { 8 => SCTypeCode.UInt64, 4 => SCTypeCode.UInt32, 2 => SCTypeCode.UInt16, 1 => SCTypeCode.Byte, _ => SCTypeCode.Object }, b.Raw]); } }
+uint k = 0x01000000;
+SCBlock Bloc(int n) { while (blocs.Any(b => b.Key == k)) k++; var d = new byte[n]; Util.Rand.NextBytes(d); return (SCBlock)ctor.Invoke([k++, SCTypeCode.Object, (Memory<byte>)d]); }
+t = Taille();
+while (cible - t > 3000) { blocs.Add(Bloc(700)); t += 709; }
+blocs.Add(Bloc(cible - Taille() - 9));
+blocs.Sort((a, b) => a.Key.CompareTo(b.Key));
+var octets = SwishCrypto.Encrypt(blocs); Console.WriteLine($"{octets.Length} vise {cible}, {blocs.Count} blocs");
+t = Taille();
+Console.WriteLine(SaveUtil.TryGetSaveFile(octets.ToArray(), out var r) ? r!.GetType().Name : "refuse");
+File.WriteAllBytes(args[0], octets);

@@ -1,0 +1,10 @@
+// Fabrique une fausse save Ultra-Lune (90 Pokémon en boîte) : FausseUSUM <sortie>. Même projet que FausseSV.
+using PKHeX.Core;
+Util.Fixe = new Random(7);
+var sav = new SAV7USUM { OT = "Exam", TID16 = 12345, SID16 = 1, Language = 2, Version = GameVersion.UM, Gender = 0 };
+sav.Country = 49; sav.Region = 7; sav.ConsoleRegion = 1;
+var p0 = new PK7 { Species = 722, CurrentLevel = 12, MetLevel = 5, MetLocation = 6, Move1 = 33, Ball = 4, OriginalTrainerName = "Exam", TID16 = 12345, SID16 = 1, Language = 2, Version = GameVersion.UM, Nature = Nature.Hardy };
+for (int i = 0; i < 90; i++) { var p = (PK7)p0.Clone(); p.Species = (ushort)(722 + i % 80); p.PID = (uint)Util.Rand.Next(); p.EncryptionConstant = (uint)Util.Rand.Next(); p.ClearNickname(); p.RefreshChecksum(); sav.SetBoxSlotAtIndex(p, i, EntityImportSettings.None); }
+for (int i = 0; i < 4; i++) sav.SetPartySlotAtIndex((PK7)sav.GetBoxSlotAtIndex(i), i, EntityImportSettings.None);
+BitConverter.GetBytes(0x42454546).CopyTo(sav.Data[^0x1F0..]); var o = sav.Write().ToArray(); Console.WriteLine(o.Length + (SaveUtil.TryGetSaveFile(o.ToArray(), out var r) ? r!.GetType().Name : "refuse"));
+File.WriteAllBytes(args[0], o);

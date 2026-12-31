@@ -1,5 +1,23 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : douzième essai console, épreuve 2 réussie (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour la soirée. Un lancement par paquet, `pkdnapp12` puis `pkdnapp13`.
+- **Onzième (`pkdnapp12`) : échec.** Ultra-Lune identique en 18,4 s (34,6 avant), rubans 5,1 s (23,7 avant). Arrêt par manque de mémoire à l'ouverture d'Écarlate, 77 Mo libres sur 104.
+- **Douzième (`pkdnapp13`) : EPREUVE 2 : OK.** Ultra-Lune, Écarlate (deux fois) et Perle : 164 actions, journal et saves identiques à .NET à l'octet près, originaux intacts, 3 min 14 s.
+- **Cause :** `ALL_INTERIOR_POINTERS` dans la couche Vita de Radical gardait en vie les vieilles copies des saves. Reproduit sous `qemu-arm` au même endroit, puis corrigé (`GC_set_all_interior_pointers(0)`).
+- **Reste :** la mémoire principale est tombée à 0 à la fin d'une Écarlate. Corrigé hors console (paquet `pkdnapp14`) : un petit objet ne voyait pas les blocs libres et agrandissait le tas huit fois de suite.
+
+```
+[  21136.5] Moon-main fin : 75A26D98D3F7F1A9, valide True, relue a l'identique True, original intact True
+[  97711.0] vita_platform: GC heap +4096 KiB (user, total 77824 KiB); kernel free: user 0 KiB, phycont 6144 KiB
+[ 101717.8] Scarlett-backup fin : 9CE07114EDB6F456, valide True, relue a l'identique True, original intact True
+[ 180148.7] Scarlett-main fin : C3773540626D9C81, valide True, relue a l'identique True, original intact True
+[ 193731.2] saves-Pokemon_Pearl_Version.sav fin : AFE8A2B7EE937742, valide True, relue a l'identique True, original intact True
+[ 193741.9] EXAMEN : 4 saves, 0 echecs, 4 actions refusees
+[ 193749.6] fin : code 0
+```
+
 ## 31/12/2026 — dn2cpp : dixième essai console, l'épreuve des saves s'arrête sur Écarlate (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp10` (premier essai du fork).

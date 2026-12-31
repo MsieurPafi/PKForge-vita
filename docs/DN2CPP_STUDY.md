@@ -248,24 +248,20 @@ Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me
 - **PC, 5 saves** (générations 1, 2, 3, 5 et 8, dont 4 vierges fabriquées par PKHeX) : journal et saves identiques entre .NET et dn2cpp, avec l'ancienne version comme avec le fork. 3 actions sont refusées par PKForge, les mêmes des deux côtés.
 - **PC, avec une fausse Écarlate de 4,4 Mo et 361 Pokémon** (`pkforge-saves.patch`) : 6 saves, 229 lignes de journal, identiques.
 - **Console, dixième essai** (31/12/2026) : Ultra-Lune identique à .NET, puis arrêt par manque de mémoire sur Écarlate.
+- **Console, douzième essai : réussie.** Ultra-Lune, deux Écarlate et Perle, 164 actions, identiques à .NET à l'octet près. 80 s pour une Écarlate, 20 s pour Ultra-Lune, 13 s pour Perle. Mono reste à passer avec le même code.
 - **Sur PC :** `examen.sh <dossier>`. **Sur console :** la même épreuve est dans l'app (`PkForgeApp examen/ --examen`), `console.sh` la joue sous .NET sur le Mac puis sur la Vita, et compare. .NET sert d'arbitre ; Mono reste à passer avec le même code.
 
 ### Écarlate et la mémoire
 
-Une save Écarlate pèse 3 à 4 Mo, et chaque ouverture ou réécriture en crée plusieurs copies. Trois causes, toutes reproduites sur PC sous `qemu-arm` avec les blocs mémoire de la Vita imités :
+Une save Écarlate pèse 3 à 4 Mo, et chaque ouverture ou réécriture en crée plusieurs copies. Les dixième et onzième essais se sont arrêtés là. Les causes, par ordre d'importance :
 
-- **Des copies inutiles.** `SaveParser.HackRoute` recopie toute la save à chaque recherche d'un jeu modifié. dn2cpp lit la pile sans connaître les types : ces copies y laissent des adresses et restent en vie. Au-dessus de 2 Mo, la recherche répond maintenant « non » tout de suite, car les jeux modifiés sont tous sur GBA ou DS.
-- **Pas de nettoyage avant d'agrandir.** En mode incrémental, Boehm agrandit toujours le tas, et rend une erreur au premier refus sans avoir tout nettoyé.
-- **Des trous inutilisables.** Un petit objet placé dans un bloc libéré de plusieurs Mo le rend inutile pour la save suivante.
+- **`ALL_INTERIOR_POINTERS`.** La couche Vita de Radical compile le ramasse-miettes avec ce réglage : tout nombre du tas qui ressemble à une adresse au milieu d'un objet le garde en vie. Les vieilles copies restaient toutes. dn2cpp n'en a pas besoin, et ne l'a pas sur PC : c'est pour cela que l'arrêt n'apparaissait que sur console. `hote.cpp` le coupe au démarrage.
+- **Des copies inutiles.** `SaveParser.HackRoute` recopie toute la save à chaque recherche d'un jeu modifié. Au-dessus de 2 Mo, elle répond maintenant « non » tout de suite (`pkforge-saves.patch`) : les jeux modifiés sont tous sur GBA ou DS.
+- **Pas de nettoyage avant d'agrandir** en mode incrémental, et des grands trous pris par de petits objets. `GC_LARGE_REGIONS=262144` (fork) donne aux objets de 256 Ko et plus leurs propres blocs, et nettoie avant d'agrandir.
 
-Pour les deux dernières, `GC_LARGE_REGIONS=262144` donne aux gros objets leurs propres blocs et nettoie avant d'agrandir. Cinq saves d'affilée, dont deux Écarlate de 4,4 Mo :
+Pour reproduire sur PC, il faut imiter la Vita de près (`examen/memvita.c`) : budget, taille des blocs, adresses qui se suivent, mode incrémental, et les mêmes définitions du GC. Avec quatre saves d'affilée, dont deux fausses Écarlate de 3,3 Mo (`examen/FausseSV.cs.txt`), l'épreuve passe à 84 et 74 Mo plus 20 contigus, et manque de mémoire à 68. La console en a donné 84. À la dernière vérification, deux saves sont ouvertes et environ 58 Mo servent vraiment.
 
-| Mémoire laissée au tas (plus 20 Mo contigus) | Sans réglage | Avec |
-|---|---|---|
-| 95 Mo | échec | passe, identique à .NET |
-| 75 Mo | échec | échec à la dernière vérification (deux saves ouvertes, 72 Mo vraiment utilisés) |
-
-Une vraie Écarlate pèse 3,3 Mo, et l'épreuve sans écran a disposé de 111 Mo sur la console. Avec son écran, l'app laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
+L'app avec son écran laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
 
 ## Refaire l'étude
 
