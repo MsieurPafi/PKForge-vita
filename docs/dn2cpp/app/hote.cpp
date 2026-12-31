@@ -176,12 +176,65 @@ static void lister_modules(const char* quand) {
   l[o] = 0;
   probe_log("modules (%s) :%s", quand, l);
 }
+// Compte des objets noyau : le std::mutex de VitaSDK crée un sémaphore et ne le rend jamais (../vita-verrous.sh).
+static int g_semas, g_mutex;
+extern "C" {
+SceUID __real_sceKernelCreateSema(const char*, SceUInt, int, int, SceKernelSemaOptParam*);
+int __real_sceKernelDeleteSema(SceUID);
+SceUID __real_sceKernelCreateMutex(const char*, SceUInt, int, SceKernelMutexOptParam*);
+int __real_sceKernelDeleteMutex(SceUID);
+SceUID __wrap_sceKernelCreateSema(const char* n, SceUInt a, int i, int m, SceKernelSemaOptParam* o) {
+  SceUID id = __real_sceKernelCreateSema(n, a, i, m, o);
+  if (id >= 0) __atomic_add_fetch(&g_semas, 1, __ATOMIC_RELAXED);
+  return id;
+}
+int __wrap_sceKernelDeleteSema(SceUID id) {
+  int rv = __real_sceKernelDeleteSema(id);
+  if (rv >= 0) __atomic_sub_fetch(&g_semas, 1, __ATOMIC_RELAXED);
+  return rv;
+}
+SceUID __wrap_sceKernelCreateMutex(const char* n, SceUInt a, int i, SceKernelMutexOptParam* o) {
+  SceUID id = __real_sceKernelCreateMutex(n, a, i, o);
+  if (id >= 0) __atomic_add_fetch(&g_mutex, 1, __ATOMIC_RELAXED);
+  return id;
+}
+int __wrap_sceKernelDeleteMutex(SceUID id) {
+  int rv = __real_sceKernelDeleteMutex(id);
+  if (rv >= 0) __atomic_sub_fetch(&g_mutex, 1, __ATOMIC_RELAXED);
+  return rv;
+}
+}
+// Ce que fait le pilote pour agrandir un tas, et ce dont sceClibMspaceCreate peut manquer.
+static void essai_tas(const char* quand) {
+  SceKernelLwMutexWork verrou;
+  int lw = sceKernelCreateLwMutex(&verrou, "essai", 0, 0, nullptr);
+  if (lw >= 0) sceKernelDeleteLwMutex(&verrou);
+  SceUID mx = sceKernelCreateMutex("essai", 0, 0, nullptr);
+  if (mx >= 0) sceKernelDeleteMutex(mx);
+  SceUID se = sceKernelCreateSema("essai", 0, 0, 1, nullptr);
+  if (se >= 0) sceKernelDeleteSema(se);
+  void* tas[2] = {};
+  SceUID bloc[2];
+  const SceKernelMemBlockType types[2] = {SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE};
+  for (int i = 0; i < 2; i++) {
+    void* base = nullptr;
+    bloc[i] = sceKernelAllocMemBlock("essai", types[i], 1024 * 1024, nullptr);
+    if (bloc[i] < 0) continue;
+    if (sceKernelGetMemBlockBase(bloc[i], &base) >= 0) tas[i] = sceClibMspaceCreate((char*)base + 20, 1024 * 1024 - 20);
+    if (tas[i]) sceClibMspaceDestroy(tas[i]);
+    sceKernelFreeMemBlock(bloc[i]);
+  }
+  probe_log("essai tas (%s) : LwMutex 0x%x, mutex 0x%x, semaphore 0x%x, mspace %p (bloc 0x%x), sans cache %p (bloc 0x%x) ; vivants %d semaphores, %d mutex", quand,
+            (unsigned)lw, (unsigned)mx, (unsigned)se, tas[0], (unsigned)bloc[0], tas[1], (unsigned)bloc[1], g_semas, g_mutex);
+}
 // Le pilote agrandit son tas de textures en RAM par blocs de la taille de départ, 4 Ko par défaut. Pour une petite texture
 // (40x30, cinquième essai console), le bloc fait 8 Ko : sceClibMspaceCreate le refuse, le pilote ne regarde pas le
-// résultat et alloue dans un tas nul (libGLESv2+163800). Des blocs de 1 Mo passent.
+// résultat et alloue dans un tas nul (libGLESv2+163800). La cause : plus aucun objet noyau disponible dans le processus
+// (septième essai, 0x8002450d), corrigé par ../vita-verrous.sh. Les tas restent assez grands pour ne pas s'agrandir.
 extern "C" IMG_UINT32 __real_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT*);
 extern "C" IMG_UINT32 __wrap_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT* h) {
-  if (h->ui32UNCTexHeapSize < 1024 * 1024) h->ui32UNCTexHeapSize = 1024 * 1024;
+  h->ui32UNCTexHeapSize = 16 * 1024 * 1024;
+  h->ui32CDRAMTexHeapSize = 32 * 1024 * 1024;
   return __real_PVRSRVCreateVirtualAppHint(h);
 }
 EXPORT int32_t GpuInit() {
@@ -193,6 +246,7 @@ EXPORT int32_t GpuInit() {
   const uint32_t* w = (const uint32_t*)((uintptr_t)&sceLibcGetFD & ~3u);
   probe_log("libc de Sony : fonction importee %08x %08x %08x", (unsigned)w[0], (unsigned)w[1], (unsigned)w[2]);
   lister_modules("avant le pilote");
+  essai_tas("avant le pilote");
   int rv = gpu_init();
   if (rv != 0) {
     for (const char* m : {"libGLESv2", "libGLESv1_CM", "libpvrPSP2_WSEGL"}) {
@@ -207,7 +261,7 @@ EXPORT int32_t GpuInit() {
   return rv;
 }
 EXPORT double GpuSwap() { double t = ms(); gpu_swap(); return ms() - t; }
-EXPORT void GpuStats(int32_t images) { gpu_stats_log("managé", images); probe_mem_log("mesure"); }
+EXPORT void GpuStats(int32_t images) { gpu_stats_log("managé", images); probe_mem_log("mesure"); essai_tas("mesure"); }
 EXPORT int32_t Record(void* surface, void* canvas) {
   if (!canvas) return record_end();
   record_begin(surface, canvas);

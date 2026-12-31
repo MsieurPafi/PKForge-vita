@@ -1,11 +1,28 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : sixième et septième essais console, plus de gel, première save écrite (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement par paquet (`pkdnapp6`, `pkdnapp7`).
+- **Sixième :** avec 1 Mo de tas de textures, même faute un peu plus tard, sur une image de 960×544.
+- **Septième :** avec 16 et 32 Mo, scénario fini, code 0, save de travail écrite, original intact. `R1: ECHEC, evolution` : le clavier ne s'est pas ouvert et le scénario s'est décalé, création et évolution non testées.
+- **Cause :** plus aucun objet noyau disponible après 15 à 18 s, à cause des `std::mutex` de VitaSDK (un par objet verrouillé et par `Task` dans dn2cpp). Correctif : `docs/dn2cpp/vita-verrous.sh`, pas encore essayé sur console.
+- **À lire au prochain run :** `essai tas` sans refus jusqu'à la fin et un nombre de sémaphores stable, `clavier ouvert`, puis `R1: OK`.
+
+```
+[  15346.3] essai tas (mesure) : LwMutex 0x0, mutex 0x40011139, semaphore 0x4001113b, mspace 0x95f00020
+[  18025.5] essai tas (mesure) : LwMutex 0x8002450d, mutex 0x8002450d, semaphore 0x8002450d, mspace 0x0
+[  27986.9] save ecrite dans boites.out.sav (131072 octets), original intact
+[  35538.7] ERREUR : sceImeOpen 0x80100750
+[  59963.9] R1: ECHEC, evolution
+[  60806.7] fin : code 0
+```
+
 ## 31/12/2026 — dn2cpp : cinquième essai console, cause du gel trouvée dans le pilote PVR (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp5`.
 - **Résultat :** même gel, 18 s après le lancement, avant « changement de boite ». L'app s'est fermée seule après le relevé.
 - **Cause :** tas de textures en RAM du pilote (4 Ko) agrandi par un bloc trop petit, puis utilisé alors qu'il est nul. Détail : `docs/DN2CPP_STUDY.md`.
-- **Correctif :** `ui32UNCTexHeapSize` à 1 Mo (`docs/dn2cpp/app/hote.cpp`).
+- **Correctif essayé :** `ui32UNCTexHeapSize` à 1 Mo (`docs/dn2cpp/app/hote.cpp`). Insuffisant, voir l'entrée au-dessus.
 
 ```
 [  18018.4] ERREUR : faute, le fil de l'ecran est suspendu par le systeme (485 tours faits, 18 ramassages)

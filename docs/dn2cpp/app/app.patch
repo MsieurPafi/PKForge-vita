@@ -29,7 +29,33 @@
          Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
          Calmer("boites", 30_000);
          Ecran.Capturer("ui-3-boites.png");
-@@ -225,6 +222,10 @@
+@@ -153,6 +150,8 @@
+         PkProbe.Out.Log($"saisie du nom : {(Clavier.Champ is null ? "clavier ferme" : "clavier ouvert")}, page haute de {Ecran.HauteurUtile} ({modele.Status})");
+         Ecran.Capturer("ui-11-saisie.png");
+         if (Clavier.Champ is not null) Jouer("annuler la saisie", 1, PadButton.B);
++        // Septième essai : sans clavier (sceImeOpen refusé), la fenêtre du nom restait ouverte et décalait toute la suite.
++        else if (Environment.GetEnvironmentVariable("PKPROBE_CLAVIER") is null) Jouer("fermer la fenetre du nom", 1, PadButton.B);
+         Calmer("saisie fermee", 30_000);
+         bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
+         PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
+@@ -177,6 +176,7 @@
+         Ecran.Capturer("ui-10-tour.png");
+ 
+         // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
++        string? avantCreation = modele.Status;
+         Jouer("case vide", 1, PadButton.A);
+         Calmer("case vide", 30_000);
+         Jouer("creer un Pokemon", 1, PadButton.A);
+@@ -194,7 +194,7 @@
+         Ecran.Capturer("ui-14-creer.png");
+         Jouer("creation", 1, PadButton.A);
+         Calmer("creation", 120_000);
+-        bool cree = modele.Selected is { IsEmpty: false };
++        bool cree = modele.Selected is { IsEmpty: false } && modele.Status != avantCreation;
+         PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
+         Jouer("menu du Pokemon cree", 1, PadButton.Start);
+         Calmer("menu", 30_000);
+@@ -225,6 +225,10 @@
          PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
          PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
  

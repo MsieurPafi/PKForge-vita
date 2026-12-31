@@ -16,7 +16,7 @@ Branche `dn2cpp` : à la demande de Côme, l'étude, les correctifs et la suite 
 | PkProbe sur la console, même save, mêmes résultats | 15,1 s depuis le lancement (run 36) | **3,4 s** |
 | PkProbe, mémoire totale sur la console | environ 135 Mo (run 36) | **environ 70 Mo** |
 | Vue des boîtes (Skia) | validée sur console | mêmes pixels que CoreCLR, sur PC |
-| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, mais se fige après 15 à 18 s et n'a encore écrit aucune save (troisième et quatrième essais) |
+| App complète | tourne sur console | parcours complet identique à .NET sur PC, réussi sous `qemu-arm`, dessine au GPU sur console, va au bout du scénario et écrit une save au septième essai ; clavier, création et évolution pas encore validés sur console |
 | App complète, taille chargée | 84,1 Mo (run 53) | **117 Mo** (programme lié) |
 
 Ce qui retient :
@@ -195,10 +195,18 @@ Ce qu'il a fallu en plus des tests :
   - **Où l'app s'arrête :** le fil de l'écran est dans `glTexSubImage2D`, appelé par Skia pour envoyer une image neuve (`GrGpu::writePixels`). Son `pc` est dans SceLibKernel. Le système l'a suspendu (état 256), le verrou du GC est libre et le temps de calcul n'avance plus.
   - **Lecture, pas encore prouvée :** une faute mémoire dans le pilote ou dans une fonction du système qu'il appelle. La veille a provoqué une faute exprès à 60 s, et aucun dump n'est apparu : une faute semble figer cette app au lieu de la fermer. Le run 44 de l'app Mono avait déjà planté dans une copie de texture du pilote.
   - **Préparé :** la veille donne les registres, ce à quoi pointe chacun, les modules et la pile brute dès 3 s. L'étape qui fige l'app passe à la fin du scénario, pour essayer le reste avant.
-- **Cinquième essai console (31/12/2026, même Vita, un lancement) : même gel, cause trouvée.** Déplacer l'étape « tout redessine » n'y change rien : c'est la prochaine petite image envoyée au pilote qui fige l'app.
+- **Cinquième essai console (31/12/2026, même Vita, un lancement) : même gel, situé dans le pilote.** Déplacer l'étape « tout redessine » n'y change rien : c'est la prochaine petite image envoyée au pilote qui fige l'app.
   - **La faute :** `sceClibMspaceMalloc` reçoit un tas nul (`r0 = 0`, `r1 = 4800`, soit une image de 40×30), appelée par `libGLESv2+163800` sous `glTexSubImage2D`.
   - **La cause, lue dans le code du pilote :** son tas de textures en RAM fait 4 Ko (`ui32UNCTexHeapSize`, valeur de `PVRSRVInitializeAppHint`). Plein, il s'agrandit d'un bloc de cette taille, ou juste de quoi loger l'image, ici 8 Ko. `sceClibMspaceCreate` refuse un bloc si petit, et le pilote range et utilise le tas nul sans regarder.
-  - **Correctif :** 1 Mo au lieu de 4 Ko, posé dans `app/hote.cpp`. L'app Mono a le même réglage : elle peut tomber sur le même défaut.
+  - **Correctif essayé :** 1 Mo au lieu de 4 Ko, posé dans `app/hote.cpp`. Insuffisant, voir la suite.
+- **Sixième essai console (31/12/2026, un lancement) : plus loin, même faute.** « changement de boite » passe (17,9 ms), puis l'app se fige sur une image de 960×544 : cette fois le pilote ne peut pas ajouter un bloc de 2 Mo, alors que 47 Mo sont libres. La taille du bloc n'était donc pas la cause.
+- **Septième essai console (31/12/2026, un lancement) : l'app va au bout et se ferme seule, code 0.** Tas de textures de 16 Mo en RAM et 32 Mo en CDRAM dès le départ, le pilote n'a plus à les agrandir.
+  - **Première save écrite sur console :** `boites.out.sav`, 131 072 octets, original intact. Le Pokémon est bien déplacé (capture).
+  - **Cause du gel, trouvée : l'app épuise les objets noyau.** Un essai régulier (`essai_tas`) crée puis détruit un LwMutex, un mutex, un sémaphore et un mspace. Tout passe jusqu'à 15,3 s. À 18,0 s, tout est refusé, avec `0x8002450d` pour les trois premiers. Le pilote, qui a besoin d'un mspace pour agrandir son tas, ne teste pas ce refus.
+  - **D'où viennent ces objets :** dans VitaSDK, un `std::mutex` crée un sémaphore noyau à son premier verrouillage et ne le rend jamais (décrit dans `runtime/core/mutex.h` de Radical). Or dn2cpp garde un `std::mutex` par objet verrouillé avec `lock` et un par `Task`.
+  - **Correctif, pas encore essayé sur console :** `docs/dn2cpp/vita-verrous.sh` remplace ces verrous par ceux de Radical, qui n'ont pas d'objet noyau. Le journal compte maintenant les sémaphores et les mutex vivants.
+  - **Reste ouvert :** le clavier système a refusé de s'ouvrir (`sceImeOpen 0x80100750`), sans doute pour la même raison. Le scénario s'est alors décalé d'une fenêtre : **la création et l'évolution ne sont pas testées**, et la ligne « creation : faite » de cet essai est fausse. Le scénario ferme maintenant cette fenêtre et vérifie mieux la création (`R1: OK` avec .NET sur PC).
+  - **À savoir :** dn2cpp ne libère jamais le moniteur d'un objet mort. Avec le correctif ce n'est plus que de la mémoire, quelques dizaines d'octets par objet verrouillé, mais elle monte.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
@@ -242,6 +250,7 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
 ```
 
 - PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`, avec `Entree.cs` et `Formats.cs` (les trois essais du run console).
+- App complète sur la Vita : appliquer aussi `vita-chemins.patch`, puis lancer `vita-verrous.sh <dépôt dn2cpp>`.
 - Avant de compiler pour la Vita : renommer `main` en `dn2cpp_app_main` dans `generated.cpp`, et mettre `etude.sav` et `box1.pk3` à côté de `CMakeLists.txt`.
 - `verifier.sh` compare le log de la console à l'oracle.
 - Les deux `.csproj.txt` sont à renommer en `.csproj`, dans un dossier à deux niveaux sous la racine du dépôt (pour `Out.cs`), et à compiler avec `-p:PKForge=<copie de PKForge corrigée>`.
