@@ -7,7 +7,9 @@
 //
 // Les pages, elles, ne se construisent que sur le fil de l'interface : une par une, quand rien ne
 // bouge depuis un moment sur l'accueil, puis oubliées (PKForge fait pareil avec le Poképark,
-// HomePage.PrebuildParkAsync). La vraie page est toujours construite à l'ouverture.
+// HomePage.PrebuildParkAsync). La vraie page est construite à l'ouverture, sauf celle des boîtes :
+// elle coûte 1 s, et patches/pkforge/0017 sait donner à la save ouverte une page faite d'avance.
+// Une autre se prépare donc à chaque retour à l'accueil (D55).
 using System.Diagnostics;
 using System.Reflection;
 using PKForge.App.Services;
@@ -24,14 +26,15 @@ public static class Avance
     // PKPROBE_AVANCE=0 : pour comparer.
     private static readonly bool Refusee = Environment.GetEnvironmentVariable("PKPROBE_AVANCE") == "0";
 
-    public static bool Finie => s_pages.Count == 0;
+    public static bool Finie => s_pages.Count == 0 && (s_boites is null || BoxBrowserPage.HasPageAhead);
 
     /// <summary>L'étagère est prête : les pages se construisent quand le joueur ne fait rien.</summary>
     public static void Pages(IServiceProvider services, IMauiContext contexte)
     {
         if (Refusee) return;
+        s_boites = () => Boites(services, contexte);
         s_pages.Enqueue(Menu);
-        s_pages.Enqueue(() => Construire<BoxBrowserPage>(services, contexte));
+        s_pages.Enqueue(() => Boites(services, contexte));
         s_pages.Enqueue(() => Construire<BankPage>(services, contexte));
         s_pages.Enqueue(() => Construire<SaveLibraryPage>(services, contexte));
     }
@@ -141,16 +144,19 @@ public static class Avance
 
     private static readonly Queue<Action> s_pages = new();
     private static long s_calme;
+    private static Action? s_boites;
 
     /// <summary>À chaque tour de boucle : construit la page suivante si l'accueil est au repos.</summary>
     public static void Tour(bool auRepos)
     {
         if (s_repetition is { } lignes) { s_repetition = null; s_pages.Enqueue(() => Repeter(lignes)); }
-        if (s_pages.Count == 0) return;
+        bool boites = s_pages.Count == 0 && s_boites is not null && !BoxBrowserPage.HasPageAhead;
+        if (s_pages.Count == 0 && !boites) return;
         if (!auRepos) { s_calme = 0; return; }
         if (s_calme == 0) s_calme = Stopwatch.GetTimestamp();
-        if (Vite.Ms(s_calme) < 400) return;
-        s_pages.Dequeue()();
+        // Au retour à l'accueil, le joueur va souvent appuyer tout de suite : attendre davantage.
+        if (Vite.Ms(s_calme) < (boites ? 1_500 : 400)) return;
+        if (boites) s_boites!(); else s_pages.Dequeue()();
         s_calme = 0;
     }
 
@@ -169,15 +175,38 @@ public static class Avance
         long t = Stopwatch.GetTimestamp();
         var page = services.GetRequiredService<TPage>();
         double construite = Vite.Ms(t);
-        // Et mise en page, sans jamais être montrée : ses toiles ne sont pas peintes.
+        MettreEnPage(page, contexte);
+        page.DisconnectHandlers();
+        PkProbe.Out.Log($"avance : {typeof(TPage).Name} construite en {construite:F0} ms, mise en page en {Vite.Ms(t) - construite:F0} ms");
+    }
+
+    /// <summary>La page des boîtes est gardée, avec ses nœuds déjà mesurés, pour la prochaine save ouverte.</summary>
+    private static void Boites(IServiceProvider services, IMauiContext contexte)
+    {
+        if (BoxBrowserPage.HasPageAhead) return;
+        long t = Stopwatch.GetTimestamp();
+        var page = BoxBrowserPage.BuildAhead(services);
+        double construite = Vite.Ms(t);
+        // Le panneau d'un Pokémon, caché jusqu'au premier curseur, prenait 0,2 s à ce moment-là
+        // (run 67) : il est mesuré ici une fois ouvert, et retrouve ses mesures ensuite.
+        if (typeof(BoxBrowserPage).GetField("_editorScroll", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(page) is View panneau)
+        {
+            panneau.IsVisible = true;
+            MettreEnPage(page, contexte);
+            panneau.IsVisible = false;
+        }
+        else PkProbe.Out.Log("ERREUR : avance, panneau des boites introuvable");
+        MettreEnPage(page, contexte);
+        PkProbe.Out.Log($"avance : page des boites gardee, construite en {construite:F0} ms, mise en page en {Vite.Ms(t) - construite:F0} ms");
+    }
+
+    /// <summary>Mise en page sans être montrée : ses toiles ne sont pas peintes.</summary>
+    internal static void MettreEnPage(Page page, IMauiContext contexte)
+    {
         double d = DeviceDisplay.Densite, l = DeviceDisplay.Largeur / d, h = DeviceDisplay.Hauteur / d;
         IView vue = page;
         Noeud.De(page, contexte);
         vue.Measure(l, h);
         vue.Arrange(new Rect(0, 0, l, h));
-        page.DisconnectHandlers();
-        // La page des boîtes écoute la save ouverte : elle lâche prise comme quand on la quitte.
-        typeof(TPage).GetMethod("DetachFromViewModel", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(page, null);
-        PkProbe.Out.Log($"avance : {typeof(TPage).Name} construite en {construite:F0} ms, mise en page en {Vite.Ms(t) - construite:F0} ms");
     }
 }

@@ -492,3 +492,12 @@
 - **Seulement au doigt :** une relecture a trouvé qu'une flèche pressée pendant l'élan ne changeait la grille à l'écran qu'à la fin de celui-ci, 1,3 s plus tard en G0. Un bouton arrête maintenant l'élan et l'attente (4 à 15 ms), et un défilement qui suit le curseur n'utilise pas la copie. Pseudo-bouton `Lance` de `--boutons`.
 - **Vérifié en G0 :** avec `PKPROBE_UI_VERIFIER`, chaque image posée sur la copie est comparée à l'écran entièrement repeint : 232 images, aucune différence. `PKPROBE_UI_FOND=0` coupe la copie.
 - **État :** validé au run 67 : 16,0 ms par image une fois la copie faite, contre 37,2 au run 66.
+
+## D55 — Garder d'avance une page des boîtes
+
+- **Contexte :** ouvrir les boîtes prend 1 147 ms au run 67, dont 1 015 à construire `BoxBrowserPage` dans MAUI. `Avance` en construisait déjà une pendant l'accueil, puis la jetait, parce que le constructeur lit la save ouverte.
+- **Options :** construire le panneau d'édition après l'affichage, ce qui déplace l'attente au premier curseur ; accélérer MAUI, dont le profil est plat ; garder la page faite d'avance et relire ce qui dépend de la save.
+- **Choix :** garder la page. `patches/pkforge/0017` note ce que le constructeur lit de la save (nom, lignes selon la génération, DV ou IV, mode Hardcore) et le relit quand la page est donnée. Elle n'écoute rien en attendant, ne sert qu'une fois, et un changement de thème la fait refaire. `Avance` la met aussi en page, panneau d'édition ouvert puis fermé.
+- **Contrepartie :** au retour à l'accueil, une nouvelle page se construit après 1,5 s de calme. Un bouton pressé à ce moment-là attend environ 1 s, une fois.
+- **Vérifié en G0 :** `--pages-gardees` compare la page gardée et une page neuve, vue par vue (textes, couleurs, places), sur des saves de générations 1, 2, 3 et 5, chacune après une autre, sans et avec un Pokémon choisi : 24 comparaisons, toutes identiques. Sans la relecture, l'essai échoue bien. Les captures sont aussi identiques avec et sans `Avance`.
+- **État :** à mesurer sur la console.

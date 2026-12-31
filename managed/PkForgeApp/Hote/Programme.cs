@@ -531,7 +531,7 @@ public static partial class Programme
             s_somme.AffichageMs + b.AffichageMs, s_somme.Mesures + b.Mesures, s_somme.Placements + b.Placements, s_somme.Dessins + b.Dessins, s_somme.Toiles + b.Toiles, s_somme.Surface + b.Surface);
         // 300 lignes au plus : le log part sur la carte mémoire, il ne doit pas ralentir la partie.
         if (total > 200 && s_lents++ < 300)
-            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {MainThread.EnFileMs:F0} ms de travail en file, {jit} methodes compilees), dont l'image", b);
+            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {MainThread.EnFileMs:F0} ms de travail en file, {jit} methodes compilees ; {ALaManette?.GetType().Name}), dont l'image", b);
     }
 
     private static void ResumerTours()

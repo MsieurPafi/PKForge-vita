@@ -57,6 +57,12 @@ public static partial class Programme
         Avance.Pages(services, contexte);
         PkProbe.Out.Log($"accueil : {modele.Groups.Count} jeu(x), {modele.Saves.Count} save(s) ({modele.Status})");
         Ecran.Capturer("accueil-1.png");
+        if (args.Contains("--pages-gardees"))
+        {
+            bool bon = EssaiPages.Lancer(services, contexte, tache => Attendre(() => tache.IsCompleted, 60_000));
+            PkProbe.Out.Log($"PAGES GARDEES: {(bon ? "OK" : "ECHEC")}");
+            return bon ? 0 : 1;
+        }
         if (args.Contains("--boutons"))
         {
             Pages();
@@ -112,6 +118,7 @@ public static partial class Programme
         Ecran.Capturer("accueil-3-cartouche.png");
         for (int tour = 1; tour <= 2; tour++)
         {
+            Pages(); // la page des boîtes se refait après chaque retour
             // Plusieurs saves du même jeu partagent une cartouche : un menu demande laquelle.
             int fenetres = Fenetres();
             // Au second tour, au doigt : les cartouches écoutent le tactile d'Android directement.
@@ -214,9 +221,12 @@ public static partial class Programme
     }
 
     /// <summary>Une fiche ou un message du parc a la manette.</summary>
-    private static bool MessageDuParc() =>
+    private static bool MessageDuParc() => ALaManette is PokeparkCardOverlay;
+
+    /// <summary>La page ou la fenêtre qui reçoit les boutons.</summary>
+    private static IPadHandler? ALaManette =>
         (typeof(GamepadRouter).GetField("_stack", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(s_manette)
-            as List<IPadHandler>)?.LastOrDefault() is PokeparkCardOverlay;
+            as List<IPadHandler>)?.LastOrDefault();
 
     /// <summary>Le temps d'une image du parc : le stick droit tenu 2 s, puis 2 s de mesure sans y toucher.</summary>
     private static void Cadence(string nom, float zoom)

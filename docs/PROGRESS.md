@@ -1,5 +1,12 @@
 # Journal
 
+## 31/12/2026 — Hors console : ouvrir les boîtes plus vite (D55)
+
+- **Page des boîtes gardée d'avance :** en G0, la première image des boîtes passe de 72 à 23 mesures, et la construction de la page ne se fait plus à l'ouverture.
+- **Premier curseur :** 47 mesures au lieu de 280, mise en page de 12,5 à 1,6 ms en G0 (217 ms au run 67 pour le même travail).
+- **La fenêtre à 685 ms du run 67** est la carte d'un Pokémon du parc, d'après les 23 méthodes compilées à ce moment-là. Son premier dessin coûte 320 ms de toiles. Pas traité.
+- **La fenêtre à 958 ms** n'est pas identifiée. Les lignes `tour lent` nomment maintenant la page ou la fenêtre qui a la manette.
+
 ## 31/12/2026 — Run console 67 : la fiche défile à 60 images par seconde
 
 Un lancement sur la deuxième Vita (nouvelle adresse), avec le paquet run67b, par-dessus le run 66. 245,9 s, 32 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
