@@ -1,0 +1,150 @@
+From fec44e46567459fb218b4a61a47ebc2e5ef93f14 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@localhost>
+Date: Tue, 29 Dec 2026 12:15:30 +0000
+Subject: [PATCH] =?UTF-8?q?aot=20:=20pr=C3=A9parer=20les=20r=C3=A9f=C3=A9r?=
+ =?UTF-8?q?ences=20d'une=20m=C3=A9thode=20avant=20son=20premier=20appel?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sur la Vita, la première ouverture d'un écran passe surtout à charger des classes et à
+instancier des génériques. mono_aot_vita_set_note donne à l'hôte chaque méthode prise dans
+l'AOT ; mono_aot_vita_prepare_method résout les références d'une méthode sans la lancer,
+sans constructeur statique et sans la marquer chargée : son vrai chargement reste le même.
+---
+ src/mono/mono/mini/aot-runtime.c | 105 +++++++++++++++++++++++++++++++
+ 1 file changed, 105 insertions(+)
+
+diff --git a/src/mono/mono/mini/aot-runtime.c b/src/mono/mono/mini/aot-runtime.c
+index 71e32eb..0e18a0b 100644
+--- a/src/mono/mono/mini/aot-runtime.c
++++ b/src/mono/mono/mini/aot-runtime.c
+@@ -4307,6 +4307,19 @@ register_jump_target_got_slot (MonoMethod *method, gpointer *got_slot)
+ 	jit_mm_unlock (jit_mm);
+ }
+ 
++/*
++ * PS Vita : les premières ouvertures d'écran passent surtout à charger des classes et à
++ * instancier des génériques. L'hôte note les méthodes prises dans l'AOT, et au lancement
++ * suivant un fil à part résout leurs références d'avance (mono_aot_vita_prepare_method).
++ */
++static void (*vita_note_method) (const char *aot_name, guint32 method_index);
++
++void
++mono_aot_vita_set_note (void (*note) (const char *aot_name, guint32 method_index))
++{
++	vita_note_method = note;
++}
++
+ /*
+  * load_method:
+  *
+@@ -4480,6 +4493,9 @@ load_method (MonoAotModule *amodule, MonoImage *image, MonoMethod *method, guint
+ 
+ 	amodule_unlock (amodule);
+ 
++	if (vita_note_method)
++		vita_note_method (amodule->aot_name, (guint32)method_index);
++
+ 	if (MONO_PROFILER_ENABLED (jit_begin) || MONO_PROFILER_ENABLED (jit_done)) {
+ 		if (!method) {
+ 			method = mono_get_method_checked (amodule->assembly->image, token, NULL, NULL, error);
+@@ -4906,6 +4922,95 @@ init_method (MonoAotModule *amodule, gpointer info, guint32 method_index, MonoMe
+ 	return FALSE;
+ }
+ 
++/*
++ * mono_aot_vita_prepare_method:
++ *
++ *   Resolve the references of a method ahead of its first call, from any attached thread.
++ * No static constructor runs and the method is not marked as loaded, so its real load
++ * still does everything it did before, only with the GOT slots already filled.
++ */
++gboolean
++mono_aot_vita_prepare_method (MonoImage *image, guint32 method_index)
++{
++	ERROR_DECL (error);
++	MonoAotModule *amodule = image->aot_module;
++
++	if (!amodule || amodule == AOT_MODULE_NOT_FOUND || amodule->out_of_date || method_index >= amodule->info.nmethods)
++		return FALSE;
++	init_amodule_got (amodule, FALSE);
++	if (amodule->methods [method_index] == GINT_TO_POINTER (-1) || !mono_aot_get_offset (amodule->method_info_offsets, method_index))
++		return FALSE;
++	if (amodule->methods_loaded && ((amodule->methods_loaded [method_index / 32] >> (method_index % 32)) & 0x1))
++		return TRUE;
++	init_plt (amodule);
++
++	guint8 *p = &amodule->blob [mono_aot_get_offset (amodule->method_info_offsets, method_index)];
++	guint8 *code = (guint8 *)amodule->methods [method_index];
++	guint8 flags = amodule->method_flags_table [method_index];
++	MonoGenericContext ctx;
++
++	p += 4;
++	memset (&ctx, 0, sizeof (ctx));
++	if (flags & MONO_AOT_METHOD_FLAG_HAS_CCTOR) {
++		MonoClass *klass = decode_klass_ref (amodule, p, &p, error);
++		if (!is_ok (error) || !klass) {
++			mono_error_cleanup (error);
++			return FALSE;
++		}
++		mono_class_init_internal (klass);
++	}
++	if (flags & MONO_AOT_METHOD_FLAG_HAS_CTX) {
++		decode_generic_context (amodule, &ctx, p, &p, error);
++		if (!is_ok (error)) {
++			mono_error_cleanup (error);
++			return FALSE;
++		}
++	}
++	int n_patches = (flags & MONO_AOT_METHOD_FLAG_HAS_PATCHES) ? decode_value (p, &p) : 0;
++	if (!n_patches)
++		return TRUE;
++
++	guint32 *got_slots;
++	MonoMemPool *mp = mono_mempool_new ();
++	MonoJumpInfo *patches = load_patch_info (amodule, mp, n_patches, FALSE, &got_slots, p, &p);
++	for (int i = 0; patches && i < n_patches; ++i) {
++		MonoJumpInfo *ji = &patches [i];
++
++		/* Only what neither runs managed code nor depends on who calls. */
++		switch (ji->type) {
++		case MONO_PATCH_INFO_CLASS:
++		case MONO_PATCH_INFO_IID:
++		case MONO_PATCH_INFO_VTABLE:
++		case MONO_PATCH_INFO_FIELD:
++		case MONO_PATCH_INFO_METHODCONST:
++		case MONO_PATCH_INFO_METHOD_RGCTX:
++		case MONO_PATCH_INFO_IMAGE:
++		case MONO_PATCH_INFO_LDSTR:
++		case MONO_PATCH_INFO_LDTOKEN:
++		case MONO_PATCH_INFO_TYPE_FROM_HANDLE:
++		case MONO_PATCH_INFO_ADJUSTED_IID:
++			break;
++		default:
++			continue;
++		}
++		if (amodule->got [got_slots [i]])
++			continue;
++		gpointer addr = mono_resolve_patch_target (NULL, code, ji, TRUE, error);
++		if (!is_ok (error)) {
++			/* The real load will report it, if it ever comes. */
++			mono_error_cleanup (error);
++			error_init (error);
++			continue;
++		}
++		mono_memory_barrier ();
++		amodule->got [got_slots [i]] = addr;
++	}
++	if (patches)
++		g_free (got_slots);
++	mono_mempool_destroy (mp);
++	return TRUE;
++}
++
+ /*
+  * mono_aot_init_llvm_method:
+  *
+-- 
+2.43.0
+

@@ -1,0 +1,153 @@
+From e6456754a9d994f6262cf4f3f61bd3eb5732b649 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 15:53:05 +0000
+Subject: [PATCH] =?UTF-8?q?Saves=20=C3=A0=20blocs=20(=C3=89p=C3=A9e,=20Arc?=
+ =?UTF-8?q?eus,=20=C3=89carlate)=20:=20d=C3=A9chiffrer=20et=20chiffrer=20p?=
+ =?UTF-8?q?ar=20mots?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Chaque octet passait par un appel, et en écriture par BinaryWriter : 1,6 s par
+écriture d'Écarlate sur la Vita, plusieurs fois par sauvegarde. Vector<T> y est
+une émulation logicielle. Mêmes octets qu'avant.
+---
+ .../Saves/Encryption/SwishCrypto/SCBlock.cs   | 21 +++++++----
+ .../Encryption/SwishCrypto/SCXorShift32.cs    | 37 +++++++++++++++++++
+ .../Encryption/SwishCrypto/SwishCrypto.cs     | 14 ++++++-
+ 3 files changed, 63 insertions(+), 9 deletions(-)
+
+diff --git a/PKHeX.Core/Saves/Encryption/SwishCrypto/SCBlock.cs b/PKHeX.Core/Saves/Encryption/SwishCrypto/SCBlock.cs
+index 14286c1..ddddc12 100644
+--- a/PKHeX.Core/Saves/Encryption/SwishCrypto/SCBlock.cs
++++ b/PKHeX.Core/Saves/Encryption/SwishCrypto/SCBlock.cs
+@@ -164,8 +164,16 @@ public void WriteBlock(BinaryWriter bw, bool writeKey = true)
+             bw.Write((byte)((byte)SubType ^ xk.Next()));
+         }
+ 
+-        foreach (var b in Data)
+-            bw.Write((byte)(b ^ xk.Next()));
++        ReadOnlySpan<byte> data = Data;
++        Span<byte> chunk = stackalloc byte[1024];
++        while (data.Length != 0)
++        {
++            var part = chunk[..Math.Min(chunk.Length, data.Length)];
++            data[..part.Length].CopyTo(part);
++            xk.Crypt(part);
++            bw.Write(part);
++            data = data[part.Length..];
++        }
+     }
+ 
+     /// <summary>
+@@ -267,8 +275,7 @@ public static SCBlock ReadFromOffset(ReadOnlySpan<byte> data, uint key, ref int
+                 offset += 4;
+                 var arr = data.Slice(offset, num_bytes).ToArray();
+                 offset += num_bytes;
+-                for (int i = 0; i < arr.Length; i++)
+-                    arr[i] ^= xk.Next();
++                xk.Crypt(arr);
+ 
+                 return new SCBlock(key, type, arr);
+             }
+@@ -282,8 +289,7 @@ public static SCBlock ReadFromOffset(ReadOnlySpan<byte> data, uint key, ref int
+                 var num_bytes = num_entries * sub.GetTypeSize();
+                 var arr = data.Slice(offset, num_bytes).ToArray();
+                 offset += num_bytes;
+-                for (int i = 0; i < arr.Length; i++)
+-                    arr[i] ^= xk.Next();
++                xk.Crypt(arr);
+                 EnsureArrayIsSane(sub, arr);
+                 return new SCBlock(key, arr, sub);
+             }
+@@ -293,8 +299,7 @@ public static SCBlock ReadFromOffset(ReadOnlySpan<byte> data, uint key, ref int
+                 var num_bytes = type.GetTypeSize();
+                 var arr = data.Slice(offset, num_bytes).ToArray();
+                 offset += num_bytes;
+-                for (int i = 0; i < arr.Length; i++)
+-                    arr[i] ^= xk.Next();
++                xk.Crypt(arr);
+                 return new SCBlock(key, type, arr);
+             }
+         }
+diff --git a/PKHeX.Core/Saves/Encryption/SwishCrypto/SCXorShift32.cs b/PKHeX.Core/Saves/Encryption/SwishCrypto/SCXorShift32.cs
+index b4a0c05..28426fe 100644
+--- a/PKHeX.Core/Saves/Encryption/SwishCrypto/SCXorShift32.cs
++++ b/PKHeX.Core/Saves/Encryption/SwishCrypto/SCXorShift32.cs
+@@ -1,4 +1,6 @@
++using System;
+ using System.Runtime.CompilerServices;
++using System.Runtime.InteropServices;
+ 
+ namespace PKHeX.Core;
+ 
+@@ -45,6 +47,41 @@ public byte Next()
+     /// </summary>
+     public int Next32() => Next() | (Next() << 8) | (Next() << 16) | (Next() << 24);
+ 
++    /// <summary>
++    /// Xors the data in place, same result as calling <see cref="Next"/> for each byte, a whole state at a time.
++    /// </summary>
++    public void Crypt(scoped Span<byte> data)
++    {
++        if (BitConverter.IsLittleEndian)
++        {
++            var words = MemoryMarshal.Cast<byte, uint>(data);
++            var state = State;
++            var shift = Counter << 3;
++            if (shift == 0)
++            {
++                for (int i = 0; i < words.Length; i++)
++                {
++                    words[i] ^= state;
++                    state = XorshiftAdvance(state);
++                }
++            }
++            else
++            {
++                // The stream is not aligned with the data: each word takes the end of a state and the start of the next.
++                for (int i = 0; i < words.Length; i++)
++                {
++                    var next = XorshiftAdvance(state);
++                    words[i] ^= (state >> shift) | (next << (32 - shift));
++                    state = next;
++                }
++            }
++            State = state;
++            data = data[(words.Length * sizeof(uint))..];
++        }
++        for (int i = 0; i < data.Length; i++)
++            data[i] ^= Next();
++    }
++
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private static uint XorshiftAdvance(uint state)
+     {
+diff --git a/PKHeX.Core/Saves/Encryption/SwishCrypto/SwishCrypto.cs b/PKHeX.Core/Saves/Encryption/SwishCrypto/SwishCrypto.cs
+index a96baa6..7e68e8c 100644
+--- a/PKHeX.Core/Saves/Encryption/SwishCrypto/SwishCrypto.cs
++++ b/PKHeX.Core/Saves/Encryption/SwishCrypto/SwishCrypto.cs
+@@ -59,7 +59,19 @@ public static void CryptStaticXorpadBytes(Span<byte> data)
+         var xpVec = MemoryMarshal.Cast<byte, Vector<byte>>(xp);
+         var size = xp.Length - 1; // 0x7F, not 0x80
+         int iterations = (data.Length - 1) / size;
+-        do
++        if (!Vector.IsHardwareAccelerated)
++        {
++            // Vector<T> is then a slow software fallback: go word by word.
++            var words = MemoryMarshal.Cast<byte, uint>(xp);
++            do
++            {
++                var slice = MemoryMarshal.Cast<byte, uint>(data[..xp.Length]);
++                for (int i = 0; i < slice.Length; i++)
++                    slice[i] ^= words[i];
++                data = data[size..];
++            } while (--iterations != 0);
++        }
++        else do
+         {
+             var slice = MemoryMarshal.Cast<byte, Vector<byte>>(data[..xp.Length]);
+             for (int i = slice.Length - 1; i >= 0; i--)
+-- 
+2.43.0
+

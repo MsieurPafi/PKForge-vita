@@ -1,0 +1,126 @@
+From ee326900afd225ca1f797ba54b238fd3ccc52b08 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 28 Dec 2026 20:36:50 +0000
+Subject: [PATCH] =?UTF-8?q?aot=20:=20l'option=20=C2=AB=20wrappers=20=C2=BB?=
+ =?UTF-8?q?,=20et=20des=20profils=20entiers?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+En mode normal, le compilateur AOT n'écrit aucun wrapper : ni ceux des P/Invoke et des
+appels internes, ni stelemref, castclass, l'allocation ou les aides du JIT. Sur la Vita,
+le JIT en compilait environ 450 pendant l'ouverture des premiers écrans. Le mode full les
+écrit déjà, mais il interdit le JIT : l'option reprend les mêmes fonctions sans changer de
+mode.
+
+Un profil perdait aussi les instances dont la définition est dans une assembly pas encore
+chargée (JsonPropertyInfo<T> pour un T de PKForge.Domain) : elle est chargée.
+---
+ src/mono/mono/mini/aot-compiler.c | 53 +++++++++++++++++++++++++++++--
+ 1 file changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/src/mono/mono/mini/aot-compiler.c b/src/mono/mono/mini/aot-compiler.c
+index 9e6da30..7b65bc7 100644
+--- a/src/mono/mono/mini/aot-compiler.c
++++ b/src/mono/mono/mini/aot-compiler.c
+@@ -213,6 +213,7 @@ typedef struct MonoAotOptions {
+ 	GList *direct_pinvokes;
+ 	GList *direct_pinvoke_lists;
+ 	gboolean direct_icalls;
++	gboolean wrappers;
+ 	gboolean direct_extern_calls;
+ 	gboolean no_direct_calls;
+ 	gboolean use_trampolines_page;
+@@ -5343,7 +5344,7 @@ add_managed_to_native_wrappers (MonoAotCompile *acfg)
+ 	MonoMethod *method;
+ 	guint32 token;
+ 
+-	if (!mono_aot_mode_is_full (&acfg->aot_opts) && !is_direct_pinvoke_enabled (acfg))
++	if (!mono_aot_mode_is_full (&acfg->aot_opts) && !is_direct_pinvoke_enabled (acfg) && !acfg->aot_opts.wrappers)
+ 		return;
+ 
+ 	/* pinvoke wrappers */
+@@ -5355,7 +5356,7 @@ add_managed_to_native_wrappers (MonoAotCompile *acfg)
+ 		report_loader_error (acfg, error, TRUE, "Failed to load method token 0x%x due to %s\n", i, mono_error_get_message (error));
+ 
+ 		if ((method->flags & METHOD_ATTRIBUTE_PINVOKE_IMPL) || (method->iflags & METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL)) {
+-			if (mono_aot_mode_is_full (&acfg->aot_opts) || is_direct_pinvoke_specified_for_method (acfg, method))
++			if (mono_aot_mode_is_full (&acfg->aot_opts) || acfg->aot_opts.wrappers || is_direct_pinvoke_specified_for_method (acfg, method))
+ 				add_method (acfg, mono_marshal_get_native_wrapper (method, TRUE, TRUE));
+ 		}
+ 
+@@ -5573,9 +5574,37 @@ MONO_RESTORE_WARNING
+ 	}
+ }
+ 
++/*
++ * The "wrappers" option: in normal mode, also emit the wrappers which every app uses,
++ * so the JIT doesn't have to compile them at run time. The managed-to-native ones are
++ * added by add_managed_to_native_wrappers ().
++ */
++static void
++add_common_wrappers (MonoAotCompile *acfg)
++{
++	if (!acfg->aot_opts.wrappers || mono_aot_mode_is_full (&acfg->aot_opts) || !mono_is_corlib_image (acfg->image->assembly->image))
++		return;
++
++	add_method (acfg, mono_marshal_get_stelemref ());
++	add_gc_wrappers (acfg);
++
++	int nwrappers;
++	MonoMethod **wrappers = mono_marshal_get_virtual_stelemref_wrappers (&nwrappers);
++	for (int i = 0; i < nwrappers; ++i)
++		add_method (acfg, wrappers [i]);
++	g_free (wrappers);
++
++	add_method (acfg, mono_marshal_get_castclass_with_cache ());
++	add_method (acfg, mono_marshal_get_isinst_with_cache ());
++
++	for (int i = 0; i < MONO_JIT_ICALL_count; ++i)
++		add_jit_icall_wrapper (acfg, mono_find_jit_icall_info ((MonoJitICallId)i));
++}
++
+ static void
+ add_wrappers (MonoAotCompile *acfg)
+ {
++	add_common_wrappers (acfg);
+ 	add_full_aot_wrappers (acfg);
+ 	add_managed_to_native_wrappers (acfg);
+ 	add_native_to_managed_wrappers (acfg);
+@@ -8931,6 +8960,8 @@ mono_aot_parse_options (const char *aot_options, MonoAotOptions *opts)
+ 			opts->bind_to_runtime_version = TRUE;
+ 		} else if (str_begins_with (arg, "full")) {
+ 			opts->mode = MONO_AOT_MODE_FULL;
++		} else if (str_begins_with (arg, "wrappers")) {
++			opts->wrappers = TRUE;
+ 		} else if (str_begins_with (arg, "hybrid")) {
+ 			opts->mode = MONO_AOT_MODE_HYBRID;
+ 		} else if (str_begins_with (arg, "interp")) {
+@@ -13736,6 +13767,24 @@ resolve_profile_data (MonoAotCompile *acfg, ProfileData *data, MonoAssembly* cur
+ 				break;
+ 			}
+ 		}
++
++		/*
++		 * An instance like JsonPropertyInfo<T> goes to the assembly of T, which might not
++		 * have needed the one of JsonPropertyInfo so far. Not for corlib: it would take the
++		 * instances of every assembly, and the runtime looks there before it can load others.
++		 */
++		if (!idata->image && acfg->aot_opts.wrappers && !mono_is_corlib_image (current->image)) {
++			MonoAssemblyByNameRequest req;
++			MonoAssemblyName *aname = mono_assembly_name_new (idata->name);
++			if (aname) {
++				mono_assembly_request_prepare_byname (&req, mono_alc_get_default ());
++				MonoAssembly *ass = mono_assembly_request_byname (aname, &req, NULL);
++				if (ass)
++					idata->image = ass->image;
++				mono_assembly_name_free_internal (aname);
++				g_free (aname);
++			}
++		}
+ 	}
+ 	g_ptr_array_free (assemblies, TRUE);
+ 
+-- 
+2.43.0
+

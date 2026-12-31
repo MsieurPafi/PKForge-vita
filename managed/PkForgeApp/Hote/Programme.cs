@@ -1,6 +1,7 @@
 // R1 : la vraie BoxBrowserPage de PKForge (mise en page MAUI comprise), sur l'hôte Vita.
 //
 // Usage : PkForgeApp <save> [--pk3 box1.pk3] [--libre]
+//         PkForgeApp --accueil [--libre] : l'accueil de PKForge (Accueil.cs)
 //   --pk3   : remplit une copie de travail de la save (toutes les boîtes) avec ces Pokémon,
 //             pour mesurer des boîtes pleines. La save donnée n'est jamais modifiée.
 //   --libre : après les mesures, l'écran se pilote aux boutons (START + SELECT pour finir).
@@ -15,7 +16,7 @@ using SkiaSharp;
 
 namespace PKForge.App.Hote;
 
-public static class Programme
+public static partial class Programme
 {
     private static readonly Dictionary<string, object> Rapport = [];
     private static GamepadRouter s_manette = null!;
@@ -44,10 +45,14 @@ public static class Programme
 
     private static int Lancer(string[] args)
     {
+        Heure.Regler();
         MainThread.Installer();
         SynchronizationContext.SetSynchronizationContext(new ContexteInterface());
         long debut = Stopwatch.GetTimestamp(), t = debut;
 
+        Aes128.Installer();
+        // Un échec que PKForge rattrape n'était écrit que dans pkforge.log (run 72).
+        AppLog.Written = (niveau, ligne) => { if (niveau is "ERROR" or "WARN") PkProbe.Out.Log($"PKForge {niveau} {ligne}"); };
         var maui = MauiProgram.CreateMauiApp();
         Etape("maui_build", t);
 
@@ -63,9 +68,11 @@ public static class Programme
         if (!Ecran.Ouvrir()) return 1;
         Etape("ecran", t);
 
+        if (args.Contains("--accueil")) return Accueil(app, maui.Services, contexte, args, debut);
+
         t = Stopwatch.GetTimestamp();
         int pk3 = Array.IndexOf(args, "--pk3");
-        ChoixDeSave.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
+        Explorateur.Chemin = pk3 >= 0 ? Remplir(args[0], args[pk3 + 1]) : args[0];
         Etape("copie_de_travail", t);
 
         t = Stopwatch.GetTimestamp();
@@ -313,7 +320,10 @@ public static class Programme
         VsyncLoop.Image();
         Clavier.Image();
         Tactile.Image();
-        return Ecran.Image();
+        Android.Media.MediaPlayer.Image();
+        var b = Ecran.Image();
+        Avance.Tour(!b.Dessinee && s_pile is not null && Devant is HomePage);
+        return b;
     }
 
     private static bool Attendre(Func<bool> fini, int max)
@@ -322,6 +332,7 @@ public static class Programme
         while (!fini())
         {
             if (Vite.Ms(t) > max) return false;
+            if (PkProbe.Out.OnMono) PkProbe.Native.Pouls();
             MainThread.Vider();
             DispatcherVita.Instance.Echeances();
             Thread.Sleep(2);
@@ -336,8 +347,8 @@ public static class Programme
         int images = 0;
         double pire = 0;
         Ecran.Bilan pireImage = default;
-        var toiles = new Dictionary<string, int>();
-        Ecran.SurToile = (vue, _) => toiles[vue] = toiles.GetValueOrDefault(vue) + 1;
+        var toiles = new Dictionary<string, List<double>>();
+        Ecran.SurToile = (vue, ms) => { if (!toiles.TryGetValue(vue, out var l)) toiles[vue] = l = []; l.Add(ms); };
         while (Vite.Ms(dernier) < 400 && Vite.Ms(t) < max)
         {
             long tour = Stopwatch.GetTimestamp();
@@ -349,7 +360,7 @@ public static class Programme
         // Un gel vu par le joueur, et où il s'est passé : le reste est du code de PKForge.
         if (pire > 300) Decrire($"  gel de {pire:F0} ms, dont l'image", pireImage);
         Ecran.SurToile = null;
-        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value} fois"))}");
+        if (images > 60) PkProbe.Out.Log($"{quoi} : ne se repose pas, toiles {string.Join(", ", toiles.OrderByDescending(t => t.Value.Count).Take(4).Select(t => $"{t.Key} {t.Value.Count} fois, mediane {t.Value.Order().ElementAt(t.Value.Count / 2):F1} ms"))}");
         PkProbe.Out.Log($"{quoi} : calme apres {Vite.Ms(t) - Vite.Ms(dernier):F0} ms, {images} images");
     }
 
@@ -372,6 +383,7 @@ public static class Programme
         {
             var bouton = boutons[i % boutons.Length];
             long t = Stopwatch.GetTimestamp();
+            Tactile.Arreter(); // comme la vraie file (Entrees.Tenir)
             s_manette.Dispatch(bouton);
             double ms = Vite.Ms(t);
             Ecran.Bilan b = Tour();
@@ -399,6 +411,47 @@ public static class Programme
         foreach (var (vue, c) in toiles.OrderByDescending(x => x.Value.Ms).Take(4)) PkProbe.Out.Log($"    toile {vue} : {c.N} fois, {c.Ms / c.N:F1} ms");
     }
 
+    private static bool s_capturerDefilement;
+    private static int s_defilements;
+
+    /// <summary>Un doigt qui fait défiler vers le bas puis vers le haut, 8 pixels par image : le prix d'une image.</summary>
+    private static void Defilement(string nom, SKPoint de)
+    {
+        var images = new List<Ecran.Bilan>();
+        Tactile.Poser(0, de.X, de.Y);
+        for (int i = 1; i <= 40; i++)
+        {
+            Tactile.Deplacer(0, de.X, de.Y - 8 * (i <= 30 ? i : 60 - i));
+            var b = Tour();
+            if (b.Dessinee) images.Add(b);
+            if (i == 20 && s_capturerDefilement) Ecran.Capturer($"bouton-{++s_defilements:D2}a-defile.png");
+        }
+        Tactile.Lever(0, de.X, de.Y - 160);
+        Calmer(nom, 3_000);
+        if (images.Count == 0) { PkProbe.Out.Log($"{nom} : rien n'a defile"); return; }
+        Decrire($"{nom} : {images.Count} images, moyenne", Moyenne(images));
+        // Les images d'après la copie du fond (Decor.cs) : la vitesse d'un défilement qui dure.
+        if (images.Count > 20) Decrire($"{nom} : les 20 dernieres, {Decor.Copies} copies du fond, {Ecran.FondsVerifies} images verifiees, moyenne", Moyenne(images[^20..]));
+    }
+
+    /// <summary>La fiche lancée au doigt, puis une flèche pendant l'élan : la grille doit suivre tout de suite (D54).</summary>
+    private static void Lancer()
+    {
+        Tactile.Poser(0, 760, 430);
+        for (int i = 1; i <= 8; i++) { Tactile.Deplacer(0, 760, 430 - 12 * i); Tour(); Thread.Sleep(12); }
+        Tactile.Lever(0, 760, 330);
+        for (int i = 0; i < 3; i++) { Tour(); Thread.Sleep(12); }
+        double grille = -1;
+        long t = Stopwatch.GetTimestamp();
+        Ecran.SurToile = (vue, _) => { if (grille < 0 && vue.EndsWith("/536x368")) grille = Vite.Ms(t); };
+        Tactile.Arreter();
+        s_manette.Dispatch(PadButton.Right);
+        while (grille < 0 && Vite.Ms(t) < 5_000) { Tour(); Thread.Sleep(4); }
+        s_manette.DispatchRelease(PadButton.Right);
+        Ecran.SurToile = null;
+        PkProbe.Out.Log($"fleche pendant l'elan : grille refaite apres {grille:F0} ms{(grille is < 0 or > 100 ? " : ERREUR" : "")}");
+    }
+
     /// <summary>Un doigt posé, déplacé en cinq pas, puis levé : ce que ferait la file du tactile.</summary>
     private static void Glisser(string nom, SKPoint de, SKPoint vers)
     {
@@ -418,25 +471,38 @@ public static class Programme
         l.Average(b => b.DessinMs), l.Average(b => b.AffichageMs), (int)l.Average(b => b.Mesures), (int)l.Average(b => b.Placements), (int)l.Average(b => b.Dessins),
         (int)Math.Round(l.Average(b => b.Toiles)), l.Average(b => b.Surface));
 
-    /// <summary>L'écran piloté à la main, dix minutes au plus. START + SELECT pour finir.</summary>
-    private static void Libre()
+    /// <summary>L'écran piloté à la main, jusqu'à dix minutes sans appui après un essai. START + SELECT pour finir.</summary>
+    private static void Libre(double finSansAppuiMs = 600_000)
     {
         PkProbe.Out.Log("a toi : croix = A, rond = B, carre = X, triangle = Y ; START + SELECT pour finir");
         long t = Stopwatch.GetTimestamp();
-        while (Vite.Ms(t) < 600_000)
+        while (Vite.Ms(t) < finSansAppuiMs)
         {
             long debut = Stopwatch.GetTimestamp();
             int appuis = Entrees.Appuis, jit = Jit();
+            MainThread.EnFileMs = 0;
             if (!Entrees.Traiter(s_manette)) { Bilan(); return; }
             double code = Vite.Ms(debut);
             Suivre();
             Ecran.Bilan b = default;
             Garde.Essayer("image", () => b = Tour());
             Noter(code, Vite.Ms(debut), b, Entrees.Appuis - appuis, Jit() - jit);
+            if (Entrees.Appuis != appuis) t = debut;
             if (!b.Dessinee) Thread.Sleep(4);
         }
         Bilan();
-        PkProbe.Out.Log("dix minutes ecoulees : fin");
+        PkProbe.Out.Log("dix minutes sans appui : fin");
+    }
+
+    /// <summary>Skia lit-il une image par son chemin ? La liste des Balls est restée sans icônes sur la console (run 74).</summary>
+    private static void ImageParChemin()
+    {
+        string chemin = System.IO.Path.Combine(FileSystem.CacheDirectory, "essai-image.png");
+        using (var image = new SKBitmap(8, 8)) System.IO.File.WriteAllBytes(chemin, image.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        using var parChemin = SKBitmap.Decode(chemin);
+        using var parOctets = SKBitmap.Decode(System.IO.File.ReadAllBytes(chemin));
+        PkProbe.Out.Log($"image par chemin : {(parChemin is null ? "ERREUR, non lue" : "lue")}, par octets : {(parOctets is null ? "non lue" : "lue")}");
+        System.IO.File.Delete(chemin);
     }
 
     /// <summary>--boutons Y,B,Down… : rejoue une suite de boutons, pour retrouver un plantage.</summary>
@@ -444,9 +510,15 @@ public static class Programme
     {
         int suite = Array.IndexOf(args, "--boutons"), rang = 0;
         if (suite < 0) return;
+        ImageParChemin();
         foreach (var nom in args[suite + 1].Split(','))
         {
             PkProbe.Out.Log($"bouton {nom}");
+            // « Bas » : fiche défilée en bas, qui y reste ; « T700x300 » : toucher ce point.
+            if (nom == "Bas") { Tactile.Poser(0, 760, 430); for (int i = 1; i <= 40; i++) { Tactile.Deplacer(0, 760, 430 - 20 * i); Tour(); } Tactile.Lever(0, 760, -370); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom[0] == 'T' && nom.Split('x') is [var tx, var ty]) { var ou = new SKPoint(int.Parse(tx[1..]), int.Parse(ty)); Glisser($"toucher {ou}", ou, ou); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom == "Lance") { Lancer(); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            if (nom == "Doigt") { s_capturerDefilement = true; Defilement("fiche au doigt", new(760, 430)); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
             Calmer(nom, s_profil ? 1_500 : 10_000);
@@ -458,27 +530,43 @@ public static class Programme
 
     private static int Jit() => PkProbe.Out.OnMono ? PkProbe.Native.JitCount() : 0;
 
-    private static readonly List<(double Code, double Total, Ecran.Bilan B, int Jit)> Tours = [];
-    private static int s_lents, s_jit;
+    // Des sommes et un compte par milliseconde : trier 1 000 images d'un coup coûtait 60 ms (run 59).
+    private static readonly int[] s_durees = new int[2_000];
+    private static Ecran.Bilan s_somme;
+    private static int s_images, s_lents, s_jit;
 
     /// <summary>Un tour de la boucle pendant la partie : le détail des tours lents, et de quoi faire la moyenne du reste.</summary>
     private static void Noter(double code, double total, Ecran.Bilan b, int appuis, int jit)
     {
         s_jit += jit;
         if (!b.Dessinee && total < 50) return;
-        Tours.Add((code, total, b, jit));
+        s_images++;
+        s_durees[Math.Clamp((int)total, 0, s_durees.Length - 1)]++;
+        s_somme = new(true, s_somme.PlacementMs + b.PlacementMs, s_somme.PositionsMs + b.PositionsMs, s_somme.ToilesMs + b.ToilesMs, s_somme.DessinMs + b.DessinMs,
+            s_somme.AffichageMs + b.AffichageMs, s_somme.Mesures + b.Mesures, s_somme.Placements + b.Placements, s_somme.Dessins + b.Dessins, s_somme.Toiles + b.Toiles, s_somme.Surface + b.Surface);
         // 300 lignes au plus : le log part sur la carte mémoire, il ne doit pas ralentir la partie.
         if (total > 200 && s_lents++ < 300)
-            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {jit} methodes compilees), dont l'image", b);
+            Decrire($"  tour lent de {total:F0} ms ({appuis} appuis, {code:F0} ms de code de PKForge, {MainThread.EnFileMs:F0} ms de travail en file, {jit} methodes compilees ; {ALaManette?.GetType().Name}), dont l'image", b);
     }
 
     private static void ResumerTours()
     {
-        if (Tours.Count == 0) return;
-        var durees = Tours.Select(t => t.Total).Order().ToList();
-        Decrire($"  {Tours.Count} images, mediane {durees[durees.Count / 2]:F0} ms, une sur dix au-dela de {durees[durees.Count * 9 / 10]:F0}, {s_jit} methodes compilees ; moyenne", Moyenne(Tours.ConvertAll(t => t.B)));
-        Tours.Clear();
+        if (s_images == 0) return;
+        int n = s_images;
+        var t = s_somme;
+        Decrire($"  {n} images, mediane {Rang(n / 2)} ms, une sur dix au-dela de {Rang(n * 9 / 10)}, {s_jit} methodes compilees ; moyenne",
+            new(true, t.PlacementMs / n, t.PositionsMs / n, t.ToilesMs / n, t.DessinMs / n, t.AffichageMs / n, t.Mesures / n, t.Placements / n, t.Dessins / n, t.Toiles / n, t.Surface / n));
+        Array.Clear(s_durees);
+        s_somme = default;
+        s_images = 0;
         s_jit = 0;
+
+        int Rang(int rang)
+        {
+            int ms = 0;
+            for (int vues = s_durees[0]; vues <= rang && ms < s_durees.Length - 1; vues += s_durees[++ms]) { }
+            return ms;
+        }
     }
 
     private static readonly bool s_profil = Environment.GetEnvironmentVariable("PKPROBE_SAMPLE") is not null;
@@ -493,20 +581,32 @@ public static class Programme
     {
         if (Vite.Ms(s_suivi) < 2_000) return;
         long memoire = PkProbe.Out.ProcessMemory() >> 20;
-        bool plein = memoire > 135 && Vite.Ms(s_menage) > 20_000;
+        // Un ramassage fige l'écran une demi-seconde. Au run 59, la mémoire utile avait dépassé 135 Mo,
+        // et il revenait toutes les 20 s pour rien : il faut maintenant 12 Mo de plus qu'après le dernier.
+        // Le plancher suit la mémoire quand elle descend : Skia rend ses images un peu après le ramassage.
+        // Près du plein (184 Mo de tas morcelé et environ 25 de gros objets, D61), un ramassage toutes les 2 minutes au plus.
+        s_plancher = Math.Min(s_plancher, memoire);
+        double menage = Vite.Ms(s_menage);
+        bool plein = memoire > Math.Max(167, s_plancher + 12) && menage > 20_000 || memoire > 182 && menage > 120_000;
         s_seconde += 2;
         if (s_seconde % 30 == 0 || plein)
-            PkProbe.Out.Log($"suivi : {memoire} Mo, dont GC {GC.GetTotalMemory(false) >> 20} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
+            // Pas de GC.GetTotalMemory ici : il parcourt le tas, 150 ms d'arrêt (run 59).
+            PkProbe.Out.Log($"suivi : {memoire} Mo, {GC.CollectionCount(0)}/{GC.CollectionCount(1)} ramassages, image {Ecran.DerniereMs:F0} ms, {Entrees.Appuis} appuis");
         if (s_seconde % 30 == 0) ResumerTours();
+        if (s_seconde % 30 == 0 && PkProbe.Out.OnMono) PkProbe.Native.Chauffer(0);
         if (plein)
         {
-            Memoire("ramassage a la main");
+            long t = Stopwatch.GetTimestamp();
+            GC.Collect();
+            s_plancher = PkProbe.Out.ProcessMemory() >> 20;
+            PkProbe.Out.Log($"ramassage a la main : {memoire} -> {s_plancher} Mo en {Vite.Ms(t):F0} ms");
             s_menage = Stopwatch.GetTimestamp();
         }
         s_suivi = Stopwatch.GetTimestamp();
     }
 
     private static int s_seconde;
+    private static long s_plancher;
 
     private static void Bilan() => PkProbe.Out.Log($"a la main : {Entrees.Appuis} appuis, {Garde.Erreurs} erreurs d'ecran");
 }

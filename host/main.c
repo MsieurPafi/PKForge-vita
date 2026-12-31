@@ -38,10 +38,16 @@
 #include "pinvoke.h"
 #include "dllpack.h"
 #include "entrees.h"
+#include "veille.h"
+#include "chauffe.h"
+#include "jitnote.h"
 #include "dllpreload.h"
+#include "son.h"
 #include "echantillons.h"
 #include <fcntl.h>
+#include <pthread.h>
 #ifdef PKPROBE_HAVE_AOT
+extern const char probe_aot_cle[]; // idem
 int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.sh
 #endif
 #ifdef PKPROBE_HAVE_SKIA
@@ -52,6 +58,7 @@ int probe_aot_register (void); // aot_modules.c, généré par tools/build-aot.s
 #endif
 #ifdef __vita__
 static void tls_probe (void);
+size_t mono_vita_gros_octets (void); // patches/runtime/0035
 #endif
 #ifdef PKPROBE_HAVE_SKIA_GPU
 #include "gpu.h"
@@ -59,7 +66,6 @@ static void tls_probe (void);
 
 #ifdef __vita__
 #include <malloc.h>
-#include <pthread.h>
 #include <sys/stat.h>
 #include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
@@ -68,6 +74,7 @@ static void tls_probe (void);
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <vita2d.h>
 #include "vita_shim.h"
 
@@ -79,12 +86,19 @@ static void tls_probe (void);
 // AOT et GPU ensemble (budget de 365 Mo, D29) : l'écran de PKForge demande
 // environ 130 Mo une fois ses écrans ouverts, dont 48 de .dll décompressées
 // (run 47, D33). À 144 Mo, sgen ne trouvait plus de bloc de 1 Mo aligné et une
-// modification a échoué, avec 42 Mo libres hors du tas.
-int _newlib_heap_size_user = 168 * 1024 * 1024;
+// modification a échoué, avec 42 Mo libres hors du tas. À 168 Mo, la mémoire
+// a encore manqué une fois au run 61 : les 32 Mo de plus viennent du tas de la
+// libc de Sony, qui n'est plus réservé d'avance (D49). Puis 184 au lieu de 200 : les gros
+// objets du GC vont dans des blocs du noyau, hors de ce tas (D61).
+int _newlib_heap_size_user = 184 * 1024 * 1024;
 #else
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 #endif
+// Tas de la libc de Sony, dont se sert le pilote (D49) : 64 Mo au plus, pris au
+// fur et à mesure. Lus par le système au chargement de l'eboot (run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
+unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
+unsigned int sceLibcHeapExtendedAlloc = 1;
 #elif defined(PKPROBE_HAVE_AOT)
 // Le code AOT prend 45 Mo dans l'eboot, sur 256 Mo en tout (365 avec le
 // budget étendu, D29). PkProbe tient en
@@ -114,6 +128,81 @@ now_ms (void)
 
 static double g_t0;
 
+// Écriture de log.txt par un fil à part (D44) : sur la Vita, une ligne coûte
+// environ 5 ms (écriture et fflush), et chaque ouverture de fenêtre en logue
+// plusieurs. Le fil écrit dès qu'une ligne arrive : un crash n'emporte que ce
+// qui était en cours d'écriture, et cela reste lisible dans le dump (g_log).
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t more, done;
+	char text[32 * 1024];
+	size_t start, len;
+	int started, writing;
+} g_log = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, { 0 }, 0, 0, 0, 0 };
+
+static void *
+log_thread (void *arg)
+{
+	(void) arg;
+	static char out[4096];
+	pthread_mutex_lock (&g_log.lock);
+	for (;;) {
+		while (!g_log.len)
+			pthread_cond_wait (&g_log.more, &g_log.lock);
+		size_t n = sizeof (g_log.text) - g_log.start;
+		if (n > g_log.len)
+			n = g_log.len;
+		if (n > sizeof (out))
+			n = sizeof (out);
+		memcpy (out, g_log.text + g_log.start, n);
+		g_log.start = (g_log.start + n) % sizeof (g_log.text);
+		g_log.len -= n;
+		g_log.writing = 1;
+		pthread_mutex_unlock (&g_log.lock);
+		fwrite (out, 1, n, g_log_file);
+		fflush (g_log_file);
+		pthread_mutex_lock (&g_log.lock);
+		g_log.writing = 0;
+		pthread_cond_broadcast (&g_log.done);
+	}
+	return NULL;
+}
+
+static void
+log_queue (const char *line, size_t n)
+{
+	pthread_mutex_lock (&g_log.lock);
+	if (!g_log.started) {
+		pthread_t t;
+		g_log.started = pthread_create (&t, NULL, log_thread, NULL) == 0 ? 1 : -1;
+		if (g_log.started == 1)
+			pthread_detach (t);
+	}
+	if (g_log.started < 0) { // pas de fil : comme avant
+		fwrite (line, 1, n, g_log_file);
+		fflush (g_log_file);
+	} else {
+		// File pleine : on attend, aucune ligne n'est perdue.
+		while (sizeof (g_log.text) - g_log.len < n)
+			pthread_cond_wait (&g_log.done, &g_log.lock);
+		for (size_t i = 0; i < n; i++)
+			g_log.text[(g_log.start + g_log.len + i) % sizeof (g_log.text)] = line[i];
+		g_log.len += n;
+		pthread_cond_signal (&g_log.more);
+	}
+	pthread_mutex_unlock (&g_log.lock);
+}
+
+// Attend que tout soit dans log.txt : avant une sortie, et après une erreur.
+static void
+probe_log_flush (void)
+{
+	pthread_mutex_lock (&g_log.lock);
+	while (g_log.started == 1 && (g_log.len || g_log.writing))
+		pthread_cond_wait (&g_log.done, &g_log.lock);
+	pthread_mutex_unlock (&g_log.lock);
+}
+
 void
 probe_log (const char *fmt, ...)
 {
@@ -131,8 +220,12 @@ probe_log (const char *fmt, ...)
 	fflush (stdout);
 #endif
 	if (g_log_file) {
-		fprintf (g_log_file, "[%9.1f] %s\n", t, buf);
-		fflush (g_log_file); // un crash ne doit pas emporter les dernières lignes
+		char line[sizeof (buf) + 32];
+		int n = snprintf (line, sizeof (line), "[%9.1f] %s\n", t, buf);
+		log_queue (line, n);
+		// Une erreur peut précéder un crash : elle va dans le fichier tout de suite.
+		if (strstr (buf, "ERREUR") || !strncmp (buf, "EXCEPTION", 9))
+			probe_log_flush ();
 	}
 }
 
@@ -163,6 +256,22 @@ probe_mem_log (const char *step)
 	else
 		probe_log ("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo (%s)", info.size_user / 1048576.0,
 			info.size_cdram / 1048576.0, info.size_phycont / 1048576.0, step);
+	// Un tas morcelé refuse un gros bloc alors qu'il reste de la place (run 69) : le plus
+	// grand bloc qu'on y trouve, à 64 Ko près. malloc ne touche pas aux pages, c'est rapide.
+	size_t tient = 0;
+	for (size_t pas = 128u << 20; pas >= 64u << 10; pas >>= 1) {
+		void *volatile bloc = malloc (tient + pas); // volatile : sinon GCC retire malloc et free (run 71)
+		if (bloc) {
+			tient += pas;
+			free (bloc);
+		}
+	}
+	struct mallinfo mi = mallinfo ();
+	probe_log ("memoire : tas de l'app %u Mo utilises, %u Mo libres en morceaux, plus grand bloc %u Ko ; gros objets hors du tas %u Ko", (unsigned) mi.uordblks >> 20,
+		(unsigned) mi.fordblks >> 20, (unsigned) (tient >> 10), (unsigned) (mono_vita_gros_octets () >> 10));
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	gpu_libc_log ();
+#endif
 #else
 	(void) step;
 #endif
@@ -172,6 +281,8 @@ static void
 mono_log_cb (const char *domain, const char *level, const char *message, mono_bool fatal, void *user_data)
 {
 	probe_log ("mono[%s:%s] %s", domain ? domain : "-", level ? level : "-", message);
+	if (fatal || (level && (!strcmp (level, "error") || !strcmp (level, "critical"))))
+		probe_log_flush ();
 	if (fatal)
 		abort ();
 }
@@ -303,6 +414,31 @@ icall_log (MonoString *msg)
 	mono_free (s);
 }
 
+// Essai de fiabilité : morcelle le tas exprès, comme une longue partie (run 72). Remplit la
+// place libre de blocs de <ko> Ko puis en rend un sur deux ; 0 rend le reste. Renvoie les blocs gardés.
+static int32_t
+icall_morceler (int32_t ko)
+{
+	static void *blocs[256];
+	static int n;
+	if (ko <= 0) {
+		for (int i = 0; i < n; i++)
+			free (blocs[i]);
+		n = 0;
+		return 0;
+	}
+#ifdef __vita__
+	while (n < 256 && (blocs[n] = malloc ((size_t) ko << 10)))
+		n++;
+	for (int i = 0; i < n; i += 2) {
+		free (blocs[i]);
+		blocs[i] = NULL;
+	}
+	probe_mem_log ("tas morcele expres");
+#endif
+	return n / 2;
+}
+
 // Mémoire utilisée par le processus, en octets. En G0, RSS, ou avec
 // PKPROBE_MALLOC_STATS=1 ce que la Vita compterait : malloc et tas managé.
 static int64_t
@@ -312,7 +448,7 @@ icall_system_memory_used (void)
 	// Octets alloués dans le tas newlib (tout passe par malloc sur la Vita,
 	// sauf l'arène de code VM de 8 Mo, D17).
 	struct mallinfo mi = mallinfo ();
-	return (int64_t) mi.uordblks;
+	return (int64_t) mi.uordblks + (int64_t) mono_vita_gros_octets ();
 #else
 #ifdef __GLIBC__
 	if (getenv ("PKPROBE_MALLOC_STATS")) {
@@ -386,6 +522,24 @@ static int
 icall_jit_count (void)
 {
 	return mono_jit_stats [0];
+}
+
+// 1 : prépare les méthodes de la liste ; 0 : range ce que ce lancement a appris, 2 : et attend (D47).
+static void
+icall_chauffer (int32_t quoi)
+{
+#ifdef PKPROBE_HAVE_AOT
+	if (!getenv ("PKPROBE_AOT"))
+		return;
+	if (quoi == 1)
+		chauffe_start ();
+	else
+		chauffe_save (quoi == 2);
+	if (quoi == 2)
+		jitnote_save (); // en jeu, le fil de chauffe_save s'en charge
+#else
+	(void) quoi;
+#endif
 }
 
 static uint32_t
@@ -624,6 +778,11 @@ probe_run (int argc, char **argv)
 	g_log_file = fopen ("log.txt", "w");
 	const char *app_dll = argv[2];
 	probe_log ("pkprobe : demarrage, app %s/%s", argv[1], app_dll);
+#ifdef PKPROBE_HAVE_SKIA_GPU
+	// Le pilote met plus de 2 s à s'ouvrir (run 54) : il commence tout de suite (D46).
+	if (getenv ("PKPROBE_GPU"))
+		gpu_prepare ();
+#endif
 	// <App>.preload : .dll à charger d'avance. PKPROBE_NO_PRELOAD=1 pour comparer.
 	if (!getenv ("PKPROBE_NO_PRELOAD")) {
 		char list[256];
@@ -691,8 +850,25 @@ probe_run (int argc, char **argv)
 		return 1;
 #endif
 
-	// D5 : pas d'ICU, heure en UTC.
+	// D5 : pas d'ICU, heure en UTC côté natif. L'app, elle, vit à l'heure de la
+	// console (D51) : on lui passe l'écart en minutes, été compris.
 	setenv ("TZ", "UTC", 1);
+#ifdef __vita__
+	{
+		SceRtcTick utc, local;
+		int rv = sceRtcGetCurrentTickUtc (&utc);
+		if (rv >= 0)
+			rv = sceRtcConvertUtcToLocalTime (&utc, &local);
+		if (rv >= 0) {
+			long long minutes = ((long long) local.tick - (long long) utc.tick) / 60000000;
+			char texte[16];
+			snprintf (texte, sizeof (texte), "%d", (int) minutes);
+			setenv ("PKPROBE_DECALAGE_MIN", texte, 0);
+			probe_log ("heure : locale = UTC %+d minutes", (int) minutes);
+		} else
+			probe_log ("heure : ERREUR, decalage illisible (0x%x), l'app reste en UTC", (unsigned) rv);
+	}
+#endif
 	// D10 : le GC concurrent est retiré au build, il faut donc choisir le
 	// collecteur major non concurrent, sinon sgen s'arrête à l'init (G0).
 	// Pas de sweep concurrent non plus (bug n°10 de vita-mono-port).
@@ -711,6 +887,7 @@ probe_run (int argc, char **argv)
 		"RUNTIME_IDENTIFIER",
 		"System.Globalization.Invariant",
 		"System.Diagnostics.Tracing.EventSource.IsSupported",
+		"System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported",
 		"PINVOKE_OVERRIDE",
 		"PKPROBE_PLATFORM",
 		"PKPROBE_EXEC",
@@ -724,6 +901,9 @@ probe_run (int argc, char **argv)
 		// D11 : pas d'EventPipe dans cette config. Sans ce switch, le premier
 		// ArrayPool.Rent lève une NullReferenceException (G0, voir PHASE0.md).
 		"false",
+		// D43 : pas de code fabriqué à l'exécution. System.Text.Json et l'injection
+		// de dépendances en écrivaient, et le JIT compilait chaque morceau.
+		getenv ("PKPROBE_DYNAMIC_CODE") ? "true" : "false",
 		pinvoke_ptr,
 		// Lu par le code managé (AppContext.GetData) pour les tests qui
 		// dépendent de la plateforme, ex. les verrous simulés sur la Vita.
@@ -776,7 +956,17 @@ probe_run (int argc, char **argv)
 #ifdef PKPROBE_HAVE_AOT
 		if (aot) {
 			int n = probe_aot_register ();
+			// PKPROBE_CHAUFFE=0 : sans la préparation des méthodes (D47).
+			const char *chauffe = getenv ("PKPROBE_CHAUFFE");
+			if (!chauffe || strcmp (chauffe, "0"))
+				chauffe_open (probe_aot_cle);
+			jitnote_start ();
 			probe_log ("mode d'execution : AOT (%d modules) et JIT", n);
+			// Un seul wrapper pour lancer une méthode depuis le runtime, au lieu d'un par
+			// signature et par assembly, tous compilés par le JIT (patch 0029, D46).
+			extern int32_t mini_parse_debug_option (const char *option);
+			if (!mini_parse_debug_option ("dyn-runtime-invoke"))
+				probe_log ("ERREUR : option dyn-runtime-invoke inconnue de Mono");
 			if (getenv ("PKPROBE_AOT_LOG")) {
 				mono_trace_set_level_string ("debug");
 				mono_trace_set_mask_string ("aot");
@@ -786,7 +976,9 @@ probe_run (int argc, char **argv)
 		probe_log ("mode d'execution : JIT");
 		// La Vita n'a pas de signaux : le code JIT ne peut pas compter sur un
 		// SIGSEGV pour lever NullReferenceException (D25).
-		mono_jit_parse_options (1, (char *[]) { "--explicit-null-checks" });
+		// Sans la seconde option, un module AOT ouvre toutes les .dll qu'il cite :
+		// l'app attendait ses 72 .dll (20 Mo) avant Main (D46). PKPROBE_DLL_TOUT=1 : comme avant.
+		mono_jit_parse_options (getenv ("PKPROBE_DLL_TOUT") ? 1 : 2, (char *[]) { "--explicit-null-checks", "--aot-lazy-assembly-load" });
 	} else {
 		probe_log ("mode d'execution : interpreteur");
 		mono_jit_set_aot_mode (MONO_AOT_MODE_INTERP_ONLY);
@@ -830,7 +1022,9 @@ probe_run (int argc, char **argv)
 #endif
 
 	mono_add_internal_call ("PkProbe.Native::Log", (const void *) icall_log);
+	probe_son_register ();
 	mono_add_internal_call ("PkProbe.Native::SystemMemoryUsed", (const void *) icall_system_memory_used);
+	mono_add_internal_call ("PkProbe.Native::Morceler", (const void *) icall_morceler);
 	mono_add_internal_call ("PkProbe.Native::UptimeMs", (const void *) icall_uptime_ms);
 	mono_add_internal_call ("PkProbe.Native::Present", (const void *) icall_present);
 	mono_add_internal_call ("PkProbe.Native::GpuInit", (const void *) icall_gpu_init);
@@ -838,9 +1032,12 @@ probe_run (int argc, char **argv)
 	mono_add_internal_call ("PkProbe.Native::GpuCopyScreen", (const void *) icall_gpu_copy_screen);
 	mono_add_internal_call ("PkProbe.Native::GpuSwap", (const void *) icall_gpu_swap);
 	mono_add_internal_call ("PkProbe.Native::GpuStats", (const void *) icall_gpu_stats);
+	mono_add_internal_call ("PkProbe.Native::Chauffer", (const void *) icall_chauffer);
 	mono_add_internal_call ("PkProbe.Native::Record", (const void *) icall_record);
+	mono_add_internal_call ("PkProbe.Native::Pouls", (const void *) veille_pouls);
 	probe_input_register ();
 
+	veille_demarrer ();
 	MonoAssembly *assembly = mono_assembly_open (app_dll, NULL);
 	if (!assembly) {
 		probe_log ("ERREUR : impossible d'ouvrir %s", app_dll);
@@ -853,6 +1050,8 @@ probe_run (int argc, char **argv)
 	if (getenv ("PKPROBE_SAMPLE"))
 		echantillons_start (getenv ("PKPROBE_SAMPLE"), g_t0);
 	rv = exec_checked (domain, assembly, margc, margv);
+	veille_arreter ();
+	icall_chauffer (2);
 	log_unpacked ();
 	probe_log ("Main a retourne %d (temps total %.1f ms)", rv, now_ms () - g_t0);
 	probe_mem_log ("fin de Main");
@@ -963,6 +1162,15 @@ tls_probe (void)
 }
 #endif
 
+// Un accès aux fichiers de plus de 100 ms (vita/shim/fs.c). 300 lignes au plus.
+static void
+acces_lent (const char *quoi, const char *chemin, unsigned ms)
+{
+	static int n;
+	if (__atomic_fetch_add (&n, 1, __ATOMIC_RELAXED) < 300)
+		probe_log ("  acces lent%s : %s %u ms, %s", veille_est_ecran () ? " sur le fil de l'ecran" : "", quoi, ms, chemin);
+}
+
 // Run 20 : la Vita s'est verrouillée pendant un long run, écran noir et app
 // figée. Ce thread empêche la mise en veille et l'extinction de l'écran.
 static void *
@@ -988,6 +1196,7 @@ main (void)
 	SceCtrlData pad;
 
 	g_t0 = now_ms ();
+	vita_fs_lent = acces_lent;
 	mkdir (VITA_APP_DIR, 0777);
 	run.argc = vita_read_app (line, sizeof (line), argv, 32);
 	run.argv = argv;
@@ -1011,6 +1220,7 @@ main (void)
 	pthread_join (thread, NULL);
 	probe_log ("fin : code %d. Appuie sur une touche pour quitter (sortie seule dans 30 s).", run.rv);
 	pinvoke_report ();
+	probe_log_flush ();
 	if (g_log_file)
 		fclose (g_log_file);
 	g_log_file = NULL;
@@ -1038,6 +1248,7 @@ main (int argc, char **argv)
 		return 1;
 	}
 	int rv = probe_run (argc, argv);
+	probe_log_flush ();
 	if (g_log_file)
 		fclose (g_log_file);
 	fflush (stdout);

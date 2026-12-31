@@ -1,0 +1,51 @@
+From 30d13d4be8d6ccc921dc0af62dfdfe829b9a61d7 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@localhost>
+Date: Tue, 29 Dec 2026 17:41:40 +0000
+Subject: [PATCH] =?UTF-8?q?jit=20:=20dire=20=C3=A0=20l'h=C3=B4te=20quelles?=
+ =?UTF-8?q?=20m=C3=A9thodes=20=C3=A9chappent=20=C3=A0=20l'AOT?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+L'hôte note chaque méthode compilée par le JIT et sa durée (mono_jit_vita_set_note),
+pour compléter les profils AOT depuis la console, où le GPU en demande d'autres que
+sous qemu.
+---
+ src/mono/mono/mini/mini.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/mono/mono/mini/mini.c b/src/mono/mono/mini/mini.c
+index 32fe60b..23493f7 100644
+--- a/src/mono/mono/mini/mini.c
++++ b/src/mono/mono/mini/mini.c
+@@ -4238,6 +4238,18 @@ mono_update_jit_stats (MonoCompile *cfg)
+ 	mono_jit_stats.code_reallocs += cfg->stat_code_reallocs;
+ }
+ 
++/*
++ * PS Vita: tells the host which methods the AOT code did not cover, and what compiling each
++ * one cost (in mono_time_track units, 100ns ticks), so that the AOT profiles can be completed.
++ */
++static void (*vita_note_jit) (MonoMethod *method, gint64 time);
++
++void
++mono_jit_vita_set_note (void (*note) (MonoMethod *method, gint64 time))
++{
++	vita_note_jit = note;
++}
++
+ /*
+  * mono_jit_compile_method_inner:
+  *
+@@ -4261,6 +4273,8 @@ mono_jit_compile_method_inner (MonoMethod *method, int opt, MonoError *error)
+ 	gint64 jit_time = 0;
+ 	mono_time_track_end (&jit_time, start);
+ 	UnlockedAdd64 (&mono_jit_stats.jit_time, jit_time);
++	if (vita_note_jit)
++		vita_note_jit (method, jit_time);
+ 
+ 	prof_method = cfg->method;
+ 
+-- 
+2.43.0
+

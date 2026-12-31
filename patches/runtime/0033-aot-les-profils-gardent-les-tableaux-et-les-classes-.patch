@@ -1,0 +1,139 @@
+From dcac3e229abcdb56e986e2ca80d43003880ccebc Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@localhost>
+Date: Tue, 29 Dec 2026 17:56:48 +0000
+Subject: [PATCH] =?UTF-8?q?aot=20:=20les=20profils=20gardent=20les=20table?=
+ =?UTF-8?q?aux=20et=20les=20classes=20imbriqu=C3=A9es=20sur=20plusieurs=20?=
+ =?UTF-8?q?niveaux?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Une instance sur un tableau (Dictionary<string, (byte[], X)>) disparaissait du profil, et
+d'une classe imbriquée deux fois (la machine à états d'une lambda async) il ne restait que
+le dernier parent : elle n'était plus retrouvée. Le JIT les compilait à chaque lancement.
+---
+ src/mono/mono/mini/aot-compiler.c | 20 ++++++++++++++++----
+ src/mono/mono/profiler/aot.c      | 29 ++++++++++++++++++++---------
+ 2 files changed, 36 insertions(+), 13 deletions(-)
+
+diff --git a/src/mono/mono/mini/aot-compiler.c b/src/mono/mono/mini/aot-compiler.c
+index 3c80f3b..2357111 100644
+--- a/src/mono/mono/mini/aot-compiler.c
++++ b/src/mono/mono/mini/aot-compiler.c
+@@ -151,6 +151,7 @@ struct ClassProfileData {
+ 	ImageProfileData *image;
+ 	char *ns, *name;
+ 	GInstProfileData *inst;
++	ClassProfileData *elem; /* the element of an array, which has none of the above */
+ 	MonoClass *klass;
+ };
+ 
+@@ -13635,13 +13636,15 @@ load_profile_file (MonoAotCompile *acfg, char *filename)
+ 				g_hash_table_insert (data->classes, GINT_TO_POINTER (id), cdata);
+ 				break;
+ 			}
+-#if 0
+ 			case MONO_TYPE_SZARRAY: {
+ 				int elem_id = profread_int (infile);
+-				// FIXME:
++
++				ClassProfileData *cdata = g_new0 (ClassProfileData, 1);
++				cdata->elem = (ClassProfileData*)g_hash_table_lookup (data->classes, GINT_TO_POINTER (elem_id));
++				g_assert (cdata->elem);
++				g_hash_table_insert (data->classes, GINT_TO_POINTER (id), cdata);
+ 				break;
+ 			}
+-#endif
+ 			default:
+ 				g_assert_not_reached ();
+ 				break;
+@@ -13712,6 +13715,13 @@ resolve_class (ClassProfileData *cdata)
+ 	ERROR_DECL (error);
+ 	MonoClass *klass;
+ 
++	if (cdata->elem) {
++		resolve_class (cdata->elem);
++		if (cdata->elem->klass && !cdata->klass)
++			cdata->klass = mono_class_create_array (cdata->elem->klass, 1);
++		return;
++	}
++
+ 	if (!cdata->image->image)
+ 		return;
+ 
+@@ -13798,7 +13808,7 @@ resolve_profile_data (MonoAotCompile *acfg, ProfileData *data, MonoAssembly* cur
+ 	while (g_hash_table_iter_next (&iter, &key, &value)) {
+ 		ClassProfileData *cdata = (ClassProfileData*)value;
+ 
+-		if (!cdata->image->image) {
++		if (!cdata->elem && !cdata->image->image) {
+ 			if (acfg->aot_opts.verbose)
+ 				printf ("Unable to load class '%s.%s' because its image '%s' is not loaded.\n", cdata->ns, cdata->name, cdata->image->name);
+ 			continue;
+@@ -13890,6 +13900,8 @@ inst_references_image (MonoGenericInst *inst, MonoImage *image)
+ 		MonoClass *k = mono_class_from_mono_type_internal (inst->type_argv [i]);
+ 		if (m_class_get_image (k) == image)
+ 			return TRUE;
++		while (m_class_get_rank (k))
++			k = m_class_get_element_class (k);
+ 		if (mono_class_is_ginst (k)) {
+ 			MonoGenericInst *kinst = mono_class_get_context (k)->class_inst;
+ 			if (inst_references_image (kinst, image))
+diff --git a/src/mono/mono/profiler/aot.c b/src/mono/mono/profiler/aot.c
+index 1433402..d31acd1 100644
+--- a/src/mono/mono/profiler/aot.c
++++ b/src/mono/mono/profiler/aot.c
+@@ -486,18 +486,22 @@ static int
+ add_type (MonoProfiler *prof, MonoType *type)
+ {
+ 	switch (type->type) {
+-#if 0
+ 	case MONO_TYPE_SZARRAY: {
++		/* An instance over an array (List<byte[]>) is recorded as well, instead of being dropped */
++		MonoClass *klass = mono_class_from_mono_type_internal (type);
++		int id = GPOINTER_TO_INT (g_hash_table_lookup (prof->classes, klass));
++		if (id)
++			return id - 1;
+ 		int eid = add_type (prof, m_class_get_byval_arg (m_type_data_get_klass_unchecked (type)));
+ 		if (eid == -1)
+ 			return -1;
+-		int id = prof->id ++;
++		id = prof->id ++;
+ 		emit_record (prof, AOTPROF_RECORD_TYPE, id);
+ 		emit_byte (prof, MONO_TYPE_SZARRAY);
+-		emit_int32 (prof, id);
++		emit_int32 (prof, eid);
++		g_hash_table_insert (prof->classes, klass, GINT_TO_POINTER (id + 1));
+ 		return id;
+ 	}
+-#endif
+ 	case MONO_TYPE_BOOLEAN:
+ 	case MONO_TYPE_CHAR:
+ 	case MONO_TYPE_I1:
+@@ -570,11 +574,18 @@ add_class (MonoProfiler *prof, MonoClass *klass)
+ 			return -1;
+ 	}
+ 
+-	MonoClass *klass_nested_in = mono_class_get_nesting_type (klass);
+-	if (klass_nested_in)
+-		name = g_strdup_printf ("%s.%s/%s", m_class_get_name_space (klass_nested_in), m_class_get_name (klass_nested_in), m_class_get_name (klass));
+-	else
+-		name = g_strdup_printf ("%s.%s", m_class_get_name_space (klass), m_class_get_name (klass));
++	/* Every level counts: a state machine is often nested in a closure, itself nested */
++	name = g_strdup (m_class_get_name (klass));
++	MonoClass *outer = klass;
++	for (MonoClass *k = mono_class_get_nesting_type (klass); k; k = mono_class_get_nesting_type (k)) {
++		char *full = g_strdup_printf ("%s/%s", m_class_get_name (k), name);
++		g_free (name);
++		name = full;
++		outer = k;
++	}
++	char *with_ns = g_strdup_printf ("%s.%s", m_class_get_name_space (outer), name);
++	g_free (name);
++	name = with_ns;
+ 
+ 	id = prof->id ++;
+ 	emit_record (prof, AOTPROF_RECORD_TYPE, id);
+-- 
+2.43.0
+

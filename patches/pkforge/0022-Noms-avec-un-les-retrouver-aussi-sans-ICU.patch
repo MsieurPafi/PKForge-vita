@@ -1,0 +1,47 @@
+From f86385ae5eb0746c8aaab1e49c4657fbd88f84af Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 17:16:02 +0000
+Subject: [PATCH 22/23] =?UTF-8?q?Noms=20avec=20un=20=C3=A9=20:=20les=20ret?=
+ =?UTF-8?q?rouver=20aussi=20sans=20ICU?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sur la Vita, Normalize ne sépare pas les accents : « Poké Ball » n'avait ni icône
+ni description.
+---
+ src/PKForge.Domain/DexFacts.cs   | 3 ++-
+ src/PKForge.Domain/SpritePack.cs | 3 ++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/PKForge.Domain/DexFacts.cs b/src/PKForge.Domain/DexFacts.cs
+index 2475906..82d39bc 100644
+--- a/src/PKForge.Domain/DexFacts.cs
++++ b/src/PKForge.Domain/DexFacts.cs
+@@ -111,7 +111,8 @@ public static class DexFacts
+     /// <summary>Lower-case ASCII letters and digits only ("Poké Ball" → "pokeball"); the build script mirrors it.</summary>
+     public static string NormalizeName(string name)
+     {
+-        var folded = name.Normalize(NormalizationForm.FormKD);
++        // é by hand: without ICU (invariant globalization), Normalize leaves the text as it is.
++        var folded = name.Replace('\u00e9', 'e').Normalize(NormalizationForm.FormKD);
+         var sb = new StringBuilder(folded.Length);
+         foreach (var ch in folded)
+             if (char.IsAscii(ch) && char.IsLetterOrDigit(ch))
+diff --git a/src/PKForge.Domain/SpritePack.cs b/src/PKForge.Domain/SpritePack.cs
+index 64b025c..baa8483 100644
+--- a/src/PKForge.Domain/SpritePack.cs
++++ b/src/PKForge.Domain/SpritePack.cs
+@@ -46,7 +46,8 @@ public static class SpritePack
+     public static string ItemSlug(string itemName)
+     {
+         ArgumentNullException.ThrowIfNull(itemName);
+-        var folded = itemName.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
++        // é by hand: without ICU (invariant globalization), Normalize leaves the text as it is.
++        var folded = itemName.ToLowerInvariant().Replace('\u00e9', 'e').Replace('\u00c9', 'e').Normalize(System.Text.NormalizationForm.FormD);
+         var sb = new System.Text.StringBuilder(folded.Length);
+         foreach (var ch in folded)
+         {
+-- 
+2.43.0
+

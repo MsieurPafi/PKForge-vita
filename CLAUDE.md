@@ -25,7 +25,7 @@ Le probe est terminé : le Mono de .NET 10 exécute PKHeX.Core et le cœur de PK
    - Le runtime est au commit exact du runtime pack `Microsoft.NETCore.App.Runtime.Mono.android-arm` choisi. CoreLib et runtime natif doivent impérativement venir du même commit.
    - PKHeX est le fork `sofianeelhor/PKForge-PKHeX`, et ALM est `santacrab2/PKHeX-Plugins`, tous deux au commit épinglé par le sous-module PKForge (`external/PKForge`). Jamais `kwsch/PKHeX`.
    - Aucune mise à jour sans une entrée dans `DECISIONS.md`.
-4. **Jamais de modification directe dans `external/`.** Chaque changement devient un patch numéroté dans `patches/runtime/`, `patches/skia/` ou `patches/pkforge/` (`git format-patch`), et les scripts de build les appliquent sur un checkout propre.
+4. **Jamais de modification directe dans `external/`.** Chaque changement devient un patch numéroté dans `patches/runtime/`, `patches/skia/`, `patches/pkforge/` ou `patches/pkhex/` (`git format-patch`), et les scripts de build les appliquent sur un checkout propre.
 5. **Avant de patcher le runtime**, cherche comment les cibles wasi, android et ios règlent le même problème dans le code de dotnet/runtime, puis regarde `Duro02/vita-mono-port` et la checklist de `PLAN.md` §3.1. Réutilise avant d'inventer. Attention : vita-mono-port n'a pas encore validé sa batterie sur console, ses correctifs sont des pistes, pas des preuves.
 6. **Stubs bruyants.** Une fonction native non implémentée retourne une erreur (`-1` / `ENOSYS`) et logue une fois son nom. Jamais de no-op silencieux.
 7. **Confirme les noms d'API** (embedding Mono, PKHeX) dans les sources du commit épinglé avant de les utiliser. Le plan donne des noms indicatifs, ils ont pu évoluer.
@@ -60,8 +60,14 @@ Ils sont à créer au fil des phases 0 et 1. Chacun doit être idempotent, écho
 - `tools/build-aot.sh` — AOT : compile la BCL et les apps en objets ARM à lier dans l'eboot, avec les profils `managed/<App>/<App>.aotprofile`.
 - `tools/g0-arm.sh` — G0-ARM : la config Vita sous `qemu-arm`, en interpréteur, JIT ou AOT, et la capture des profils AOT.
 - `tools/echantillons.py` — range par fonction les échantillons du fil principal (`PKPROBE_SAMPLE`, machine de dev et `qemu-arm`).
+- `tools/piles.py` — quel code appelle ce qui coûte : échantillons avec piles (`PKPROBE_SAMPLE_PILES=1`), sous `qemu-arm`.
+- `tools/chauffe.py` — la liste de méthodes à préparer au lancement (D47), depuis des runs `qemu-arm`. Facultatif : la console apprend la sienne.
 - `tools/pack-dll.sh` — compresse les .dll à envoyer en LZ4 (D28). Appelé par `tools/build-host.sh` ; LZ4 vient de `tools/fetch-lz4.sh`.
+- `tools/fetch-miniaudio.sh` — sources de miniaudio et de stb_vorbis, à une version figée, pour les sons (D45). Appelé par `tools/build-host.sh`.
+- `tools/fetch-cris.sh` — les cris de PokeAPI (environ 29 Mo), regroupés dans `cris.pak` (D45). Facultatif, à lancer avant `tools/build-host.sh`.
+- `tools/fetch-pmd.sh` — les portraits et animations de PMDCollab pour le Poképark (environ 93 Mo), regroupés dans `pmd.pak` (D50). Facultatif, à lancer avant `tools/build-host.sh`.
 - `tools/pack-assets.py` — regroupe les ressources de PKForge dans `assets.pak`. Appelé par `tools/appdata.sh`.
+- `tools/item-icons.py` — les icônes des objets, prises dans PKHeX et nommées comme PKForge les cherche. Appelé par `tools/appdata.sh`.
 - `tools/deploy.sh` — envoie l'eboot et `build/vita/app/` sur la console par vitacompanion, puis lance l'app.
 - `tools/udplog.sh` — écoute les logs UDP de la console.
 - `tools/fetch-skia.sh` — piste UI : sources de `mono/skia` au commit de SkiaSharp 3.116.1 dans `external/skia`, puis `patches/skia/` (D23).

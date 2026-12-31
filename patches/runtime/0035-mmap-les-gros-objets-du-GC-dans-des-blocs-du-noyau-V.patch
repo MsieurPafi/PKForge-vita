@@ -1,0 +1,146 @@
+From 8e8b8a304acd0e09718e6bf615d14561d18d3a7c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 16:21:38 +0000
+Subject: [PATCH] mmap : les gros objets du GC dans des blocs du noyau (Vita)
+
+Au run 72, une save de 3,2 Mo ne trouvait plus de place dans un tas qui avait 47 Mo libres,
+mais aucun trou assez grand. Un bloc du noyau n'a pas besoin de pages voisines.
+---
+ src/mono/mono/utils/mono-mmap-vita.c | 100 ++++++++++++++++++++++++++-
+ 1 file changed, 97 insertions(+), 3 deletions(-)
+
+diff --git a/src/mono/mono/utils/mono-mmap-vita.c b/src/mono/mono/utils/mono-mmap-vita.c
+index 95e68c6..dbb2eb4 100644
+--- a/src/mono/mono/utils/mono-mmap-vita.c
++++ b/src/mono/mono/utils/mono-mmap-vita.c
+@@ -438,6 +438,100 @@ mono_vita_jit_stats (size_t *size, size_t *used, size_t *peak)
+ /* API mono_valloc                                                      */
+ /* ------------------------------------------------------------------ */
+ 
++/* ------------------------------------------------------------------ */
++/* Gros objets du GC, hors du tas newlib                               */
++/* ------------------------------------------------------------------ */
++
++/*
++ * Le tas newlib a une taille fixe et se morcelle : au run 72, 47 Mo y étaient libres sans un
++ * seul trou de 3,2 Mo, la taille d'une save. Un bloc du noyau est fait de pages de 4 Ko prises
++ * n'importe où : il réussit tant qu'il reste assez de mémoire, et la rend en entier.
++ * VITA_GROS_MARGE reste aux bibliothèques de Sony (pilote, clavier, son).
++ */
++#define VITA_GROS_MIN (256 * 1024)
++#define VITA_GROS_MARGE (12 * 1024 * 1024)
++#define VITA_GROS_MAX 64
++
++static pthread_mutex_t gros_lock = PTHREAD_MUTEX_INITIALIZER;
++static struct { void *base; SceUID uid; size_t length; } gros [VITA_GROS_MAX];
++static size_t gros_octets;
++
++size_t
++mono_vita_gros_octets (void)
++{
++	return gros_octets;
++}
++
++static void*
++gros_alloc (size_t length, size_t marge)
++{
++	void *res = NULL;
++	SceKernelFreeMemorySizeInfo info;
++	size_t taille = (length + VITA_PAGE_SIZE - 1) & ~(size_t)(VITA_PAGE_SIZE - 1);
++
++	memset (&info, 0, sizeof (info));
++	info.size = sizeof (info);
++	if (sceKernelGetFreeMemorySize (&info) < 0 || (size_t)info.size_user < taille + marge)
++		return NULL;
++
++	pthread_mutex_lock (&gros_lock);
++	for (int i = 0; i < VITA_GROS_MAX; i++) {
++		if (gros [i].base)
++			continue;
++		SceUID uid = sceKernelAllocMemBlock ("mono_gros", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, taille, NULL);
++		if (uid < 0)
++			break;
++		if (sceKernelGetMemBlockBase (uid, &res) < 0 || !res) {
++			sceKernelFreeMemBlock (uid);
++			res = NULL;
++			break;
++		}
++		gros [i].base = res;
++		gros [i].uid = uid;
++		gros [i].length = taille;
++		gros_octets += taille;
++		break;
++	}
++	pthread_mutex_unlock (&gros_lock);
++	return res;
++}
++
++/* Vrai si le bloc venait du noyau ; il est alors rendu. */
++static gboolean
++gros_free (void *addr)
++{
++	gboolean trouve = FALSE;
++
++	pthread_mutex_lock (&gros_lock);
++	for (int i = 0; i < VITA_GROS_MAX && !trouve; i++) {
++		if (gros [i].base != addr)
++			continue;
++		sceKernelFreeMemBlock (gros [i].uid);
++		gros_octets -= gros [i].length;
++		gros [i].base = NULL;
++		trouve = TRUE;
++	}
++	pthread_mutex_unlock (&gros_lock);
++	return trouve;
++}
++
++/* Les gros objets d'abord au noyau, et dans le tas s'il n'a plus assez de marge ; un tas qui
++ * refuse se rabat une dernière fois sur le noyau, avec une marge réduite. */
++static void*
++tas_alloc (size_t alignment, size_t length, MonoMemAccountType type)
++{
++	void *res = NULL;
++	gboolean gros_objet = type == MONO_MEM_ACCOUNT_SGEN_LOS && length >= VITA_GROS_MIN && alignment <= VITA_PAGE_SIZE;
++
++	if (gros_objet)
++		res = gros_alloc (length, VITA_GROS_MARGE);
++	if (!res)
++		res = memalign (alignment, length);
++	if (!res && gros_objet)
++		res = gros_alloc (length, VITA_GROS_MARGE / 3);
++	return res;
++}
++
+ void*
+ mono_valloc (void *addr, size_t length, int flags, MonoMemAccountType type)
+ {
+@@ -454,7 +548,7 @@ mono_valloc (void *addr, size_t length, int flags, MonoMemAccountType type)
+ 		/* addr n'est qu'un indice de placement (codeman) : ignoré. */
+ 		res = arena_alloc (length);
+ 	} else {
+-		res = memalign (VITA_PAGE_SIZE, length);
++		res = tas_alloc (VITA_PAGE_SIZE, length, type);
+ 		if (res && !(flags & MONO_MMAP_NOZERO))
+ 			memset (res, 0, length);
+ 	}
+@@ -475,7 +569,7 @@ mono_valloc_aligned (size_t size, size_t alignment, int flags, MonoMemAccountTyp
+ 	}
+ 	if (!mono_valloc_can_alloc (size))
+ 		return NULL;
+-	res = memalign (alignment, size);
++	res = tas_alloc (alignment, size, type);
+ 	if (res && !(flags & MONO_MMAP_NOZERO))
+ 		memset (res, 0, size);
+ 	if (res)
+@@ -488,7 +582,7 @@ mono_vfree (void *addr, size_t length, MonoMemAccountType type)
+ {
+ 	if (mono_vita_jit_contains (addr))
+ 		arena_free (addr, length);
+-	else
++	else if (length < VITA_GROS_MIN || !gros_free (addr))
+ 		free (addr); /* toujours un bloc entier rendu par memalign */
+ 	mono_account_mem (type, -(ssize_t)length);
+ 	return 0;
+-- 
+2.43.0
+

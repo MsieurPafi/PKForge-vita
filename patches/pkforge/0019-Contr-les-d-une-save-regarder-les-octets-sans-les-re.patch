@@ -1,0 +1,167 @@
+From 2f3ef0103cbf7730d4bfd2690fc3735d225656eb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 16:17:29 +0000
+Subject: [PATCH] =?UTF-8?q?Contr=C3=B4les=20d'une=20save=20:=20regarder=20?=
+ =?UTF-8?q?les=20octets=20sans=20les=20recopier?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Reconnaître un hack demandait jusqu'à sept copies du fichier entier par relecture,
+et une sauvegarde le relit cinq fois : sur Écarlate (3 Mo), des ramassages en série.
+---
+ src/PKForge.Engine/Quetzal/QuetzalFormat.cs  |  2 +-
+ src/PKForge.Engine/RetroArchSaveContainer.cs |  3 +++
+ src/PKForge.Engine/SaveEngine.cs             | 10 +++++-----
+ src/PKForge.Engine/SaveParser.cs             |  9 +++++----
+ src/PKForge.Engine/SramPadding.cs            |  3 +++
+ src/PKForge.Engine/WriteSafety.cs            |  2 +-
+ 6 files changed, 18 insertions(+), 11 deletions(-)
+
+diff --git a/src/PKForge.Engine/Quetzal/QuetzalFormat.cs b/src/PKForge.Engine/Quetzal/QuetzalFormat.cs
+index 7eb736b..9fb5926 100644
+--- a/src/PKForge.Engine/Quetzal/QuetzalFormat.cs
++++ b/src/PKForge.Engine/Quetzal/QuetzalFormat.cs
+@@ -101,7 +101,7 @@ internal static class QuetzalFormat
+     /// trimmed first, exactly as the session does.</summary>
+     internal static bool LooksLike(ReadOnlySpan<byte> data)
+     {
+-        var payload = data.Length == FileSize ? data : SramPadding.Trim(data.ToArray());
++        var payload = data.Length == FileSize ? data : SramPadding.Trim(data);
+         if (payload.Length != FileSize) return false;
+         if (!TryGetNewestSlot(payload, out var sections)) return false;
+         var count = PartyCount(payload, sections);
+diff --git a/src/PKForge.Engine/RetroArchSaveContainer.cs b/src/PKForge.Engine/RetroArchSaveContainer.cs
+index bd4ab0d..c60fc6c 100644
+--- a/src/PKForge.Engine/RetroArchSaveContainer.cs
++++ b/src/PKForge.Engine/RetroArchSaveContainer.cs
+@@ -14,6 +14,9 @@ internal static class RetroArchSaveContainer
+     private static ReadOnlySpan<byte> Magic => "#RZIPv\x01#"u8;
+     internal static bool IsCompressed(ReadOnlySpan<byte> bytes) => bytes.StartsWith("#RZIP"u8);
+ 
++    /// <summary>The decoded payload for a check that only reads it: a plain file is not copied.</summary>
++    internal static ReadOnlySpan<byte> View(ReadOnlySpan<byte> bytes) => IsCompressed(bytes) ? Decode(bytes) : bytes;
++
+     internal static byte[] Decode(ReadOnlySpan<byte> bytes)
+     {
+         if (!IsCompressed(bytes)) return bytes.ToArray();
+diff --git a/src/PKForge.Engine/SaveEngine.cs b/src/PKForge.Engine/SaveEngine.cs
+index 848a9e1..09754e9 100644
+--- a/src/PKForge.Engine/SaveEngine.cs
++++ b/src/PKForge.Engine/SaveEngine.cs
+@@ -26,7 +26,7 @@ public sealed class SaveEngine : IFormatAwareSaveEngine
+     public ISaveEngineSession OpenSession(ReadOnlyMemory<byte> bytes, string? displayName, SaveFormat format)
+     {
+         if (format == SaveFormat.Auto) return OpenSession(bytes, displayName);
+-        var route = SaveParser.HackRoute(RetroArchSaveContainer.Decode(bytes.Span));
++        var route = SaveParser.HackRoute(RetroArchSaveContainer.View(bytes.Span));
+         if (format == SaveFormat.Standard && route is null)
+             return Attach(new SaveEngineSession(bytes, displayName));
+         if (route == format)
+@@ -89,7 +89,7 @@ public sealed class SaveEngine : IFormatAwareSaveEngine
+ 
+     public SaveSnapshot Open(ReadOnlyMemory<byte> bytes, string? displayName = null)
+     {
+-        if (SaveParser.HackRoute(RetroArchSaveContainer.Decode(bytes.Span)) is { } route)
++        if (SaveParser.HackRoute(RetroArchSaveContainer.View(bytes.Span)) is { } route)
+             return OpenHack(route, bytes, displayName).Snapshot;
+         if (!SaveParser.TryGetSaveFile(bytes.ToArray(), out var save) || save is null)
+             throw SaveParser.NotReadable(bytes.Span);
+@@ -111,7 +111,7 @@ public sealed class SaveEngine : IFormatAwareSaveEngine
+ 
+     public ISaveEngineSession OpenSession(ReadOnlyMemory<byte> bytes, string? displayName = null)
+     {
+-        if (SaveParser.HackRoute(RetroArchSaveContainer.Decode(bytes.Span)) is { } route)
++        if (SaveParser.HackRoute(RetroArchSaveContainer.View(bytes.Span)) is { } route)
+             return OpenHack(route, bytes, displayName);
+         return Attach(new SaveEngineSession(bytes, displayName));
+     }
+@@ -143,7 +143,7 @@ public sealed class SaveEngine : IFormatAwareSaveEngine
+         // they ride in) must clear the romhack routes before the stock parser runs.
+         try
+         {
+-            var decoded = RetroArchSaveContainer.Decode(bytes.Span);
++            var decoded = RetroArchSaveContainer.View(bytes.Span);
+             if (SaveParser.HackRoute(decoded) is not null) return true;
+             return SaveParser.TryGetSaveFile(bytes.ToArray(), out _);
+         }
+@@ -365,7 +365,7 @@ public sealed class SaveEngine : IFormatAwareSaveEngine
+                 return new SaveDescription(fireRed.GameNames[0], 3, trainer.Name, fireRed.PlayTimeText(), TrainerId: trainer.TID, Dex: NationalDexReader.FromSession(fireRed));
+             }
+         }
+-        if (!SaveParser.TryGetSaveFile(raw, out var save) || save is null)
++        if (!SaveParser.TryGetSaveFile(raw.ToArray(), out var save) || save is null)
+             return null;
+         // The trainer ID tells two playthroughs under one name apart (the Saves list groups by it).
+         return Describe(raw, save) with { TrainerId = save.TID16, Dex = NationalDexReader.FromSave(save) };
+diff --git a/src/PKForge.Engine/SaveParser.cs b/src/PKForge.Engine/SaveParser.cs
+index c5c4b8b..266fdd9 100644
+--- a/src/PKForge.Engine/SaveParser.cs
++++ b/src/PKForge.Engine/SaveParser.cs
+@@ -18,7 +18,8 @@ internal static class SaveParser
+ 
+     internal static bool TryGetSaveFile(byte[] data, out SaveFile? save)
+     {
+-        data = RetroArchSaveContainer.Decode(data);
++        // Every caller hands over a scratch copy, so a plain file needs no other one.
++        if (RetroArchSaveContainer.IsCompressed(data)) data = RetroArchSaveContainer.Decode(data);
+         if (SaveUtil.TryGetSaveFile(data, out save))
+             return true;
+ 
+@@ -244,7 +245,7 @@ internal static class SaveParser
+     {
+         if (data.Length < RechargedYellow.RechargedYellowFormat.FileSize)
+             return false;
+-        var payload = SramPadding.Trim(data.ToArray());
++        var payload = SramPadding.Trim(data);
+         return RechargedYellow.RechargedYellowFormat.LooksLike(payload);
+     }
+ 
+@@ -282,7 +283,7 @@ internal static class SaveParser
+     {
+         if (data.Length < Expansion.ExpansionFormat.FileSize)
+             return false;
+-        var payload = SramPadding.Trim(data.ToArray());
++        var payload = SramPadding.Trim(data);
+         return Expansion.ExpansionFormat.LooksLike(payload) is not null || Exceeded.ExceededFormat.Matches(payload);
+     }
+ 
+@@ -315,7 +316,7 @@ internal static class SaveParser
+     {
+         if (data.Length < FireRedHacks.FireRedHackFormat.FileSize)
+             return null;
+-        return FireRedHacks.FireRedHackFormat.Identify(SramPadding.Trim(data.ToArray())) switch
++        return FireRedHacks.FireRedHackFormat.Identify(SramPadding.Trim(data)) switch
+         {
+             FireRedHacks.FireRedHackGame.FireRedExtended => SaveFormat.FireRedExtended,
+             FireRedHacks.FireRedHackGame.CrystalAdvanceRedux or FireRedHacks.FireRedHackGame.CrystalAdvanceReduxExpanded => SaveFormat.CrystalAdvanceRedux,
+diff --git a/src/PKForge.Engine/SramPadding.cs b/src/PKForge.Engine/SramPadding.cs
+index 0b77f86..b455bcd 100644
+--- a/src/PKForge.Engine/SramPadding.cs
++++ b/src/PKForge.Engine/SramPadding.cs
+@@ -31,6 +31,9 @@ internal static class SramPadding
+         return paddingLength == 0 ? data : data[..^paddingLength];
+     }
+ 
++    /// <summary>The same payload as a view of the bytes, for a check that only reads them.</summary>
++    internal static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> data) => data[..^PaddingLength(data)];
++
+     /// <summary>
+     /// mGBA stores a real-time-clock cartridge's RTC state as 16 bytes appended to the flash
+     /// dump (Unbound, Emerald and Ruby/Sapphire carry an RTC). Unlike padding it is live
+diff --git a/src/PKForge.Engine/WriteSafety.cs b/src/PKForge.Engine/WriteSafety.cs
+index 8f830af..44b8d3b 100644
+--- a/src/PKForge.Engine/WriteSafety.cs
++++ b/src/PKForge.Engine/WriteSafety.cs
+@@ -30,7 +30,7 @@ internal static class WriteSafety
+ 
+     private static Parsed? Parse(ReadOnlyMemory<byte> bytes)
+     {
+-        var decoded = RetroArchSaveContainer.Decode(bytes.Span);
++        var decoded = RetroArchSaveContainer.View(bytes.Span);
+         if (SaveParser.IsPokemonBoundlessBlack2(decoded))
+         {
+             var session = new BoundlessBlack2.BoundlessBlack2EngineSession(bytes);
+-- 
+2.43.0
+
