@@ -268,7 +268,7 @@ Au treizième essai, l'épreuve repasse avec 17 Mo libres au plus bas (0 au douz
 Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, les adaptations de PkProbe, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
 
 ```
-# https://github.com/MsieurPafi/dn2cpp, branche vita, commit ac8f2e93 (contient le patch de Radical et tous nos correctifs), .NET 11
+# https://github.com/MsieurPafi/dn2cpp, branche vita, commit 6ab5907a (contient le patch de Radical et tous nos correctifs), .NET 11
 dotnet dn2cpp.dll PkProbe.dll -r PKHeX.Core.dll -r PKForge.Engine.dll -r PKForge.Domain.dll \
   -r PKHeX.Core.AutoMod.dll --auto-ref -o gen
 # Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll). À remplacer

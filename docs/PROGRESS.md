@@ -5,7 +5,7 @@
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour la soirée. Paquet `pkdnapp14`, deux lancements.
 - **App avec écran :** `R1: OK`, code 0, 80,9 s, aucune erreur, captures normales. Première version faite avec le fork à tourner avec son écran. Première image à 4,6 s, curseur 46 ms en moyenne, 1,2 s la première fois. 15 Mo libres au plus bas : l'épreuve 4 en demande 20.
 - **Épreuve 2 :** OK de nouveau, 194,6 s, saves identiques à .NET, originaux intacts. 17 Mo libres au plus bas, contre 0 au douzième essai.
-- **Ménage :** `dn2cpp-gros-objets-v10`, à passer en commit dans le fork.
+- **Ménage :** dans le fork, commits 29013a16 et 6ab5907a. 6ab5907a corrige un cas de plus que le paquet essayé (mémoire refusée pour un en-tête) : vérifié sous `qemu-arm` à 84 et 74 Mo, pas encore sur console.
 - **Reste :** la même épreuve sous Mono, puis la conversion de la v1 figée. Six essais comptés sur les dix que permet l'examen (depuis le huitième).
 
 ```
