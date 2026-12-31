@@ -1,5 +1,20 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : neuvième essai console, plus de gel (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp9`.
+- **Résultat :** `R1: OK`, code 0, 83 s, aucune erreur ni refus du noyau. Polices en mémoire et types des dossiers confirmés.
+- **Reste :** premier curseur 1,4 s, ajout d'un objet 0,7 s. 24 Mo libres à la fin.
+
+```
+[  58992.1]   1 images ensuite, moyenne : 377.8 ms = mise en page 0.8 + positions 3.5 + toiles 23.7 + dessin 340.8 + affichage 9.0
+[  60616.4] Pokedex : espece choisie apres 1133 ms
+[  74589.4] evolution : faite (Bulbasaur evolved into Ivysaur!)
+[  81612.9] R1: OK
+[  83395.8] fin : code 0
+[  83400.1] memoire : libre principale 24.0 Mo, CDRAM 57.0 Mo, PHYCONT 6.0 Mo ; tas GC 57.8 Mo dont 14.2 libres ; malloc 22.7 Mo (a la fin)
+```
+
 ## 31/12/2026 — dn2cpp : huitième essai console, `R1: OK` (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp8`.

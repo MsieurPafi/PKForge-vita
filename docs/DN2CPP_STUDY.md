@@ -211,7 +211,8 @@ Ce qu'il a fallu en plus des tests :
   - **Gel de 20,9 s à l'ouverture de la création, cause lue dans la pile du fil de l'écran :** FreeType lit la police par `pread`, deux octets à la fois. Skia ouvre une police par mmap, que notre shim refuse, puis garde un flux sur le fichier. Correctif dans `app/systeme.cpp` : le fichier est lu une fois en mémoire. L'app Mono a le même code.
   - **Liste des espèces prête environ 17 s après ce gel :** `PokedexPicker` liste le dossier des icônes, et .NET interroge chaque fichier parce que dn2cpp ne donne pas leur type. Correctif : `vita-dossiers.patch`, comme `patches/runtime/0027` pour Mono.
   - **La minute affichée pour le choix de l'espèce est surtout un défaut du scénario** : il rappuyait jusqu'à sa limite de 60 s, y compris sous .NET sur PC. Corrigé dans `app/app.patch`, 0,6 s sur PC.
-  - Ces trois corrections n'ont pas encore été essayées sur console.
+- **Neuvième essai console (31/12/2026, un lancement) : `R1: OK`, code 0, corrections confirmées.** Ouverture de la création : 0,08 s puis une image de 0,38 s (20,9 s avant). Espèce choisie en 1,1 s. Scénario en 83 s, 24 Mo libres à la fin (32 avant : les polices occupent environ 18 Mo, dont un fichier chargé trois fois).
+  - **Reste lent :** premier déplacement du curseur 1,4 s, ajout d'un objet 0,7 s, première ouverture de Tools 0,7 s. Première image 0,4 s plus tard qu'avant, le temps de lire les polices.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 
