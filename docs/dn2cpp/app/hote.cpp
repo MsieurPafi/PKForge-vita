@@ -16,6 +16,14 @@ void dn2cpp_sched_pump();
 extern "C" {
 void probe_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 struct PinvokeEntry { const char* name; void* fn; };
+// Sons (son.c), sur PC aussi : le mélange y avance au même rythme, sans carte son.
+int32_t pkh_sound_open(const uint16_t* chemin, int32_t n);
+int32_t pkh_sound_play(int32_t son, int32_t marche);
+void pkh_sound_volume(int32_t son, float volume);
+int32_t pkh_sound_state(int32_t son);
+int32_t pkh_sound_position(int32_t son);
+void pkh_sound_seek(int32_t son, int32_t ms);
+void pkh_sound_close(int32_t son);
 #ifdef __vita__
 extern const PinvokeEntry probe_skiasharp_table[];
 void record_begin(void* surface, void* canvas);
@@ -48,6 +56,7 @@ void pkh_keyboard_close(void);
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <EGL/eglplatform.h>
 #include <gpu_es4/psp2_pvr_hint.h>
 
@@ -139,6 +148,27 @@ EXPORT void Pomper() {
   veille_pouls();
 #endif
   dn2cpp_sched_pump();
+}
+EXPORT void Pouls() {
+#ifdef __vita__
+  veille_pouls();
+#endif
+}
+// Morcelle le tas de malloc en trous de `ko` Ko, comme host/main.c (essai de fiabilité) ; 0 rend tout.
+EXPORT int32_t Morceler(int32_t ko) {
+  static void* blocs[256];
+  static int n;
+  if (ko <= 0) {
+    for (int i = 0; i < n; i++) free(blocs[i]);
+    n = 0;
+    return 0;
+  }
+#ifdef __vita__
+  while (n < 256 && (blocs[n] = malloc((size_t)ko << 10))) n++;
+  for (int i = 0; i < n; i += 2) { free(blocs[i]); blocs[i] = nullptr; }
+  probe_mem_log("tas morcele expres");
+#endif
+  return n / 2;
 }
 EXPORT double UptimeMs() { return ms(); }
 EXPORT void Log(const char16_t* s, int32_t n) {
@@ -328,7 +358,9 @@ static const PinvokeEntry g_pkhote[] = {
     E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("UptimeMs", UptimeMs),
     E("Present", Present), E("GpuInit", GpuInit), E("GpuSwap", GpuSwap), E("GpuStats", GpuStats), E("Record", Record),
     E("GpuCopyScreen", GpuCopyScreen), E("InputNext", InputNext), E("KeyboardOpen", KeyboardOpen), E("KeyboardPoll", KeyboardPoll),
-    E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), {nullptr, nullptr}};
+    E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), E("Pouls", Pouls), E("Morceler", Morceler),
+    E("SoundOpen", pkh_sound_open), E("SoundPlay", pkh_sound_play), E("SoundVolume", pkh_sound_volume), E("SoundState", pkh_sound_state),
+    E("SoundPosition", pkh_sound_position), E("SoundSeek", pkh_sound_seek), E("SoundClose", pkh_sound_close), {nullptr, nullptr}};
 
 static void* chercher(const PinvokeEntry* t, const char* nom) {
   for (; t->name; t++)
@@ -481,6 +513,18 @@ int main() {
     probe_log("cpu : %d MHz (demande %s, retour 0x%x)", scePowerGetArmClockFrequency(), mhz, rv);
   }
   setenv("TZ", "UTC", 1);
+  // L'heure de la console, que l'app règle elle-même (Heure.cs, D51), comme host/main.c.
+  SceRtcTick utc, local;
+  int rtc = sceRtcGetCurrentTickUtc(&utc);
+  if (rtc >= 0) rtc = sceRtcConvertUtcToLocalTime(&utc, &local);
+  if (rtc >= 0) {
+    char texte[16];
+    snprintf(texte, sizeof texte, "%d", (int)(((long long)local.tick - (long long)utc.tick) / 60000000));
+    setenv("PKPROBE_DECALAGE_MIN", texte, 0);
+    probe_log("heure : locale = UTC %s minutes", texte);
+  } else {
+    probe_log("heure : ERREUR, decalage illisible (0x%x), l'app reste en UTC", (unsigned)rtc);
+  }
   pthread_t t;
   if (int rc = pthread_create(&t, nullptr, garder_eveille, nullptr)) probe_log("ERREUR : pthread_create de la veille %d", rc);
   pthread_attr_t at;

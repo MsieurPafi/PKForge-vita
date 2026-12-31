@@ -4,7 +4,7 @@ using PKForge.App.Services;
 using PKForge.Domain;
 namespace PKForge.App;
 
-[JsonSerializable(typeof(PkforgeFolder.Stored)), JsonSerializable(typeof(ParkCareState[])), JsonSerializable(typeof(PokeparkDaycareService.State)),
+[JsonSerializable(typeof(AndroidEmulatorScanner.ScanCache.CacheFile)), JsonSerializable(typeof(PkforgeFolder.Stored)), JsonSerializable(typeof(ParkCareState[])), JsonSerializable(typeof(PokeparkDaycareService.State)),
  JsonSerializable(typeof(ParkSocialState)), JsonSerializable(typeof(ParkWildFriend[])), JsonSerializable(typeof(ParkWeatherReading)), JsonSerializable(typeof(ParkPlace)),
  JsonSerializable(typeof(ProtectionStore.DocumentProtection)), JsonSerializable(typeof(List<TrainerProfile>)), JsonSerializable(typeof(WalkerBackgroundSettings)),
  JsonSerializable(typeof(PokeparkSettings)), JsonSerializable(typeof(ParkPokemon[])), JsonSerializable(typeof(bool)), JsonSerializable(typeof(bool?)),

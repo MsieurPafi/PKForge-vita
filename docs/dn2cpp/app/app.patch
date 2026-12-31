@@ -1,16 +1,18 @@
---- managed/PkForgeApp/Plateforme.cs
-+++ Plateforme.cs
+diff -ru a/managed/PkForgeApp/Hote/Accueil.cs b/managed/PkForgeApp/Hote/Accueil.cs
+--- a/managed/PkForgeApp/Hote/Accueil.cs	2026-12-31 23:39:55.322328545 +0000
++++ b/managed/PkForgeApp/Hote/Accueil.cs	2026-12-31 23:39:55.357352281 +0000
 @@ -29,6 +29,7 @@
-     /// <summary>Exécute ce qui était en file au début de l'appel (pas ce qui s'y ajoute).</summary>
-     public static int Vider()
-     {
-+        PkProbe.Native.Pomper(); // les suites d'await de ce fil (dn2cpp ne les exécute que si on le demande)
-         int n = File.Count, faits = 0;
-         while (faits < n && File.TryDequeue(out var action)) { faits++; action(); }
-         return faits;
---- managed/PkForgeApp/Hote/Programme.cs
-+++ Programme.cs
-@@ -35,8 +35,9 @@
+             Preferences.Default.Set(CleRelie, true);
+         }
+ 
++        if (args.Contains("--banque")) RemplirBanque(services); // EssaiBanque.cs
+         long t = Stopwatch.GetTimestamp();
+         var fenetre = (Window)((IApplication)app).CreateWindow(null);
+         void Montrer()
+diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Programme.cs
+--- a/managed/PkForgeApp/Hote/Programme.cs	2026-12-31 23:35:11.572060971 +0000
++++ b/managed/PkForgeApp/Hote/Programme.cs	2026-12-31 23:35:11.576404504 +0000
+@@ -36,8 +36,9 @@
  
      public static int Main(string[] args)
      {
@@ -21,7 +23,7 @@
          try { return Lancer(args); }
          catch (Exception erreur) { PkProbe.Out.Log($"ECHEC : {erreur}"); return 1; }
          finally { File.WriteAllText("ui.json", JsonSerializer.Serialize(Rapport)); }
-@@ -107,9 +108,6 @@
+@@ -114,9 +115,6 @@
              return 0;
          }
          Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
@@ -31,7 +33,7 @@
          Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
          Calmer("boites", 30_000);
          Ecran.Capturer("ui-3-boites.png");
-@@ -153,6 +151,8 @@
+@@ -160,6 +158,8 @@
          PkProbe.Out.Log($"saisie du nom : {(Clavier.Champ is null ? "clavier ferme" : "clavier ouvert")}, page haute de {Ecran.HauteurUtile} ({modele.Status})");
          Ecran.Capturer("ui-11-saisie.png");
          if (Clavier.Champ is not null) Jouer("annuler la saisie", 1, PadButton.B);
@@ -40,7 +42,7 @@
          Calmer("saisie fermee", 30_000);
          bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
          PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
-@@ -177,24 +177,24 @@
+@@ -184,24 +184,24 @@
          Ecran.Capturer("ui-10-tour.png");
  
          // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
@@ -68,7 +70,7 @@
          PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
          Jouer("menu du Pokemon cree", 1, PadButton.Start);
          Calmer("menu", 30_000);
-@@ -225,6 +225,10 @@
+@@ -232,6 +232,10 @@
          PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
          PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
  
@@ -79,7 +81,7 @@
          Rejouer(args);
          if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
          if (args.Contains("--libre")) Libre();
-@@ -361,6 +365,7 @@
+@@ -372,6 +376,7 @@
      /// Joue des boutons et mesure, pour chacun, le temps du bouton à l'écran (code de PKForge et
      /// première image), puis les images qui suivent (animations) pendant 250 ms au plus.
      /// </summary>
@@ -87,7 +89,7 @@
      private static void Jouer(string nom, int fois, params PadButton[] boutons)
      {
          var action = new List<double>();
-@@ -390,6 +395,7 @@
+@@ -402,6 +407,7 @@
              }
          }
          Ecran.SurToile = null;
@@ -95,3 +97,26 @@
          action.Sort();
          if (PkProbe.Out.OnMono) PkProbe.Native.GpuStats(reponse.Count + suite.Count); // appels GL et mémoire libre
          PkProbe.Out.Log($"{nom} x{fois} : bouton a l'ecran {action[action.Count / 2]:F1} ms (pire {action[^1]:F1})");
+diff -ru a/managed/PkForgeApp/Plateforme.cs b/managed/PkForgeApp/Plateforme.cs
+--- a/managed/PkForgeApp/Plateforme.cs	2026-12-31 23:35:11.570526594 +0000
++++ b/managed/PkForgeApp/Plateforme.cs	2026-12-31 23:35:11.574985121 +0000
+@@ -31,6 +31,7 @@
+     /// <summary>Exécute ce qui était en file au début de l'appel (pas ce qui s'y ajoute).</summary>
+     public static int Vider()
+     {
++        PkProbe.Native.Pomper(); // les suites d'await de ce fil (dn2cpp ne les exécute que si on le demande)
+         int n = File.Count, faits = 0;
+         while (faits < n && File.TryDequeue(out var e)) { faits++; Chronometrer(e.Action, e.Quoi); }
+         return faits;
+diff -ru a/managed/PkForgeApp/Sons.cs b/managed/PkForgeApp/Sons.cs
+--- a/managed/PkForgeApp/Sons.cs	2026-12-31 23:35:11.573574186 +0000
++++ b/managed/PkForgeApp/Sons.cs	2026-12-31 23:35:11.578450236 +0000
+@@ -60,7 +60,7 @@
+ 
+         public void Prepare()
+         {
+-            _son = PkProbe.Out.OnMono ? PkProbe.Native.SoundOpen(_chemin!) : -4;
++            _son = PkProbe.Native.SoundOpen(_chemin!); // sur PC aussi : l'hôte y est lié
+             if (_son < 0)
+                 throw new IOException($"{Path.GetFileName(_chemin)}: " + _son switch
+                 {

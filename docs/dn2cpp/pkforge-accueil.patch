@@ -1,0 +1,43 @@
+diff --git a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs b/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
+index 3cab783..5d4d8f3 100644
+--- a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
++++ b/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
+@@ -465,7 +465,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+     /// last-modified time. A null entry records "this file is not a save" so rescans skip
+     /// reading it entirely. It has a file of its own and holds one install's entries only.
+     /// </summary>
+-    private static class ScanCache
++    internal static class ScanCache
+     {
+         // Detection support can expand between releases: a cache of another version or of
+         // another install is dropped, so a newly supported save is always retried once.
+@@ -479,9 +479,9 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+         private static readonly Lock Gate = new();
+         private static bool _dirty;
+ 
+-        private sealed record CacheEntry(long ModifiedTicks, DetectedSave? Save);
++        internal sealed record CacheEntry(long ModifiedTicks, DetectedSave? Save);
+ 
+-        private sealed record CacheFile(int Version, long Install, Dictionary<string, CacheEntry> Entries);
++        internal sealed record CacheFile(int Version, long Install, Dictionary<string, CacheEntry> Entries);
+ 
+         public static bool TryGet(string documentId, long modifiedTicks, out DetectedSave? save)
+         {
+@@ -524,7 +524,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+                 try
+                 {
+                     var temporary = FilePath + ".tmp";
+-                    File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(new CacheFile(Version, InstallEpoch, _entries)));
++                    File.WriteAllText(temporary, PKForge.JsonSerializer.Serialize(new CacheFile(Version, InstallEpoch, _entries)));
+                     File.Move(temporary, FilePath, overwrite: true);
+                     _dirty = false;
+                 }
+@@ -542,7 +542,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+             try
+             {
+                 if (File.Exists(FilePath)
+-                    && System.Text.Json.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(FilePath)) is { } file
++                    && PKForge.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(FilePath)) is { } file
+                     && file.Version == Version && file.Install == InstallEpoch)
+                     _entries = file.Entries;
+             }

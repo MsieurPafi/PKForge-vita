@@ -20,9 +20,10 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp veille.cpp systeme.cpp entrees.c "${pal}"
+add_executable(pkdnapp hote.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
-target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host" ${RADICAL_DN2CPP_INCLUDES})
+target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host"
+  "${PKPROBE_ROOT}/external/miniaudio" ${RADICAL_DN2CPP_INCLUDES})
 target_compile_definitions(pkdnapp PRIVATE ${RADICAL_DN2CPP_DEFINES})
 target_compile_options(pkdnapp PRIVATE -O2 -g)
 
@@ -64,7 +65,7 @@ target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} 
 target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita_runtime dn2cpp_vita_gc vita-shim -Wl,--end-group stdc++ m z
   # pthread en entier : sinon thread_local retombe sur une variable partagée entre les fils.
   -Wl,--whole-archive pthread -Wl,--no-whole-archive ${RADICAL_DN2CPP_SYSTEM_LIBS}
-  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub
+  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub SceAudio_stub SceRtc_stub
   "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_sceLibcGetFD.wo")
 set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
 # 7 millions de relocations : 78 Mo dans l'eboot, 13 une fois regroupées.
