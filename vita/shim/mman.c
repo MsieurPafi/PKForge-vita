@@ -9,7 +9,9 @@
  * sur le fichier et le relisait sur ux0 deux octets à la fois à chaque nouvelle lettre.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "../native/compat/sys/mman.h"
 #include <sys/types.h>
@@ -19,6 +21,37 @@ extern void vita_shim_log_once (int *flag, const char *fmt, ...);
 #define FAIL(name) do { static int logged; \
 	vita_shim_log_once (&logged, name " : pas de mmap sur la Vita, ENOSYS"); \
 	errno = ENOSYS; } while (0)
+
+// PKForge ouvre la même police jusqu'à trois fois, dont une par une copie du cache : on compare
+// les octets, pas les noms, et on n'en garde qu'un exemplaire (3,4 Mo chacun).
+#define COPIES 16
+static struct { void *octets; size_t taille; int usages; } copies[COPIES];
+static pthread_mutex_t verrou = PTHREAD_MUTEX_INITIALIZER;
+
+static void *
+partager (void *neuve, size_t taille)
+{
+	int libre = -1;
+	pthread_mutex_lock (&verrou);
+	for (int i = 0; i < COPIES; i++) {
+		if (!copies[i].octets) {
+			libre = i;
+		} else if (copies[i].taille == taille && !memcmp (copies[i].octets, neuve, taille)) {
+			copies[i].usages++;
+			free (neuve);
+			neuve = copies[i].octets;
+			libre = -1;
+			break;
+		}
+	}
+	if (libre >= 0) { // table pleine : la copie reste simplement à part
+		copies[libre].octets = neuve;
+		copies[libre].taille = taille;
+		copies[libre].usages = 1;
+	}
+	pthread_mutex_unlock (&verrou);
+	return neuve;
+}
 
 void *
 mmap (void *a, size_t l, int p, int f, int fd, off_t o)
@@ -47,11 +80,28 @@ mmap (void *a, size_t l, int p, int f, int fd, off_t o)
 	}
 	static int logged;
 	vita_shim_log_once (&logged, "mmap : fichier lu en entier en memoire (%u octets)", (unsigned) l);
-	return copy;
+	return partager (copy, l);
 }
 
 // Seul mmap ci-dessus donne des adresses : un tampon entier, rendu d'un coup.
-int munmap (void *a, size_t l) { (void) l; free (a); return 0; }
+int
+munmap (void *a, size_t l)
+{
+	(void) l;
+	pthread_mutex_lock (&verrou);
+	for (int i = 0; i < COPIES; i++) {
+		if (copies[i].octets != a)
+			continue;
+		if (--copies[i].usages > 0)
+			a = NULL; // encore lu ailleurs
+		else
+			copies[i].octets = NULL;
+		break;
+	}
+	pthread_mutex_unlock (&verrou);
+	free (a);
+	return 0;
+}
 
 int mprotect (void *a, size_t l, int p) { FAIL ("mprotect"); return -1; }
 int msync (void *a, size_t l, int f) { FAIL ("msync"); return -1; }
