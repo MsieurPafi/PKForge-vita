@@ -258,7 +258,7 @@ probe_mem_log (const char *step)
 	// grand bloc qu'on y trouve, à 64 Ko près. malloc ne touche pas aux pages, c'est rapide.
 	size_t tient = 0;
 	for (size_t pas = 128u << 20; pas >= 64u << 10; pas >>= 1) {
-		void *bloc = malloc (tient + pas);
+		void *volatile bloc = malloc (tient + pas); // volatile : sinon GCC retire malloc et free (run 71)
 		if (bloc) {
 			tient += pas;
 			free (bloc);

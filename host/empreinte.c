@@ -33,25 +33,34 @@ static const uint32_t K[64] = {
 
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
+// Écarlate fait relire 3 Mo une dizaine de fois par sauvegarde : les registres tournent par les
+// noms au lieu d'être recopiés, et le tableau w ne garde que 16 mots (638 ms par lecture avant).
+#define W(i) (w[(i) & 15] += (ROR (w[((i) - 15) & 15], 7) ^ ROR (w[((i) - 15) & 15], 18) ^ w[((i) - 15) & 15] >> 3) \
+	+ w[((i) - 7) & 15] + (ROR (w[((i) - 2) & 15], 17) ^ ROR (w[((i) - 2) & 15], 19) ^ w[((i) - 2) & 15] >> 10))
+#define TOUR(a, b, c, d, e, f, g, h, i, mot) do { \
+	h += (ROR (e, 6) ^ ROR (e, 11) ^ ROR (e, 25)) + (g ^ (e & (f ^ g))) + K[i] + (mot); \
+	d += h; \
+	h += (ROR (a, 2) ^ ROR (a, 13) ^ ROR (a, 22)) + ((a & b) | (c & (a | b))); } while (0)
+#define HUIT(i, M) \
+	TOUR (a, b, c, d, e, f, g, h, (i), M ((i))); TOUR (h, a, b, c, d, e, f, g, (i) + 1, M ((i) + 1)); \
+	TOUR (g, h, a, b, c, d, e, f, (i) + 2, M ((i) + 2)); TOUR (f, g, h, a, b, c, d, e, (i) + 3, M ((i) + 3)); \
+	TOUR (e, f, g, h, a, b, c, d, (i) + 4, M ((i) + 4)); TOUR (d, e, f, g, h, a, b, c, (i) + 5, M ((i) + 5)); \
+	TOUR (c, d, e, f, g, h, a, b, (i) + 6, M ((i) + 6)); TOUR (b, c, d, e, f, g, h, a, (i) + 7, M ((i) + 7))
+#define W0(i) w[i]
+
 static void
-block256 (uint32_t *h, const uint8_t *p)
+block256 (uint32_t *s, const uint8_t *p)
 {
-	uint32_t w[64], s[8];
+	uint32_t w[16], a = s[0], b = s[1], c = s[2], d = s[3], e = s[4], f = s[5], g = s[6], h = s[7];
+	memcpy (w, p, sizeof (w));
 	for (int i = 0; i < 16; i++)
-		w[i] = (uint32_t) p[i * 4] << 24 | (uint32_t) p[i * 4 + 1] << 16 | (uint32_t) p[i * 4 + 2] << 8 | p[i * 4 + 3];
-	for (int i = 16; i < 64; i++)
-		w[i] = w[i - 16] + (ROR (w[i - 15], 7) ^ ROR (w[i - 15], 18) ^ w[i - 15] >> 3)
-			+ w[i - 7] + (ROR (w[i - 2], 17) ^ ROR (w[i - 2], 19) ^ w[i - 2] >> 10);
-	memcpy (s, h, sizeof (s));
-	for (int i = 0; i < 64; i++) {
-		uint32_t t1 = s[7] + (ROR (s[4], 6) ^ ROR (s[4], 11) ^ ROR (s[4], 25)) + ((s[4] & s[5]) ^ (~s[4] & s[6])) + K[i] + w[i];
-		uint32_t t2 = (ROR (s[0], 2) ^ ROR (s[0], 13) ^ ROR (s[0], 22)) + ((s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2]));
-		memmove (s + 1, s, 7 * sizeof (s[0]));
-		s[4] += t1;
-		s[0] = t1 + t2;
+		w[i] = __builtin_bswap32 (w[i]);
+	HUIT (0, W0);
+	HUIT (8, W0);
+	for (int i = 16; i < 64; i += 8) {
+		HUIT (i, W);
 	}
-	for (int i = 0; i < 8; i++)
-		h[i] += s[i];
+	s[0] += a; s[1] += b; s[2] += c; s[3] += d; s[4] += e; s[5] += f; s[6] += g; s[7] += h;
 }
 
 #define ROL(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
