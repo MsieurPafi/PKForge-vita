@@ -1,5 +1,21 @@
 # Journal
 
+## 31/12/2026 — Hors console : un paquet complet, et un message s'il est mal copié (D62)
+
+- **`tools/build-release.sh`** : tout reconstruit d'un coup dans le cloud (Mono, Skia, AOT). 220 fichiers et 194 Mo dans `pkprobe/`, `.vpk` de 33 Mo, 191 Mo zippés. Mêmes fichiers que l'installation complète du run 61, plus `cris.pak`, `pmd.pak` et `version.txt`.
+- **`host/complet.c`**, essayé sur la machine de dev : dossier vide, autre version, fichier absent ou coupé, paquet complet. Le paquet dézippé passe le contrôle.
+- **Bulle** : nom PKForge, icône et page. Même identifiant, même dossier de données.
+- **Pas vu :** l'écran du message, l'installation de ce `.vpk` et l'app construite ici.
+
+**Run à faire**, avec l'accord de Côme, en installant le `.vpk` puis en copiant tout `pkprobe/` par-dessus (ne pas toucher à `saves/`, `data/`, `cache/`) :
+
+1. Avant le premier lancement, renommer `lib/System.Private.CoreLib.dll`. On doit voir l'écran PKForge qui nomme ce fichier, et un bouton ferme l'app. Remettre le nom.
+2. Changer `version.txt`. On doit voir les deux versions. Remettre le bon.
+3. Lancer normalement. `installe.txt` apparaît, l'accueil arrive avec les saves et réglages d'avant. Noter la durée de ce premier contrôle, puis relancer pour comparer.
+4. Regarder la bulle et sa page.
+
+**Échec :** `.vpk` refusé (image de la bulle), écran noir à l'étape 1 ou 2, dump, ou message alors que tout est copié.
+
 ## 31/12/2026 — Run console 78 : candidate pour la v1, tout passe
 
 Version `bacac61`, trois lancements sur la deuxième Vita, sans Côme. Aucune erreur, aucun plantage, saves d'origine intactes. Le run 77 (`989a83d`) avait passé le même parcours par boutons.
