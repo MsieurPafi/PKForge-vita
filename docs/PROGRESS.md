@@ -1,5 +1,20 @@
 # Journal
 
+## 31/12/2026 — Run console 71 : les trois saves passent, Perle comprise
+
+Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage, saves d'origine intactes. Les trois saves écrites ont le même sha256 que sur la machine de dev.
+
+| Save | Ouverture | Déplacer et écrire | Mémoire sans les déchets, au retour à l'accueil |
+|---|---|---|---|
+| Écarlate | 2,7 s | 13,0 s | 121 Mo |
+| Ultra-Lune | 0,5 s | 2,2 s | 122 Mo |
+| Perle | 0,4 s | 1,6 s | 123 Mo |
+
+- **Mémoire (D56, D57) :** 121 à 123 Mo d'une save à l'autre, contre 132 à 148 au run 70b. Aucune save fermée retenue.
+- **Écarlate :** hash 638 ms, écrire les blocs 1 576, relire une save 1 833, contrôle avant écriture 4 732. Traité ensuite hors console (D60).
+- **Ligne `ERREUR : veille` à 128 s :** elle vient des mesures finales, 21 s de calcul d'affilée sans image, pas de l'app.
+- **Sonde du plus grand bloc fausse :** GCC avait retiré le `malloc` et le `free`. Corrigé.
+
 ## 31/12/2026 — Runs console 69 et 70b : trois vraies saves, et la mémoire qui manque à la troisième
 
 Essai `--fiabilite` : pour chaque save `essai-*` (Écarlate, Ultra-Lune, Perle, trouvées par Côme), ouvrir, parcourir neuf boîtes, déplacer un Pokémon d'une boîte vers l'équipe aux boutons, écrire, relire le fichier écrit. Un lancement par run, sur la deuxième Vita. Aucun plantage, les saves d'origine gardent leur sha256.

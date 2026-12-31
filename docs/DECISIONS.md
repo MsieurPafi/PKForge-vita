@@ -524,3 +524,10 @@
 - **Contexte :** Skia ouvre une police par `mmap`. Le nôtre échouait, et FreeType relisait le fichier sur ux0 deux octets à la fois à chaque nouvelle lettre (vu dans l'étude dn2cpp).
 - **Choix :** `mmap` en lecture seule et en privé lit tout le fichier (`vita/shim/mman.c`), avec un seul exemplaire quand le même contenu est ouvert plusieurs fois.
 - **Contrepartie :** environ 11 Mo de tas.
+
+## D60 — Corriger PKHeX aussi, dans `patches/pkhex/`
+
+- **Contexte :** au run 71, chaque modification d'Écarlate met 13 s à s'enregistrer. PKForge relit et réécrit la save plusieurs fois pour s'assurer de ne rien abîmer, et chaque passage coûte 2 à 5 s : SHA-256 638 ms, écriture des blocs 1 576, masque 234. PKHeX traite les blocs un octet à la fois, et `Vector<T>` est une émulation logicielle dans notre Mono.
+- **Options :** retirer des contrôles à PKForge (non : ils protègent les saves) ; écrire ces boucles en C et les brancher à la place de celles de PKHeX ; corriger PKHeX à la source.
+- **Choix :** un patch court de PKHeX, qui travaille par mots de quatre octets, et le SHA-256 de `host/empreinte.c` déroulé. `tools/fetch.sh` applique `patches/pkhex/` comme `patches/pkforge/`. La version épinglée ne change pas.
+- **Vérifié :** 20 000 flux au hasard identiques à l'ancienne version, avec et sans vecteurs matériels ; 1 000 tailles de SHA-256 comparées à hashlib ; les trois saves écrites gardent leur sha256. Sous qemu-arm, poser un Pokémon dans Écarlate passe de 3 067 à 1 017 ms. Pas encore mesuré sur console.
