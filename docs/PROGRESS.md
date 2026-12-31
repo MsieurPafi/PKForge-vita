@@ -6,6 +6,7 @@
 - **Sixième :** avec 1 Mo de tas de textures, même faute un peu plus tard, sur une image de 960×544.
 - **Septième :** avec 16 et 32 Mo, scénario fini, code 0, save de travail écrite, original intact. `R1: ECHEC, evolution` : le clavier ne s'est pas ouvert et le scénario s'est décalé, création et évolution non testées.
 - **Cause :** plus aucun objet noyau disponible après 15 à 18 s, à cause des `std::mutex` de VitaSDK (un par objet verrouillé et par `Task` dans dn2cpp). Correctif : `docs/dn2cpp/vita-verrous.sh`, pas encore essayé sur console.
+- **Prêt, pas encore lancé :** paquet `pkdnapp8` (sha256 `e23094da…`), avec ce correctif. Il faut l'accord de Côme.
 - **À lire au prochain run :** `essai tas` sans refus jusqu'à la fin et un nombre de sémaphores stable, `clavier ouvert`, puis `R1: OK`.
 
 ```
