@@ -10,6 +10,15 @@
          return faits;
 --- managed/PkForgeApp/Hote/Programme.cs
 +++ Programme.cs
+@@ -15,7 +15,7 @@
+ 
+ namespace PKForge.App.Hote;
+ 
+-public static class Programme
++public static partial class Programme
+ {
+     private static readonly Dictionary<string, object> Rapport = [];
+     private static GamepadRouter s_manette = null!;
 @@ -35,8 +35,9 @@
  
      public static int Main(string[] args)
@@ -21,7 +30,17 @@
          try { return Lancer(args); }
          catch (Exception erreur) { PkProbe.Out.Log($"ECHEC : {erreur}"); return 1; }
          finally { File.WriteAllText("ui.json", JsonSerializer.Serialize(Rapport)); }
-@@ -107,9 +108,6 @@
+@@ -98,6 +99,9 @@
+         Jouer("curseur, 1re fois", 1, PadButton.Right);
+         Calmer("panneau", 60_000);
+         Ecran.Capturer("ui-2-editeur.png");
++        // --epreuve <minutes> : l'épreuve 4 de l'examen, à la place du scénario.
++        int e4 = Array.IndexOf(args, "--epreuve");
++        if (e4 >= 0) return Epreuve4.Jouer(modele, double.Parse(args[e4 + 1], System.Globalization.CultureInfo.InvariantCulture)) ? 0 : 1;
+         // --court : l'endurance seule, sans le scénario.
+         int longue = Array.IndexOf(args, "--endurance");
+         if (args.Contains("--court"))
+@@ -107,9 +111,6 @@
              return 0;
          }
          Jouer("curseur", 24, PadButton.Right, PadButton.Right, PadButton.Down, PadButton.Left, PadButton.Left, PadButton.Up);
@@ -31,7 +50,7 @@
          Jouer("changement de boite", 8, PadButton.R, PadButton.R, PadButton.L, PadButton.L);
          Calmer("boites", 30_000);
          Ecran.Capturer("ui-3-boites.png");
-@@ -153,6 +151,8 @@
+@@ -153,6 +154,8 @@
          PkProbe.Out.Log($"saisie du nom : {(Clavier.Champ is null ? "clavier ferme" : "clavier ouvert")}, page haute de {Ecran.HauteurUtile} ({modele.Status})");
          Ecran.Capturer("ui-11-saisie.png");
          if (Clavier.Champ is not null) Jouer("annuler la saisie", 1, PadButton.B);
@@ -40,7 +59,7 @@
          Calmer("saisie fermee", 30_000);
          bool saisie = Clavier.Champ is null && Ecran.HauteurUtile == DeviceDisplay.Hauteur;
          PkProbe.Out.Log($"saisie du nom : {(saisie ? "fermee" : "ECHEC, encore ouverte")} ({modele.Status})");
-@@ -177,24 +177,24 @@
+@@ -177,24 +180,24 @@
          Ecran.Capturer("ui-10-tour.png");
  
          // Run 49 : la création, l'évolution et l'ajout d'un objet figeaient l'app.
@@ -68,7 +87,7 @@
          PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
          Jouer("menu du Pokemon cree", 1, PadButton.Start);
          Calmer("menu", 30_000);
-@@ -225,6 +225,10 @@
+@@ -225,6 +228,10 @@
          PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
          PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
  
@@ -79,7 +98,7 @@
          Rejouer(args);
          if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
          if (args.Contains("--libre")) Libre();
-@@ -361,6 +365,7 @@
+@@ -361,6 +368,7 @@
      /// Joue des boutons et mesure, pour chacun, le temps du bouton à l'écran (code de PKForge et
      /// première image), puis les images qui suivent (animations) pendant 250 ms au plus.
      /// </summary>
@@ -87,7 +106,7 @@
      private static void Jouer(string nom, int fois, params PadButton[] boutons)
      {
          var action = new List<double>();
-@@ -390,6 +395,7 @@
+@@ -390,6 +398,7 @@
              }
          }
          Ecran.SurToile = null;

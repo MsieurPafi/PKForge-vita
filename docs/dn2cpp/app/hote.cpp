@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <malloc.h>
 
 void dn2cpp_sched_pump();
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
@@ -206,6 +207,15 @@ int __wrap_sceKernelDeleteMutex(SceUID id) {
   return rv;
 }
 }
+EXPORT void MesurerMemoire(int64_t* v) {
+  SceKernelFreeMemorySizeInfo m = {};
+  m.size = sizeof m;
+  sceKernelGetFreeMemorySize(&m);
+  struct mallinfo mi = mallinfo();
+  v[0] = m.size_user >> 10; v[1] = m.size_cdram >> 10; v[2] = m.size_phycont >> 10;
+  v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
+  v[5] = mi.uordblks >> 10; v[6] = mi.arena >> 10; v[7] = g_semas; v[8] = g_mutex;
+}
 // Ce que fait le pilote pour agrandir un tas, et ce dont sceClibMspaceCreate peut manquer.
 static void essai_tas(const char* quand) {
   SceKernelLwMutexWork verrou;
@@ -310,6 +320,15 @@ EXPORT double Present(void* pixels, int32_t w, int32_t h, int32_t pas) {
 #else
 EXPORT int32_t Hote() { return 0; }
 EXPORT int64_t SystemMemoryUsed() { return absent("SystemMemoryUsed"); }
+extern "C" size_t GC_get_heap_size(void);
+extern "C" size_t GC_get_free_bytes(void);
+extern "C" int64_t memvita_libre(void) __attribute__((weak));  // examen/memvita.c : le budget de la Vita imité
+EXPORT void MesurerMemoire(int64_t* v) {
+  struct mallinfo2 mi = mallinfo2();
+  if (memvita_libre) v[0] = memvita_libre() >> 10;
+  v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
+  v[5] = (mi.uordblks + mi.hblkhd) >> 10; v[6] = (mi.arena + mi.hblkhd) >> 10;
+}
 EXPORT int32_t GpuInit() { return absent("GpuInit"); }
 EXPORT double GpuSwap() { return absent("GpuSwap"); }
 EXPORT void GpuStats(int32_t) { absent("GpuStats"); }
@@ -325,7 +344,7 @@ EXPORT void KeyboardClose() {}
 
 #define E(nom, fn) {nom, (void*)&fn}
 static const PinvokeEntry g_pkhote[] = {
-    E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("UptimeMs", UptimeMs),
+    E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("MesurerMemoire", MesurerMemoire), E("UptimeMs", UptimeMs),
     E("Present", Present), E("GpuInit", GpuInit), E("GpuSwap", GpuSwap), E("GpuStats", GpuStats), E("Record", Record),
     E("GpuCopyScreen", GpuCopyScreen), E("InputNext", InputNext), E("KeyboardOpen", KeyboardOpen), E("KeyboardPoll", KeyboardPoll),
     E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), {nullptr, nullptr}};

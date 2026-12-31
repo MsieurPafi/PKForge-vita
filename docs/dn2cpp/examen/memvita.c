@@ -15,6 +15,7 @@ static void *bloc(size_t n) {
   suite += n;
   return p;
 }
+long long memvita_libre(void) { return budget ? (long long)(budget - pris) : -1; } // lu par hote.cpp (épreuve 4)
 static void *phy(size_t n, void *c) { return bloc(n); }
 static void *user(size_t n, void *c) {
   if (!budget) { const char *e = getenv("VITA_USER_MO"); budget = (size_t)(e ? atoi(e) : 95) << 20; }

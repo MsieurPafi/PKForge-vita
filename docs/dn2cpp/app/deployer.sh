@@ -3,6 +3,7 @@
 # N'écrit que dans ux0:data/pkdnapp-pkg/ et ux0:data/pkdnapp/ : ni l'app Mono (PKFP00001), ni ux0:data/pkprobe/,
 # ni aucune save de Côme (le scénario travaille sur etude.sav, une save fabriquée).
 # Une seule connexion FTP à la fois : deux figent la Vita.
+# Épreuve 4 : mettre « --epreuve 60 » à la fin de donnees/app.txt et ATTENTE=80 (minutes) devant la commande.
 # Usage, depuis le dossier du paquet : VITA_IP=<adresse> ./deployer.sh [--sans-installer | --sans-donnees]
 #   --sans-donnees : l'app seulement, quand polices et images sont déjà sur la console.
 set -euo pipefail
@@ -24,7 +25,7 @@ if [ "${1:-}" != --sans-installer ]; then
 fi
 # Les résultats d'un essai d'avant passeraient pour ceux de celui-ci (quatrième essai). « * » : absent, on continue.
 vieux=(); for f in log.txt err.txt ui.json data/boites.out.sav ui-{1-boite,2-editeur,3-boites,4-tools,5-menu,6-pris,7-pose,8-save-data,9-dresseur}.png \
-  ui-{10-tour,11-saisie,12-toucher,13-glisser,14-creer,15-evolution,16-evolue,17-objets}.png; do vieux+=(-Q "*DELE ux0:/data/pkdnapp/$f"); done
+  e4-echec-{1,2,3,4,5}.png ui-{10-tour,11-saisie,12-toucher,13-glisser,14-creer,15-evolution,16-evolue,17-objets}.png; do vieux+=(-Q "*DELE ux0:/data/pkdnapp/$f"); done
 curl -sS "$FTP/" "${vieux[@]}" -o /dev/null 2>/dev/null || true
 dumps() { curl -sS --list-only "$FTP/ux0:/data/" 2>/dev/null | tr -d "\r" | grep psp2dmp | sort || true; }
 mkdir -p resultats
@@ -32,7 +33,7 @@ dumps > resultats/dumps-avant.txt
 log "launch PKDN00002 : l'écran de PKForge joue seul un scénario, puis l'app se ferme"
 commande "launch PKDN00002"
 fini=0
-for _ in $(seq 90); do
+for _ in $(seq $((${ATTENTE:-15} * 6))); do
   sleep 10
   curl -sSf "$FTP/ux0:/data/pkdnapp/log.txt" -o resultats/log.txt 2>/dev/null || continue
   if grep -q 'fin : code' resultats/log.txt; then fini=1; break; fi
@@ -45,10 +46,13 @@ for f in log.txt err.txt ui.json ui-1-boite.png ui-2-editeur.png ui-3-boites.png
   ui-15-evolution.png ui-16-evolue.png ui-17-objets.png; do
   curl -sSf "$FTP/ux0:/data/pkdnapp/$f" -o "resultats/$f" 2>/dev/null || log "$f absent"
 done
+for n in 1 2 3 4 5; do # l'écran des premières actions ratées de l'épreuve 4
+  curl -sSf "$FTP/ux0:/data/pkdnapp/e4-echec-$n.png" -o "resultats/e4-echec-$n.png" 2>/dev/null || break
+done
 if [ "$fini" = 0 ]; then # seulement les dumps de ce lancement
   dumps | comm -13 resultats/dumps-avant.txt - | while read -r d; do
     log "dump $d"; curl -sS "$FTP/ux0:/data/$d" -o "resultats/$d" < /dev/null
   done
 fi
 [ "$fini" = 1 ] || { log "ECHEC : pas de fin normale (plantage ? voir ux0:data/*.psp2dmp)"; tail -20 resultats/log.txt 2>/dev/null || true; exit 1; }
-grep -E 'fin : code|R1|ECHEC|ERREUR|REFUSE|premiere_image|total_depuis|memoire :' resultats/log.txt
+grep -E 'fin : code|R1|E4|ECHEC|ERREUR|REFUSE|premiere_image|total_depuis|memoire :' resultats/log.txt
