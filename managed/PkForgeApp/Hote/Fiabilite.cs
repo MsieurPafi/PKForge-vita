@@ -52,7 +52,7 @@ public static partial class Programme
     private static void MesureSv(string chemin)
     {
         var d = File.ReadAllBytes(chemin);
-        void M(string nom, Action a) { long t = Stopwatch.GetTimestamp(); a(); PkProbe.Out.Log($"  mesure {nom} : {Vite.Ms(t):F0} ms"); }
+        void M(string nom, Action a) { long t = Stopwatch.GetTimestamp(); int gc = GC.CollectionCount(1); a(); PkProbe.Out.Log($"  mesure {nom} : {Vite.Ms(t):F0} ms, {GC.CollectionCount(1) - gc} grands ramassages"); }
         var c = d.ToArray();
         IReadOnlyList<PKHeX.Core.SCBlock>? b = null;
         PKHeX.Core.SaveFile? s = null;
