@@ -261,7 +261,7 @@ Une save Écarlate pèse 3 à 4 Mo, et chaque ouverture ou réécriture en crée
 
 Pour reproduire sur PC, il faut imiter la Vita de près (`examen/memvita.c`) : budget, taille des blocs, adresses qui se suivent, mode incrémental, et les mêmes définitions du GC. Avec quatre saves d'affilée, dont deux fausses Écarlate de 3,3 Mo (`examen/FausseSV.cs.txt`), l'épreuve passe à 84 et 74 Mo plus 20 contigus, et manque de mémoire à 68. La console en a donné 84. À la dernière vérification, deux saves sont ouvertes et environ 58 Mo servent vraiment.
 
-L'app avec son écran laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
+Au treizième essai, l'épreuve repasse avec 17 Mo libres au plus bas (0 au douzième), et l'app avec son écran finit avec 15 Mo libres sur une petite save. Ouvrir une vraie Écarlate avec l'écran reste à essayer.
 
 ## Refaire l'étude
 

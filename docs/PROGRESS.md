@@ -1,5 +1,20 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : treizième essai console, l'app et l'épreuve 2 avec le nouveau ménage (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour la soirée. Paquet `pkdnapp14`, deux lancements.
+- **App avec écran :** `R1: OK`, code 0, 80,9 s, aucune erreur, captures normales. Première version faite avec le fork à tourner avec son écran. Première image à 4,6 s, curseur 46 ms en moyenne, 1,2 s la première fois. 15 Mo libres au plus bas : l'épreuve 4 en demande 20.
+- **Épreuve 2 :** OK de nouveau, 194,6 s, saves identiques à .NET, originaux intacts. 17 Mo libres au plus bas, contre 0 au douzième essai.
+- **Ménage :** `dn2cpp-gros-objets-v10`, à passer en commit dans le fork.
+- **Reste :** la même épreuve sous Mono, puis la conversion de la v1 figée. Six essais comptés sur les dix que permet l'examen (depuis le huitième).
+
+```
+[  79038.8] R1: OK
+[  80927.7] fin : code 0
+[  80928.0] memoire : libre principale 15.0 Mo, CDRAM 57.0 Mo, PHYCONT 6.0 Mo ; tas GC 47.6 Mo dont 20.9 libres ; malloc 22.3 Mo (a la fin)
+[ 194559.9] memoire : libre principale 17.0 Mo, CDRAM 112.0 Mo, PHYCONT 6.0 Mo ; tas GC 74.6 Mo dont 45.4 libres ; malloc 1.0 Mo (a la fin)
+```
+
 ## 31/12/2026 — dn2cpp : douzième essai console, épreuve 2 réussie (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour la soirée. Un lancement par paquet, `pkdnapp12` puis `pkdnapp13`.
