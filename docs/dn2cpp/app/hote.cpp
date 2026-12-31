@@ -395,11 +395,10 @@ extern "C" void* pk_gros_bloc(size_t taille) {
 }
 
 // dn2cpp finit ici après une erreur fatale (mémoire) ; le message est dans err.txt. Le script d'essai attend « ECHEC ».
-extern "C" void __real_abort();
 extern "C" void __wrap_abort() {
   probe_log("ECHEC : arret du programme, voir err.txt");
   probe_mem_log("a l'arret");
-  __real_abort();
+  sceKernelExitProcess(1);  // sans la fenêtre d'erreur du système, qu'il faut fermer à la main
   for (;;) {}
 }
 

@@ -263,10 +263,9 @@ Pour les deux dernières, `GC_LARGE_REGIONS=262144` donne aux gros objets leurs 
 | Mémoire laissée au tas (plus 20 Mo contigus) | Sans réglage | Avec |
 |---|---|---|
 | 95 Mo | échec | passe, identique à .NET |
-| 75 Mo | échec | passe, identique à .NET |
-| 60 Mo | échec | échec à la dernière vérification (deux saves ouvertes) |
+| 75 Mo | échec | échec à la dernière vérification (deux saves ouvertes, 72 Mo vraiment utilisés) |
 
-L'app avec son écran laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
+Une vraie Écarlate pèse 3,3 Mo, et l'épreuve sans écran a disposé de 111 Mo sur la console. Avec son écran, l'app laisse environ 55 Mo : une vraie Écarlate y reste à essayer.
 
 ## Refaire l'étude
 
