@@ -2,7 +2,7 @@
 # Épreuve 2 de l'examen, sur PC : Examen.cs sous .NET puis sous dn2cpp, journaux et saves comparés.
 # Usage : examen.sh <dossier contenant saves/>
 #   PKFORGE  checkout de PKForge avec pkforge.patch, pkhex.patch, comparaison/graine.patch et examen.patch
-#   DN2CPP   checkout de dn2cpp patché, CLI compilé en Release ; DOTNET10, DOTNET11, LIEN, TRAVAIL : voir comparer.sh
+#   DN2CPP   checkout de MsieurPafi/dn2cpp, branche vita, CLI compilé en Release ; DOTNET10, DOTNET11, LIEN, TRAVAIL : voir comparer.sh
 set -euo pipefail
 SAVES="$(cd "${1:?dossier}" && pwd)/saves"; ICI="$(cd "$(dirname "$0")" && pwd)"; C="$ICI/../comparaison"
 : "${PKFORGE:?}" "${DN2CPP:?}" "${DOTNET10:=/usr/bin/dotnet}" "${DOTNET11:?}" "${LIEN:=}" "${TRAVAIL:=/tmp/examen}" "${CMAKE_ARGS:=}"

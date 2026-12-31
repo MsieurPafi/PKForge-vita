@@ -2,7 +2,7 @@
 # Fait tourner les tests de PKForge et de PKHeX sous .NET puis sous dn2cpp, et compare.
 # Usage : comparer.sh <pkhex|engine|domain>
 #   PKFORGE  checkout de PKForge avec pkforge.patch, pkhex.patch et comparaison/*.patch appliqués
-#   DN2CPP   checkout de dn2cpp (Radical, format.patch, temps-reel.patch), CLI compilé en Release
+#   DN2CPP   checkout de MsieurPafi/dn2cpp, branche vita, CLI compilé en Release
 #   DOTNET10 dotnet du SDK 10 ; DOTNET11 dotnet du SDK 11 (dn2cpp)
 #   LIEN     objets natifs à lier (AES de PKForge, SystemNative_MkdTemp), séparés par « ; »
 #   TRAVAIL  dossier de travail ; CMAKE_ARGS et LANCEUR (qemu-arm) pour l'ARM

@@ -208,10 +208,13 @@ static void releve(uint32_t secondes, bool forcer) {
   if (libre) radical_gc_unhold();
 }
 
+static int g_patience = 1;  // secondes par tour : une action de l'examen peut durer des minutes sans pouls
+void veille_patienter(int s) { g_patience = s; }
+
 static int veiller(SceSize, void*) {
   uint32_t vu = g_pouls, sans = 0;
   for (;;) {
-    sceKernelDelayThread(1000 * 1000);
+    sceKernelDelayThread(g_patience * 1000 * 1000);
     if (g_fin) return 0;
     if (g_pouls != vu) { vu = g_pouls; sans = 0; continue; }
     sans++;

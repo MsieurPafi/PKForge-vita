@@ -4,7 +4,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
-    <RootNamespace>PKForge.App</RootNamespace>
+    <RootNamespace>PKForge.App</RootNamespace><StartupObject>PKForge.App.Hote.Programme</StartupObject>
     <AssemblyName>PkForgeApp</AssemblyName>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier><SelfContained>false</SelfContained><InvariantGlobalization>true</InvariantGlobalization><UseAppHost>false</UseAppHost><ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(AppSrc)/**/*.cs" Exclude="$(AppSrc)/Platforms/**;$(AppSrc)/obj/**;$(AppSrc)/bin/**;$(RemplacesParVita)" LinkBase="App" />
-    <Compile Include="/home/user/PKForge-vita/managed/PkForgeApp/*.cs" Exclude="/home/user/PKForge-vita/managed/PkForgeApp/Plateforme.cs" /><Compile Include="Plateforme.cs;Programme.cs;/home/user/PKForge-vita/docs/dn2cpp/app/Natif.cs;/home/user/PKForge-vita/docs/dn2cpp/app/Out.cs;/home/user/PKForge-vita/docs/dn2cpp/app/AppJson.cs" />
+    <Compile Include="/home/user/PKForge-vita/managed/PkForgeApp/*.cs" Exclude="/home/user/PKForge-vita/managed/PkForgeApp/Plateforme.cs" /><Compile Include="/home/user/PKForge-vita/docs/dn2cpp/examen/Examen.cs;Plateforme.cs;Programme.cs;/home/user/PKForge-vita/docs/dn2cpp/app/Natif.cs;/home/user/PKForge-vita/docs/dn2cpp/app/Out.cs;/home/user/PKForge-vita/docs/dn2cpp/app/AppJson.cs" />
     <Compile Include="/home/user/PKForge-vita/managed/PkForgeApp/Hote/*.cs" Exclude="/home/user/PKForge-vita/managed/PkForgeApp/Hote/Programme.cs" />
     <Using Include="Microsoft.Extensions.DependencyInjection" />
     <Using Include="Microsoft.Maui" />

@@ -241,12 +241,20 @@ Un mélange des deux dans la même app (dn2cpp pour PKHeX, Mono pour MAUI) ne me
 
 **Pour changer d'avis**, je regarderais : une version de Radical basée sur un dn2cpp plus récent (qui contient le correctif des formats), MAUI avec les génériques partagés (donc un eboot plus petit) et l'ARM 32 bits repris dans dn2cpp lui-même. Le run console de PkProbe, lui, est conforme aux estimations.
 
+## L'examen, épreuve 2 : les mêmes saves que .NET (31/12/2026)
+
+`docs/dn2cpp/examen/Examen.cs` rejoue 35 à 45 actions sur chaque save par le moteur de PKForge : réécrire, lire tous les Pokémon, créer (jusqu'à 8), évoluer, déplacer, échanger, dupliquer, libérer, passer par le format de la Banque, éditer, chromatique, attaques, nature, Pokérus, rubans, rencontre, rendre légal, par lot, dresseur, temps de jeu, sac, Pokédex, boîtes, tri. L'empreinte de la save est notée après chaque action, et la save finale est comparée. Le hasard et l'heure sont fixés (`examen.patch`, `comparaison/graine.patch`).
+
+- **PC, 5 saves** (générations 1, 2, 3, 5 et 8, dont 4 vierges fabriquées par PKHeX) : journal et saves identiques entre .NET et dn2cpp, avec l'ancienne version comme avec le fork. 3 actions sont refusées par PKForge, les mêmes des deux côtés.
+- **Limite :** les vraies saves (Perle, Ultra-Lune, Écarlate) ne sont pas encore passées. Elles restent sur le Mac et ne vont que sur la Vita.
+- **Sur PC :** `examen.sh <dossier>`. **Sur console :** la même épreuve est dans l'app (`PkForgeApp examen/ --examen`), `console.sh` la joue sous .NET sur le Mac puis sur la Vita, et compare. .NET sert d'arbitre ; Mono reste à passer avec le même code.
+
 ## Refaire l'étude
 
 Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, les adaptations de PkProbe, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
 
 ```
-# dn2cpp 8c1bb5a + dn2cpp-radical.patch + docs/dn2cpp/dn2cpp.patch, .NET 11
+# https://github.com/MsieurPafi/dn2cpp, branche vita, commit ac8f2e93 (contient le patch de Radical et tous nos correctifs), .NET 11
 dotnet dn2cpp.dll PkProbe.dll -r PKHeX.Core.dll -r PKForge.Engine.dll -r PKForge.Domain.dll \
   -r PKHeX.Core.AutoMod.dll --auto-ref -o gen
 # Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll). À remplacer
@@ -256,7 +264,7 @@ cmake -S docs/dn2cpp -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/shar
 ```
 
 - PkProbe : copier `managed/PkProbe/Program.cs` avec `pkprobe.patch`, `PkProbeNative.cs` (sans appels internes à Mono) et `PkProbeReportJson.cs` (contexte JSON du rapport) à côté de `PkProbe.csproj.txt`, avec `Entree.cs` et `Formats.cs` (les trois essais du run console).
-- App complète sur la Vita : appliquer aussi `vita-chemins.patch` et `vita-dossiers.patch`, puis lancer `vita-verrous.sh <dépôt dn2cpp>`.
+- Les correctifs de l'outil cités plus haut (`dn2cpp.patch`, `format.patch`, `temps-reel.patch`, `coreclr32.patch`, `vita-chemins.patch`, `vita-dossiers.patch`, `vita-verrous.sh`) ont servi jusqu'au neuvième essai console. Ils sont devenus des commits du fork, ou ont été réglés par l'auteur ; les fichiers restent dans l'historique de git.
 - Avant de compiler pour la Vita : renommer `main` en `dn2cpp_app_main` dans `generated.cpp`, et mettre `etude.sav` et `box1.pk3` à côté de `CMakeLists.txt`.
 - `verifier.sh` compare le log de la console à l'oracle.
 - Les deux `.csproj.txt` sont à renommer en `.csproj`, dans un dossier à deux niveaux sous la racine du dépôt (pour `Out.cs`), et à compiler avec `-p:PKForge=<copie de PKForge corrigée>`.

@@ -1,6 +1,6 @@
 // Épreuve 2 de l'examen de dn2cpp : les mêmes actions sur la même save, par le moteur de PKForge.
-// Usage : Examen <dossier>/ ; lit <dossier>saves/*, écrit <dossier>sortie/<save>.out.sav et journalise
-// l'empreinte de la save après chaque action. Mono, .NET et dn2cpp doivent donner le même journal.
+// Usage : Examen <dossier>/ ; lit <dossier>saves/*, écrit <dossier>sortie/<save>.out.sav et note dans
+// <dossier>sortie/journal.txt l'empreinte de la save après chaque action. Mono, .NET et dn2cpp doivent donner le même journal.
 // Le hasard et l'heure sont fixés (examen.patch, EncounterDate.TimeProvider). Les originaux ne sont que lus.
 using System.Security.Cryptography;
 using PKForge.Domain; using PKForge.Engine;
@@ -20,15 +20,25 @@ static class Examen
     static int s_exceptions;
 
     static string Empreinte(ReadOnlySpan<byte> b) => Convert.ToHexString(SHA256.HashData(b))[..16];
-    static void Note(string s) => Console.WriteLine(s.Replace("\r", "").Replace("\n", "|"));
+    static StreamWriter? s_journal;
+    static void Note(string s)
+    {
+        s = s.Replace("\r", "").Replace("\n", "|");
+        s_journal?.Write(s + "\n");
+        Console.WriteLine(s);
+        Pouls?.Invoke();
+    }
+    public static Action? Pouls; // pour la veille de l'hôte Vita
 
-    static int Main(string[] args)
+    // Dans l'app (essai console) : PkForgeApp examen/ --examen. Même code, même eboot que le reste.
+    public static int Main(string[] args)
     {
         string dossier = args.Length > 0 ? args[0] : "";
         if (args.Contains("--vierges")) Vierges(dossier + "saves/");
         EncounterDate.TimeProvider = new HeureFixe();
         APILegality.Timeout = 3600; // une limite en secondes donnerait un autre Pokémon sur une machine lente
         Directory.CreateDirectory(dossier + "sortie");
+        using var journal = s_journal = new StreamWriter(dossier + "sortie/journal.txt") { AutoFlush = true };
         int saves = 0, echecs = 0;
         foreach (var chemin in Directory.EnumerateFiles(dossier + "saves").Order(StringComparer.Ordinal))
         {

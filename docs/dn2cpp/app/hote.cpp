@@ -70,6 +70,7 @@ extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
 int dn2cpp_app_main(int argc, char** argv);  // le main de generated.cpp, renommé
 int dn2cpp_pal_chdir(const char* path);
 void veille_demarrer(SceUID journal, uint64_t t0);  // veille.cpp
+void veille_patienter(int secondes);
 void veille_pouls();
 void veille_finir();
 
@@ -176,7 +177,7 @@ static void lister_modules(const char* quand) {
   l[o] = 0;
   probe_log("modules (%s) :%s", quand, l);
 }
-// Compte des objets noyau : le std::mutex de VitaSDK crée un sémaphore et ne le rend jamais (../vita-verrous.sh).
+// Compte des objets noyau : le std::mutex de VitaSDK crée un sémaphore et ne le rend jamais (fork dn2cpp, branche vita).
 static int g_semas, g_mutex;
 extern "C" {
 SceUID __real_sceKernelCreateSema(const char*, SceUInt, int, int, SceKernelSemaOptParam*);
@@ -230,7 +231,7 @@ static void essai_tas(const char* quand) {
 // Le pilote agrandit son tas de textures en RAM par blocs de la taille de départ, 4 Ko par défaut. Pour une petite texture
 // (40x30, cinquième essai console), le bloc fait 8 Ko : sceClibMspaceCreate le refuse, le pilote ne regarde pas le
 // résultat et alloue dans un tas nul (libGLESv2+163800). La cause : plus aucun objet noyau disponible dans le processus
-// (septième essai, 0x8002450d), corrigé par ../vita-verrous.sh. Les tas restent assez grands pour ne pas s'agrandir.
+// (septième essai, 0x8002450d), corrigé dans le fork de dn2cpp. Les tas restent assez grands pour ne pas s'agrandir.
 extern "C" IMG_UINT32 __real_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT*);
 extern "C" IMG_UINT32 __wrap_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT* h) {
   h->ui32UNCTexHeapSize = 16 * 1024 * 1024;
@@ -404,6 +405,7 @@ static void lire_arguments() {
     char* eq = strchr(tok, '=');
     if (g_argc == 1 && eq && eq != tok) { *eq = 0; setenv(tok, eq + 1, 1); }
     else g_argv[g_argc++] = tok;
+    if (!strcmp(tok, "--examen")) veille_patienter(10);
   }
 }
 
