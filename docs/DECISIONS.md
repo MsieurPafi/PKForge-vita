@@ -531,3 +531,10 @@
 - **Options :** retirer des contrôles à PKForge (non : ils protègent les saves) ; écrire ces boucles en C et les brancher à la place de celles de PKHeX ; corriger PKHeX à la source.
 - **Choix :** un patch court de PKHeX, qui travaille par mots de quatre octets, et le SHA-256 de `host/empreinte.c` déroulé. `tools/fetch.sh` applique `patches/pkhex/` comme `patches/pkforge/`. La version épinglée ne change pas.
 - **Vérifié :** 20 000 flux au hasard identiques à l'ancienne version, avec et sans vecteurs matériels ; 1 000 tailles de SHA-256 comparées à hashlib ; les trois saves écrites gardent leur sha256. Sous qemu-arm, poser un Pokémon dans Écarlate passe de 3 067 à 1 017 ms. Pas encore mesuré sur console.
+
+## D61 — Les gros objets du GC hors du tas de l'app
+
+- **Contexte :** au run 72, après quatre minutes de jeu, une copie d'Écarlate (3,2 Mo) échoue avec 47 Mo libres : aucun trou assez grand. D57 évitait seulement d'en demander 2 Mo pour un petit objet.
+- **Options :** un tas plus grand (sans effet au run 70b) ; réserver une zone pour les saves, à gérer nous-mêmes ; demander chaque gros bloc au noyau, qui assemble des pages de 4 Ko prises n'importe où.
+- **Choix :** le noyau (`patches/runtime/0035`), pour les objets du GC d'au moins 256 Ko. 12 Mo restent aux bibliothèques de Sony ; au-delà, on revient au tas, puis au noyau avec une marge de 4 Mo. Le tas passe de 200 à 184 Mo pour leur laisser la place.
+- **Vérifié hors console :** cette partie du code avec un faux noyau, sous AddressSanitizer (marge, table pleine, tas plein, tout rendu). Le vrai comportement se voit au prochain run, tas morcelé exprès.

@@ -1,5 +1,19 @@
 # Journal
 
+## 31/12/2026 — Run console 72 : Écarlate plus rapide, mais la mémoire morcelée arrête une vraie partie
+
+Un lancement sur la deuxième Vita. L'essai automatique passe (`FIABILITE: OK`, saves au bon sha256), puis Côme joue 4 minutes (49 appuis).
+
+- **Vitesse (D60) :** modifier Écarlate s'enregistre en 8,1 s au lieu de 13,0 ; ouverture 2,0 s au lieu de 2,7.
+- **Échec en jouant :** « mémoire insuffisante » en modifiant une attaque dans Écarlate, puis en rouvrant la save. `OutOfMemoryException` en copiant la save (3 188 Ko). Le tas a 47 Mo libres, mais son plus grand trou fait 3 136 Ko. Rien n'est écrit, toutes les saves gardent leur sha256.
+- **Corrigé ensuite, hors console (D61) :** gros objets du GC hors du tas, et contrôles de PKForge sans copie du fichier (`patches/pkforge/0019`, 2 215 essais de PKForge avec le même résultat avant et après). `--fiabilite` fait maintenant trois tours, dont un avec le tas morcelé exprès en trous de 3 Mo. Sous qemu-arm, l'écriture d'Écarlate passe à environ 540 ms aux tours 2 et 3.
+
+```
+17:17:28 Edit aborted (EditMon) : OutOfMemoryException, QuetzalFormat.LooksLike
+17:17:49 Opening Pokémon Scarlet failed : OutOfMemoryException, SaveEngineSession..ctor
+memoire : tas de l'app 152 Mo utilises, 47 Mo libres en morceaux, plus grand bloc 3136 Ko
+```
+
 ## 31/12/2026 — Run console 71 : les trois saves passent, Perle comprise
 
 Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage, saves d'origine intactes. Les trois saves écrites ont le même sha256 que sur la machine de dev.
