@@ -1,5 +1,21 @@
 # Journal
 
+## 31/12/2026 — dn2cpp : cinquième essai console, cause du gel trouvée dans le pilote PVR (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, paquet `pkdnapp5`.
+- **Résultat :** même gel, 18 s après le lancement, avant « changement de boite ». L'app s'est fermée seule après le relevé.
+- **Cause :** tas de textures en RAM du pilote (4 Ko) agrandi par un bloc trop petit, puis utilisé alors qu'il est nul. Détail : `docs/DN2CPP_STUDY.md`.
+- **Correctif :** `ui32UNCTexHeapSize` à 1 Mo (`docs/dn2cpp/app/hote.cpp`).
+
+```
+[  18018.4] ERREUR : faute, le fil de l'ecran est suspendu par le systeme (485 tours faits, 18 ramassages)
+[  18234.6] faute :   r0 00000000 = aucun bloc (0x80022007)
+[  18239.4] faute :   r1 000012c0 = aucun bloc (0x80022007)
+[  18312.1] faute :   lr 92d646a5 = libGLESv2+163805
+[  18317.8] faute :   pc e00037d8 = SceLibKernel+34a8
+[  19461.8] ERREUR : veille, arret force
+```
+
 ## 29/12/2026 — dn2cpp : quatrième essai console, même gel, situé dans `glTexSubImage2D` (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme, un lancement, commit « chemins en « / » sur Vita ». Aucun dump, même après la faute voulue de la veille.

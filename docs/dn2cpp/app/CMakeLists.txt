@@ -50,7 +50,7 @@ endforeach()
 # Le CoreLib converti est celui de Linux : « / » partout. dn2cpp suppose celui de Windows sur Vita (vita-chemins.patch).
 target_compile_definitions(dn2cpp_vita_runtime PRIVATE DN2CPP_WINDOWS_PATH_SYNTAX=0)
 target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
-  ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf
+  ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
   # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
   # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.

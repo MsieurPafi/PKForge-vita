@@ -195,6 +195,10 @@ Ce qu'il a fallu en plus des tests :
   - **Où l'app s'arrête :** le fil de l'écran est dans `glTexSubImage2D`, appelé par Skia pour envoyer une image neuve (`GrGpu::writePixels`). Son `pc` est dans SceLibKernel. Le système l'a suspendu (état 256), le verrou du GC est libre et le temps de calcul n'avance plus.
   - **Lecture, pas encore prouvée :** une faute mémoire dans le pilote ou dans une fonction du système qu'il appelle. La veille a provoqué une faute exprès à 60 s, et aucun dump n'est apparu : une faute semble figer cette app au lieu de la fermer. Le run 44 de l'app Mono avait déjà planté dans une copie de texture du pilote.
   - **Préparé :** la veille donne les registres, ce à quoi pointe chacun, les modules et la pile brute dès 3 s. L'étape qui fige l'app passe à la fin du scénario, pour essayer le reste avant.
+- **Cinquième essai console (31/12/2026, même Vita, un lancement) : même gel, cause trouvée.** Déplacer l'étape « tout redessine » n'y change rien : c'est la prochaine petite image envoyée au pilote qui fige l'app.
+  - **La faute :** `sceClibMspaceMalloc` reçoit un tas nul (`r0 = 0`, `r1 = 4800`, soit une image de 40×30), appelée par `libGLESv2+163800` sous `glTexSubImage2D`.
+  - **La cause, lue dans le code du pilote :** son tas de textures en RAM fait 4 Ko (`ui32UNCTexHeapSize`, valeur de `PVRSRVInitializeAppHint`). Plein, il s'agrandit d'un bloc de cette taille, ou juste de quoi loger l'image, ici 8 Ko. `sceClibMspaceCreate` refuse un bloc si petit, et le pilote range et utilise le tas nul sans regarder.
+  - **Correctif :** 1 Mo au lieu de 4 Ko, posé dans `app/hote.cpp`. L'app Mono a le même réglage : elle peut tomber sur le même défaut.
 - **Paquet :** titre `PKDN00002`, données dans `ux0:data/pkdnapp/`, `app/deployer.sh`.
 - **Relocations :** 6,8 millions, soit 78 Mo dans l'eboot. `relpack.py` de Radical les ramène à 13 Mo.
 

@@ -48,6 +48,8 @@ void pkh_keyboard_close(void);
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <EGL/eglplatform.h>
+#include <gpu_es4/psp2_pvr_hint.h>
 
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
@@ -173,6 +175,14 @@ static void lister_modules(const char* quand) {
   }
   l[o] = 0;
   probe_log("modules (%s) :%s", quand, l);
+}
+// Le pilote agrandit son tas de textures en RAM par blocs de la taille de départ, 4 Ko par défaut. Pour une petite texture
+// (40x30, cinquième essai console), le bloc fait 8 Ko : sceClibMspaceCreate le refuse, le pilote ne regarde pas le
+// résultat et alloue dans un tas nul (libGLESv2+163800). Des blocs de 1 Mo passent.
+extern "C" IMG_UINT32 __real_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT*);
+extern "C" IMG_UINT32 __wrap_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT* h) {
+  if (h->ui32UNCTexHeapSize < 1024 * 1024) h->ui32UNCTexHeapSize = 1024 * 1024;
+  return __real_PVRSRVCreateVirtualAppHint(h);
 }
 EXPORT int32_t GpuInit() {
   // Le GC est démarré : ses erreurs vont au journal (sinon, au descripteur 2, que freopen a pu déplacer).
