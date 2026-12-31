@@ -63,7 +63,8 @@ public static partial class Programme
             PkProbe.Out.Log($"PAGES GARDEES: {(bon ? "OK" : "ECHEC")}");
             return bon ? 0 : 1;
         }
-        if (args.Contains("--boutons"))
+        if (args.Contains("--fiabilite")) PkProbe.Out.Log($"FIABILITE: {(Fiabilite(services, modele) ? "OK" : "ECHEC")}");
+        else if (args.Contains("--boutons"))
         {
             Pages();
             Rejouer(args);

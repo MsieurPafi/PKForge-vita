@@ -50,6 +50,7 @@ public static partial class Programme
         SynchronizationContext.SetSynchronizationContext(new ContexteInterface());
         long debut = Stopwatch.GetTimestamp(), t = debut;
 
+        Aes128.Installer();
         var maui = MauiProgram.CreateMauiApp();
         Etape("maui_build", t);
 
