@@ -1,0 +1,51 @@
+From 2b89fe29d0627cd08f8738a36c63f8bbc6b0eb07 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Mon, 28 Dec 2026 21:09:32 +0000
+Subject: [PATCH] runtime-invoke : un seul wrapper dynamique hors de l'AOT
+ complet
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Avec l'option de débogage dyn-runtime-invoke, une signature que
+mono_arch_dyn_call_prepare refuse reprend son wrapper habituel au lieu de
+s'arrêter, et l'option « wrappers » de l'AOT ajoute le wrapper dynamique.
+---
+ src/mono/mono/mini/aot-compiler.c | 5 +++++
+ src/mono/mono/mini/mini-runtime.c | 3 +--
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/mono/mono/mini/aot-compiler.c b/src/mono/mono/mini/aot-compiler.c
+index 7b65bc7..3c80f3b 100644
+--- a/src/mono/mono/mini/aot-compiler.c
++++ b/src/mono/mono/mini/aot-compiler.c
+@@ -5597,6 +5597,11 @@ add_common_wrappers (MonoAotCompile *acfg)
+ 	add_method (acfg, mono_marshal_get_castclass_with_cache ());
+ 	add_method (acfg, mono_marshal_get_isinst_with_cache ());
+ 
++#ifdef MONO_ARCH_DYN_CALL_SUPPORTED
++	/* For MONO_DEBUG=dyn-runtime-invoke: one wrapper instead of one per signature and assembly. */
++	add_method (acfg, mono_marshal_get_runtime_invoke_dynamic ());
++#endif
++
+ 	for (int i = 0; i < MONO_JIT_ICALL_count; ++i)
+ 		add_jit_icall_wrapper (acfg, mono_find_jit_icall_info ((MonoJitICallId)i));
+ }
+diff --git a/src/mono/mono/mini/mini-runtime.c b/src/mono/mono/mini/mini-runtime.c
+index 326493c..5a6e0d5 100644
+--- a/src/mono/mono/mini/mini-runtime.c
++++ b/src/mono/mono/mini/mini-runtime.c
+@@ -3252,9 +3252,8 @@ create_runtime_invoke_info (MonoMethod *method, gpointer compiled_method, gboole
+ 			supported = FALSE;
+ 
+ 		if (supported) {
++			/* NULL for the signatures it cannot handle: they use a wrapper of their own, below. */
+ 			info->dyn_call_info = mono_arch_dyn_call_prepare (sig);
+-			if (mini_debug_options.dyn_runtime_invoke)
+-				g_assert (info->dyn_call_info);
+ 		}
+ 	}
+ #endif
+-- 
+2.43.0
+

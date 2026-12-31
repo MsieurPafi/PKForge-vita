@@ -191,6 +191,513 @@ PKDN: OK
 [hote] sortie 0 en 4197 ms, libre user au plus bas 171008 Ko
 ```
 
+## 31/12/2026 — Run console 78 : candidate pour la v1, tout passe
+
+Version `bacac61`, trois lancements sur la deuxième Vita, sans Côme. Aucune erreur, aucun plantage, saves d'origine intactes. Le run 77 (`989a83d`) avait passé le même parcours par boutons.
+
+- **Parcours par boutons (code 0, 91 s) :** Écarlate, liste des Balls 0,92 s, objets tenus 0,98 s puis 0,64 (4,6 au run 76), enregistrement, sac 0,75 s avec ses icônes, puis Perle.
+- **`FIABILITE: OK` :** 249 s, 27 Mo de mémoire principale libres et plus grand bloc 38,7 Mo à la fin.
+- **Démarrage normal :** la main à 15,1 s.
+- **Reste à avoir :** l'avis de Côme en jouant, avant de figer la v1.
+
+## 31/12/2026 — Run console 76 : images et polices ouvertes, liste des Balls en 0,8 s
+
+Trois lancements sur la deuxième Vita, aucune erreur, saves d'origine intactes.
+
+- **`fopen` corrigé :** « image par chemin : lue ». Les listes, les fenêtres et Save data ont enfin la police en pixels de PKForge ; jusqu'au run 75, c'était la police de secours.
+- **Liste des Balls :** 0,84 s avec toutes ses icônes (16,8 s sans icônes au run 74).
+- **`FIABILITE: OK`**, code 0, 247 s ; 23 Mo de mémoire principale libres à la fin. Démarrage normal : la main à 15,1 s.
+- **À corriger :** objets tenus sur Écarlate en 4,6 s. `ItemArt.Ready` contrôlait un fichier par objet (`patches/pkforge/0024` lit le dossier une fois), et PKForge refaisait la liste des noms pour chaque objet (`0025`).
+- **Sac non atteint :** un appui à droite de moins que prévu.
+
+## 31/12/2026 — Run console 75 : l'essai de lecture d'image plante, et montre la cause
+
+Le lancement par boutons plante à 22,8 s dans `sk_stream_read` : mon essai lisait un flux de Skia sans vérifier qu'il s'était ouvert. Aucune save touchée.
+
+- **Cause des icônes absentes :** le `fopen` de newlib appelle `_open_r`, pas `open`. Il recevait donc les chemins venus du code managé (« /ux0:/… ») sans la normalisation de `fs.c`, et échouait. Skia ne pouvait ouvrir par leur chemin ni les images du cache, ni les deux polices de `PixelFont` (remplacées en silence par celle par défaut).
+- **Correction :** `fopen` est enveloppé comme `open` (`vita/shim/fs.c`). L'essai de `--boutons` ne lit plus de flux fermé.
+
+## 31/12/2026 — Run console 74 : saves et démarrage normal bons, liste des Balls à refaire
+
+Trois lancements sur la deuxième Vita, sans Côme (« tu peux [utiliser] la Vita autant que tu veux »). Saves d'origine intactes.
+
+- **Démarrage normal (`--jouer`) :** la main à 16,5 s, aucune erreur.
+- **`FIABILITE: OK` :** 9 passages sur 9 en 247 s, 127 Mo pris et 26 Mo de mémoire principale libres à la fin.
+- **Boutons :** objets tenus avec leurs icônes (0,7 s). Le sac n'a pas été atteint : la première cartouche était Émeraude, pas Écarlate.
+- **Échec, liste des Balls :** 16,8 s cache vidé, et sans icônes. Copier les icônes à part coûtait 0,37 s par fichier (ouverture, puis renommage). Skia ne semble pas lire une image par son chemin sur la console : `--boutons` le vérifie maintenant dans le log.
+
+## 31/12/2026 — Côme rejoue la version 73 : le manque de mémoire ne revient pas
+
+Même version que le run 73, deuxième lancement, code 0. 122 appuis, 0 erreur d'écran. Côme : « Ça tient ! » et « on se contente des 6 s » (enregistrement d'Écarlate).
+
+- **Saves :** Écarlate enregistrée deux fois (3,3 Mo) puis rouverte, Lune, Perle et Émeraude ouvertes entre-temps. `pkforge.log` : aucune erreur, contre deux `OutOfMemoryException` au run 72.
+- **Save écrite relue sur le Mac avec PKHeX :** hash interne valide, 365 Pokémon valides, un seul bloc changé sur 6 264 (l'équipe, 2 octets : une Ball et des PP Plus).
+- **Mémoire à la fin :** tas 147 Mo pris et 11 libres, plus grand bloc 25 Mo, 14,7 Mo de gros objets hors du tas, 36 Mo de mémoire principale libre.
+- **Vu en jouant :** 7,4 s à la première ouverture de la liste des Balls (37 icônes copiées une par une, 0,19 s chacune).
+
+Corrigé ensuite :
+- `patches/pkforge/0021`, `tools/item-icons.py` : les icônes d'objets viennent de PKHeX et partent dans `assets.pak` (735 objets, 0,5 Mo). Un objet sans icône montre la tuile « ? » de PKForge, dont le PNG était invalide ;
+- `patches/pkforge/0022` : sans ICU, `Normalize` ne sépare pas les accents, et « Poké Ball » restait sans icône. Les recherches avec accent ailleurs dans PKForge ont la même limite ;
+- `patches/pkforge/0023` : les icônes des Balls se lisent dans l'app, sans copie ;
+- `--jouer` : l'app sans parcours de test ni fermeture automatique.
+
+## 31/12/2026 — Run console 73 : neuf passages sur neuf, tas morcelé compris
+
+Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage ni manque de mémoire. Saves écrites au même sha256 que sur la machine de dev.
+
+- **Gros objets hors du tas (D61) :** jusqu'à 29 Mo, puis ça redescend. 41 Mo de mémoire principale libres à la fin de l'essai.
+- **Tour morcelé :** 10 blocs de 3 Mo gardés, plus grand trou 4 480 Ko. C'est moins sévère que voulu (Écarlate demande 3 188 Ko), donc l'essai ne remplace pas une partie.
+- **Mémoire sans les déchets, à l'accueil :** 121 à 124 Mo au tour 1, 124 à 132 au tour 3. Aucune save fermée retenue, sur 8.
+- **Écarlate :** ouverture 1,6 à 1,8 s, déplacer et écrire 6,1 à 6,5 s (13,0 au run 71, 8,1 au run 72).
+- **Pas de partie :** l'app s'est fermée seule après dix minutes sans appui. Le défaut du run 72 reste à vérifier en jouant.
+
+## 31/12/2026 — Run console 72 : Écarlate plus rapide, mais la mémoire morcelée arrête une vraie partie
+
+Un lancement sur la deuxième Vita. L'essai automatique passe (`FIABILITE: OK`, saves au bon sha256), puis Côme joue 4 minutes (49 appuis).
+
+- **Vitesse (D60) :** modifier Écarlate s'enregistre en 8,1 s au lieu de 13,0 ; ouverture 2,0 s au lieu de 2,7.
+- **Échec en jouant :** « mémoire insuffisante » en modifiant une attaque dans Écarlate, puis en rouvrant la save. `OutOfMemoryException` en copiant la save (3 188 Ko). Le tas a 47 Mo libres, mais son plus grand trou fait 3 136 Ko. Rien n'est écrit, toutes les saves gardent leur sha256.
+- **Corrigé ensuite, hors console (D61) :** gros objets du GC hors du tas, et contrôles de PKForge sans copie du fichier (`patches/pkforge/0019`, 2 215 essais de PKForge avec le même résultat avant et après). `--fiabilite` fait maintenant trois tours, dont un avec le tas morcelé exprès en trous de 3 Mo. Sous qemu-arm, l'écriture d'Écarlate passe à environ 540 ms aux tours 2 et 3.
+
+```
+17:17:28 Edit aborted (EditMon) : OutOfMemoryException, QuetzalFormat.LooksLike
+17:17:49 Opening Pokémon Scarlet failed : OutOfMemoryException, SaveEngineSession..ctor
+memoire : tas de l'app 152 Mo utilises, 47 Mo libres en morceaux, plus grand bloc 3136 Ko
+```
+
+## 31/12/2026 — Run console 71 : les trois saves passent, Perle comprise
+
+Un lancement sur la deuxième Vita, `FIABILITE: OK`, aucun plantage, saves d'origine intactes. Les trois saves écrites ont le même sha256 que sur la machine de dev.
+
+| Save | Ouverture | Déplacer et écrire | Mémoire sans les déchets, au retour à l'accueil |
+|---|---|---|---|
+| Écarlate | 2,7 s | 13,0 s | 121 Mo |
+| Ultra-Lune | 0,5 s | 2,2 s | 122 Mo |
+| Perle | 0,4 s | 1,6 s | 123 Mo |
+
+- **Mémoire (D56, D57) :** 121 à 123 Mo d'une save à l'autre, contre 132 à 148 au run 70b. Aucune save fermée retenue.
+- **Écarlate :** hash 638 ms, écrire les blocs 1 576, relire une save 1 833, contrôle avant écriture 4 732. Traité ensuite hors console (D60).
+- **Ligne `ERREUR : veille` à 128 s :** elle vient des mesures finales, 21 s de calcul d'affilée sans image, pas de l'app.
+- **Sonde du plus grand bloc fausse :** GCC avait retiré le `malloc` et le `free`. Corrigé.
+
+## 31/12/2026 — Runs console 69 et 70b : trois vraies saves, et la mémoire qui manque à la troisième
+
+Essai `--fiabilite` : pour chaque save `essai-*` (Écarlate, Ultra-Lune, Perle, trouvées par Côme), ouvrir, parcourir neuf boîtes, déplacer un Pokémon d'une boîte vers l'équipe aux boutons, écrire, relire le fichier écrit. Un lancement par run, sur la deuxième Vita. Aucun plantage, les saves d'origine gardent leur sha256.
+
+| Save | Ouverture | Déplacer et écrire | Run 69 | Run 70b |
+|---|---|---|---|---|
+| Écarlate (3,2 Mo) | 2,7 s | 13,2 s | OK | OK |
+| Ultra-Lune | 0,6 s | 2,5 s | OK | OK |
+| Perle | 0,4 s | refusé | ÉCHEC | ÉCHEC |
+
+- **Perle :** `OutOfMemoryException` sur une copie de 512 Ko pendant le contrôle avant écriture, avec 146 Mo utilisés. Rien n'est écrit. Porter le tas de 200 à 220 Mo (run 70b) n'a rien changé : retour à 200.
+- **Saves écrites :** identiques à l'octet près à celles de la machine de dev, relues par PKHeX sous .NET.
+
+```
+[  57025.6] fiabilite, essai-ecarlate.sav : OK (page BoxBrowserPage)
+[  82760.6] fiabilite, essai-lune.sav : OK (page BoxBrowserPage)
+[  96083.9]   equipe vers boite, pose et ecriture en 640 ms : Not moved. Insufficient memory to continue the execution of the program.
+```
+
+Trouvé et corrigé ensuite, hors console :
+
+- **Chaque save fermée restait en mémoire** (D56), avec sa page : environ 16 Mo par Écarlate. En G0, 5 saves retenues sur 5 avant, au plus une après, et pas toujours. `Fuites.cs` a donné le chemin (`PKPROBE_FUITES=1`).
+- **Le tas morcelé** (D57) : patch runtime 0034. Vérifié sous qemu-arm avec un échec provoqué toutes les 40 allocations de grands objets.
+- **Saves de 7e génération :** elles ne s'écrivaient pas du tout, faute de SHA-1, MD5 et AES (D58).
+- **Polices :** lues d'un coup en mémoire (D59).
+- **Relevé dans PKHeX, pas chez nous :** une save de 1re génération dont les boîtes n'ont jamais été rangées par le jeu garde un double du Pokémon quand on sort le seul occupant de la boîte courante.
+
+## 31/12/2026 — Run console 68 : les boîtes s'ouvrent deux fois plus vite
+
+Un lancement sur la deuxième Vita, au commit 0568d53, par-dessus le run 67b. `ACCUEIL: OK` à 88 s, aucune ligne `ERREUR`, `ECHEC` ni `veille`, saves au même sha256. Personne n'a joué (0 appui) : l'app a été fermée de l'extérieur après 10 minutes, donc sans code de sortie. Le ressenti reste à demander à Côme.
+
+- **Ouvrir une save (D55) :** première fois 1 225 ms (2 039 au run 67), deuxième fois 539 ms (1 219 au run 67).
+- **Page faite d'avance :** 1 037 + 536 ms la première fois, environ 820 + 270 ms ensuite. Au retour à l'accueil, un appui qui tombe pendant ce travail attend environ 1,1 s.
+- **Menu d'un Pokémon :** 832 ms à la première ouverture (716 au run 67), 438 à la deuxième.
+- **Pas de recul ailleurs :** la fiche défile à 16,2 ms par image, le parc dézoomé à 36 images par seconde. Mémoire : 126 à 127 Mo, stable pendant 8 minutes.
+
+```
+[  28206.4] ouvrir la save, tour 1 x1 : bouton a l'ecran 1225.3 ms (pire 1225.3)
+[  32077.9] avance : page des boites gardee, construite en 822 ms, mise en page en 266 ms
+[  32622.7] toucher la cartouche : 539.4 ms
+```
+
+## 31/12/2026 — Hors console : ouvrir les boîtes plus vite (D55)
+
+- **Page des boîtes gardée d'avance :** en G0, la première image des boîtes passe de 72 à 23 mesures, et la construction de la page ne se fait plus à l'ouverture.
+- **Premier curseur :** 47 mesures au lieu de 280, mise en page de 12,5 à 1,6 ms en G0 (217 ms au run 67 pour le même travail).
+- **La fenêtre à 685 ms du run 67** est la carte d'un Pokémon du parc, d'après les 23 méthodes compilées à ce moment-là. Son premier dessin coûte 320 ms de toiles. Pas traité.
+- **La fenêtre à 958 ms** n'est pas identifiée. Les lignes `tour lent` nomment maintenant la page ou la fenêtre qui a la manette.
+
+## 31/12/2026 — Run console 67 : la fiche défile à 60 images par seconde
+
+Un lancement sur la deuxième Vita (nouvelle adresse), avec le paquet run67b, par-dessus le run 66. 245,9 s, 32 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
+
+- **Côme :** « C'est effectivement mieux ! », pour le défilement rapide et le menu START.
+- **D54 est validé :** 16,0 ms par image sur les vingt dernières images d'un geste, 27,3 sur le geste entier, copie du fond comprise (37,2 au run 66). Une seule copie du fond.
+- **Menu d'un Pokémon :** première ouverture en 716 ms, dont 147 de préparation (389 au run 66) ; deuxième en 441. Répété d'avance en 438 ms.
+- **Reste lent :** sept tours de plus de 200 ms en 32 appuis. Ouvrir les boîtes : 1 147 ms, dont 1 015 de code de PKForge. Une fenêtre jamais ouverte : 958 ms, dont 410 de préparation.
+- **JIT :** 175 méthodes. **Mémoire :** 35 Mo libres à la fin.
+
+```
+[  47008.1] fiche au doigt : les 20 dernieres, 1 copies du fond, 0 images verifiees, moyenne : 16.0 ms = mise en page 0.0 + positions 1.2 + toiles 0.6 + dessin 8.2 + affichage 6.0
+[  47604.9] entree d'une fenetre : 147 ms de preparation (peindre 33, flush 43, envoi et copie 71, 0 methodes compilees), puis 6 images en 164 ms
+[  86183.3] parc, dezoome : 35 images par seconde, mediane 27.0 ms
+```
+
+**Point ouvert, machine de dev seulement :** un lancement en JIT (x64) s'est arrêté sur un SIGSEGV à 0,9 s, avant l'accueil. Il n'est pas revenu en 20 lancements. Rien de tel sur la console, qui tourne en AOT.
+
+## 29/12/2026 — Run console 66 : défilement à 27 images par seconde
+
+Un lancement sur la deuxième Vita, par-dessus le run 65. 175,6 s, 6 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
+
+- **Côme :** défilement « infiniment mieux », mais « ça saccade un poil quand je vais vite ». Le menu START ne s'ouvre « pas vraiment plus vite ».
+- **Défilement :** 37,2 ms par image au lieu de 50,6. Positions 1,3 ms (14,4). Suite : D54.
+- **Premier menu :** le travail en file passe de 661 à 68 ms, mais l'image prend 958 ms : première mise en page de la fiche (227), toiles (122), préparation de l'entrée (389 : lettres et icônes jamais dessinées), puis l'entrée elle-même (169). `Avance` dessine maintenant ce menu une fois au GPU, sans l'afficher. Le scénario l'ouvre deux fois et note les durées.
+- **JIT :** 110 méthodes. **Mémoire :** 36 Mo libres à la fin.
+
+```
+fiche au doigt : 39 images, moyenne 37.2 ms = mise en page 0.0 + positions 1.3 + toiles 2.5 + dessin 16.7 + affichage 16.6
+[  96412.9] entree d'une fenetre : 389 ms de preparation (peindre 158, flush 157, envoi et copie 70, 0 methodes compilees), puis 5 images en 169 ms
+[  96447.2]   tour lent de 1069 ms (1 appuis, 111 ms de code de PKForge, 68 ms de travail en file, 0 methodes compilees), dont l'image : 958.3 ms
+```
+
+## 29/12/2026 — Run console 65 : la fiche défile encore lentement
+
+Un lancement sur la deuxième Vita, au commit fbbe2e2. 354,8 s, 31 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`, saves au même sha256.
+
+- **Côme :** le défilement au doigt « était comme avant, je dirais ». Aux boutons (START, « Edit », flèches), tout s'atteint. La consigne disait Croix par erreur : Croix prend le Pokémon.
+- **Défilement (D53) :** 50,6 ms par image, environ 20 images par seconde. Il n'y a pas de mesure identique d'avant. Causes et correction : D53, « Suite ». Sous `qemu-arm`, « positions » passe de 3,9 à 0,7 ms.
+- **Premier menu d'un Pokémon :** 1,3 s, dont 661 ms à préparer ses icônes (`PadMenu.IconOf` : PNG teinté, encodé, relu, bord cherché pixel par pixel). `Avance` les prépare maintenant sur son fil à part. Sous `qemu-arm`, les 260 ms correspondantes disparaissent.
+- **JIT :** 110 méthodes en 291 ms (251 au run 64, sans appui).
+- **Mémoire :** 36 Mo libres à la fin.
+
+```
+fiche au doigt : 39 images, moyenne : 50.6 ms = mise en page 0.0 + positions 14.4 + toiles 2.6 + dessin 17.0 + affichage 16.7 ; 0 mesures, 0 placements, 0 toiles, 29 noeuds dessines
+[  78092.5] parc, dezoome : 36 images par seconde, mediane 26.7 ms
+[ 292245.9]   tour lent de 1302 ms (1 appuis, 696 ms de code de PKForge, 661 ms de travail en file, 0 methodes compilees), dont l'image : 604.9 ms
+```
+
+## 29/12/2026 — Hors console : ce que coûte l'ouverture des boîtes
+
+Un run `qemu-arm` échantillonné (cartouche ouverte puis quittée, cinq fois), piles rangées par `tools/piles.py` sous `HomePage.OpenSaveAsync`. 229 échantillons, piles bruitées : des ordres de grandeur, pas des mesures.
+
+- **Environ 80 % :** la construction de `BoxBrowserPage`, surtout le panneau d'édition (`BuildEditor`, 42 %), presque tout dans MAUI. L'ouverture de la save elle-même : environ 10 %.
+- **Garder la page préparée par `Avance` : écarté pour l'instant.** Son constructeur lit la save ouverte (nom, génération, réglages comme Hardcore) ; une page construite avant afficherait les choix d'une autre save. Il faudrait un patch de PKForge qui remet ces choix à jour. À reprendre si Côme trouve cette ouverture trop longue.
+
+## 29/12/2026 — Run console 64b : la même app, jouée par Côme
+
+Relance du build du run 64, sans rien installer. 354 s, 133 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` intact, `emerald.out.sav` réécrit pendant la partie.
+
+- **Côme :** l'ouverture des fenêtres « a l'air bien ». Il remarque deux choses sur la fiche d'un Pokémon : elle ne défile qu'au doigt, et peu d'images par seconde.
+- **Ouverture des fenêtres :** 11 ouvertures, 91 à 408 ms de préparation, 0 méthode compilée pendant celle-ci. L'objectif de 160 ms n'est pas tenu : le JIT n'était pas la seule cause. Restent la première peinture (peindre 14 à 179 ms, flush 9 à 163) et la copie de l'écran, 63 à 71 ms quelle que soit la fenêtre.
+- **JIT :** 487 méthodes pour 133 appuis (1 141 pour 49 au run 63).
+- **Défilement :** pendant la tranche de 30 s où la fiche a sans doute défilé (positions à 3,3 ms par image, contre 0,2 ailleurs), 42,9 ms par image en moyenne, une sur dix au-delà de 69. Corrigé hors console (D53).
+- **Seulement au doigt :** c'est PKForge. Aux boutons, on entre dans la fiche par le menu du Pokémon (« Edit »), et le défilement suit le curseur.
+- **Reste :** trois appuis à 1,1-1,2 s de code de PKForge, sans méthode compilée (la page des boîtes, 90 mesures ensuite).
+
+```
+[ 137358.8]   244 images, mediane 28 ms, une sur dix au-dela de 69, 15 methodes compilees ; moyenne : 42.9 ms
+[ 146304.6] entree d'une fenetre : 408 ms de preparation (peindre 179, flush 163, envoi et copie 66, 0 methodes compilees), puis 10 images en 161 ms
+[ 354226.2] memoire : libre principale 37.0 Mo, CDRAM 63.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
+
+## 29/12/2026 — Run console 64 : heure locale et parc dézoomé validés, fenêtres pas encore mesurées
+
+Un lancement sur la deuxième Vita, par-dessus le run 63, au commit c0de706. 680 s, code 0, aucune ligne `ERREUR` ni `veille`, saves au même sha256. Personne n'a appuyé : l'app s'est fermée au bout de dix minutes, donc aucune fenêtre ne s'est ouverte à la main.
+
+- **D51 est validé :** `heure : locale = UTC +60 minutes`.
+- **Parc dézoomé :** 36 images par seconde (24 au run 61, 36 au run 59).
+- **D52 :** 251 méthodes compilées par le JIT en 756 ms. Le run 63 en avait 1 141, mais avec 49 appuis en plus.
+- **Mémoire :** 39 Mo libres à la fin.
+- **`ACCUEIL: ECHEC, son du badge` :** fausse alerte. La fanfare a duré 3 797 ms, le contrôle en exigeait 3 800 (3 813 et 3 800 aux runs 62 et 63). Il accepte maintenant dès 3 600.
+- **Fin du mode libre :** elle vient maintenant après dix minutes sans appui, au lieu de dix minutes en tout.
+- **Fenêtres :** voir le run 64b, la relance à la main du même build.
+
+```
+[   3342.6] heure de l'app : 19:33, UTC 18:33
+[  10785.8] premiere_image : 4442.6 ms, memoire 55 Mo
+[  71749.1] parc, dezoome : 36 images par seconde, mediane 26.5 ms
+[ 107041.4] jit : 251 methodes hors AOT, 756 ms de compilation
+[ 679866.6] memoire : libre principale 39.0 Mo, CDRAM 68.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
+
+## 29/12/2026 — Hors console : moins de code compilé pendant le jeu
+
+- **Fenêtres (D52) :** quatre à cinq fois moins de méthodes compilées par le JIT, sur des suites de boutons jamais capturées.
+- **Heure locale (D51) :** vérifiée en G0.
+- **Crédits du parc :** l'auteur du portrait est cité même quand le sprite a le sien (relecture, point 12).
+- **`tools/fetch-pmd.sh`** distingue les 404 des autres échecs et refuse un PNG coupé (point 13). Relancé sur le paquet du run 63 : il était complet, le nouveau est identique.
+
+## 29/12/2026 — Run console 63 : portraits et animations du parc
+
+Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 62. 593 s, dont environ 50 s de jeu dans le parc (49 appuis). Code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. Les deux saves ont gardé leur sha256.
+
+- **D50 est validé.** Côme voit la vraie animation et le portrait. `pmd.pak` est lu, aucun accès au réseau n'est signalé.
+- **Mémoire :** 128 Mo pour l'app au lieu de 125, 38 Mo libres à la fin.
+- **Tas de la libc de Sony :** 1,7 Mo utilisés sur les 8 du départ. Il n'a jamais grandi : 4 Mo suffiraient.
+- **Vitesse du parc :** 812 images dans les 30 dernières secondes de jeu, soit 27 par seconde. Côme : aussi fluide qu'avant, semble-t-il.
+- **La mesure automatique ne vaut rien cette fois :** le message « While you were away » était ouvert, et il a pris le zoom pour lui. Le scénario ferme maintenant ces messages avant de mesurer, et signale une mesure faussée.
+- **« Il n'a pas vraiment voulu bouger » (Côme) :** c'est le rythme de PKForge. Un Pokémon marche vers une activité puis s'y arrête, jusqu'à 35 s pour une sieste. `ParkLife` avance au temps réel, quelle que soit la vitesse d'affichage.
+- **Non vérifié :** l'horloge de l'app est en UTC (`TZ=UTC` dans `host/main.c`). Le matin, le soir et la nuit du parc arrivent donc une heure trop tard en France, deux en été.
+
+```
+[  54475.8] pmd.pak : 33030 fichiers
+[ 590072.6]   812 images, mediane 29 ms, une sur dix au-dela de 69, 20 methodes compilees
+[ 592849.1] memoire : tas de la libc de Sony, forme 0, en Ko : 8192 8192 1679 1679 0 0
+```
+
+## 29/12/2026 — Run console 62 : 38 Mo de mémoire libre, plus de blocage de 3 à 4 s
+
+Un lancement sur la deuxième Vita (PCH-2000, 3.60), par-dessus le run 61. 281 s, 46 appuis, code 0, `ACCUEIL: OK`, aucune ligne `ERREUR` ni `veille`. `emerald.sav` a gardé son sha256. Commit 108f29e.
+
+| | Run 61 | Run 62 |
+|---|---|---|
+| Première image, depuis le lancement | 11,8 s | 11,3 s |
+| Mémoire principale libre à la fin | 6 Mo | 38 Mo |
+| Mémoire de l'app, au plus haut | 146 Mo (558 s) | 125 Mo (281 s) |
+| Croix sur un Pokémon du parc | un blocage de 3,8 s | aucun tour lent autour du cri |
+| Save écrite | un tour de 4,1 s ensuite | 0,46 s |
+| Tour le plus lent | 4,1 s | 1,15 s |
+
+- **D49 est validé.** Le tas de la libc de Sony grandit à la demande et le pilote s'en contente.
+- **Les blocages ne sont pas revenus**, donc leur cause reste inconnue. La partie était deux fois plus courte et moins chargée : ce n'est pas une preuve qu'ils ont disparu.
+- **Les tours de 0,3 à 1 s** restants viennent surtout du premier dessin d'une fenêtre (« dessin » 300 à 500 ms).
+- **Retour de Côme :** Croix dans le parc « fonctionne bien ». Un carré vide en bas à gauche : le portrait du Pokémon, que PKForge télécharge chez PMDCollab. Sans réseau, il manque.
+- **Save :** les attaques changées sur un Pokémon de l'équipe sont dans `emerald.out.sav`.
+
+```
+[    131.3] gpu : tas de la libc de Sony, 64 Mo au plus, 8 Mo au depart
+[    193.3] gpu : module vs0:sys/external/libc.suprx -> 0x8002d013 (status 0)
+[ 253262.3] save ecrite dans emerald.out.sav (131072 octets), original intact
+[ 281308.2] memoire : libre principale 38.0 Mo, CDRAM 66.0 Mo, PHYCONT 2.0 Mo (fin de Main)
+```
+
+### Fait ensuite, hors console seulement
+
+- **Seuils du ramassage à la main :** 167 et 182 Mo, au lieu de 135 et 150, pour suivre le tas de 200 Mo.
+- **Images du parc (D50) :** portraits et animations de marche, de repos et de sommeil, dans `pmd.pak`. Vus en G0 : la fiche montre le portrait selon l'humeur, et le Pokémon marche.
+
+## 29/12/2026 — Run console 61 : plus d'app figée, première fois en 3.60
+
+Un lancement, sur la deuxième Vita de Côme (PCH-2000, 3.60, 10.0.0.22), en installation complète. 558 s, 191 appuis, code 0, `ACCUEIL: OK`, aucun dump, aucune ligne `veille`. `emerald.sav` a gardé son sha256. Commit 35296bb.
+
+Cette Vita est sur le Wi-Fi local mais volontairement coupée d'internet : ne rien changer à son réseau.
+
+| | Run 59 (3.65) | Run 61 (3.60, autre console, premier lancement) |
+|---|---|---|
+| Première image, depuis le lancement | 11,8 s (run 57) | 11,8 s |
+| Équipe, carte soulevée | 225 ms par image | 28 |
+| Ramassages à la main | 19, de 1,1 s | 2, de 0,5 s |
+| Parc, vue normale | 28 ms par image (run 57) | 32 |
+| Parc dézoomé | 36 images par seconde | 24 |
+
+- **D48 est validé** sur un lancement : le blocage était intermittent, il faudra d'autres runs pour en être sûr.
+- **Le parc dézoomé est plus lent** qu'au run 59, sans cause connue. Ce n'est pas la même console, et les images de Pokémon n'y étaient pas encore en cache.
+- **Retours de Côme :** parc dézoomé « pas parfait mais ça tient », « encore un petit freeze » au cri sans en être sûr, déplacement dans l'équipe « ok » avec un peu moins de fluidité.
+
+### Ce qui reste, d'après le log
+
+- **La mémoire monte** de 117 à 146 Mo en 6 minutes de jeu. L'animation d'arrivée au parc a alors échoué (`OutOfMemoryException` dans `Ressources.Lire`, vue dans `pkforge.log` seulement). `LoadGateAsync` décode trois cartes entières de 5,5 Mo pour n'en garder qu'un coin.
+- **Le premier cri** était bien chargé d'avance, mais le même appui a pris 3,3 s de code de PKForge.
+- **Un tour de 4,1 s** après une save écrite, dont 3,5 s hors de l'image et hors d'un appui : du travail envoyé au fil de l'écran, que le log ne nomme pas.
+
+```
+[ 379468.0]   tour lent de 4063 ms (0 appuis, 0 ms de code de PKForge, 7 methodes compilees), dont l'image : 525.6 ms
+[ 496171.5] ramassage a la main : 146 -> 141 Mo en 528 ms
+[ 507033.2]   tour lent de 3817 ms (1 appuis, 3262 ms de code de PKForge, 39 methodes compilees), dont l'image : 553.1 ms
+```
+
+### Fait ensuite, hors console seulement
+
+- **Le même appui sur Croix** prend 0,18 s sous `qemu-arm`, contre 3,3 s sur la Vita : le calcul ne l'explique pas. Un accès aux fichiers est probable, sans preuve.
+- **Le log nomme ce qui bloque :** `acces lent` pour un appel aux fichiers de plus de 100 ms (`vita/shim/fs.c`), `travail en file` pour un travail de plus de 200 ms sur le fil de l'écran, avec la méthode de PKForge.
+- **Arrivée au parc (patch 0015) :** chaque couche de la carte est réduite à la scène dès sa lecture, au lieu de trois couches entières en même temps. Image identique au pixel près en G0.
+- **Ressource refusée faute de mémoire :** un ramassage, une ligne `ERREUR`, et un second essai.
+- **Mémoire :** en G0, ouvrir et fermer cinq fois le parc, ou les menus d'une save, reste stable (94 et 92 Mo). Pas de fuite trouvée. La hausse du run 61 vient d'autre chose, encore inconnu. Il restait 62 Mo de CDRAM libres.
+- **Vérifié :** `ACCUEIL: OK` en G0 avec le GPU, compilation Vita.
+
+## 29/12/2026 — Run console 60 : app figée avant la première image, cause trouvée
+
+Un lancement. Écran noir, rien dans le log après 11,0 s, pas de dump. Le bouton PS répondait, Côme a quitté l'app. Les trois saves ont gardé leur sha256. Rien de ce que ce run devait mesurer n'a été mesuré.
+
+```
+[  10796.1] mono[-:message] vita-jit : alloc 0x97240000 + 64 Ko (decalage 0x40000)
+[  11024.2] accueil_construit : 3360.4 ms, memoire 52 Mo
+```
+
+### La cause : deux verrous de Mono pris dans l'ordre inverse (D48)
+
+- Écrire du code sur la Vita passe par un verrou unique, ajouté par le patch 0014. `mono_codegen` le gardait pendant qu'il prenait les verrous du chargeur, des images et du gestionnaire mémoire.
+- Un autre fil, qui tient le verrou du gestionnaire mémoire, demande le verrou d'écriture quand il lui faut un nouveau bloc. C'est la ligne `alloc` ci-dessus. Chacun attend l'autre, puis le fil de l'écran s'arrête à sa prochaine compilation.
+- **Reproduit sous `qemu-arm`**, en y activant ce verrou, qui n'existe que sur la Vita : 2 lancements sur 3 figés juste après `accueil_construit`, dont un sans aucun délai ajouté. C'est la cause très probable du run 60. Sans dump, ce n'est pas une preuve directe.
+- Le défaut date du patch 0014. Les fils de D46 et D47 compilent pendant le démarrage, ce qui rend la rencontre plus fréquente.
+
+### Corrigé, validé au run 61
+
+- **`patches/runtime/0031` :** le verrou d'écriture est toujours pris en dernier. Avec un contrôle temporaire qui signale tout verrou pris pendant une écriture : 10 endroits avant, aucun après. 4 lancements sur 4 vont jusqu'à `ACCUEIL: OK`, dont 2 avec des écritures ralenties de 2 ms.
+- **`host/veille.c` :** si l'écran n'avance plus pendant 20 s, l'état de tous les fils va dans le log. À 90 s sans avancer ni calculer, l'app s'arrête d'elle-même et laisse un dump.
+  Essayé en G0 avec un blocage provoqué : signalé, puis arrêté. Aucun signalement sur un parcours normal. La partie propre à la Vita (état des fils, dump) n'est que compilée.
+
+## 29/12/2026 — Run console 59 : parc dézoomé fluide, et trois lenteurs trouvées
+
+Un lancement de 613 s, dont 512 s de jeu (179 appuis). Code 0, pas de plantage ni d'erreur d'écran. Les trois saves ont gardé leur sha256.
+
+| | Run 57 | Run 59 |
+|---|---|---|
+| Première image, depuis `Main` | 5,0 s | 4,9 s |
+| Cartouches prêtes, même départ | 8,5 s | **9,9 s** |
+| Parc dézoomé | 4 images par seconde | 36 |
+| Choisir la save, 1er puis 2e tour | 0,73 puis 0,29 s | 0,69 puis 0,17 s |
+| Ouvrir Bank | 1,08 s | 0,90 s |
+| Ouvrir Saves | 1,38 s | 1,17 s |
+
+- **D47 :** 13 756 méthodes préparées en 1,8 s, première save ouverte à part en 0,4 s. Le gain sur les fenêtres est petit (0,2 s), et les pages construites pendant la lecture des saves ont retardé les cartouches de 1,5 s.
+- **`ACCUEIL: ECHEC`, à cause du scénario :** trois appuis sur Rond n'ont pas suffi à fermer les messages du parc. Côme en sort bien avec Rond.
+- **Validés par Côme :** la fanfare, les cris, l'explorateur de dossiers, la sortie du parc.
+- **Lenteurs vues par Côme :** la caméra du parc dézoomé, le premier cri, un Pokémon déplacé dans l'équipe.
+
+### Les causes, dans le log
+
+- **Un gel de 1,1 s, 19 fois.** `Programme.Suivre` ramassait la mémoire au-dessus de 135 Mo. Elle est restée au-dessus : deux ramassages complets, jusqu'à toutes les 20 s, pour rien. Un de ces gels tombe pendant la visite du parc. C'est la cause probable du gel de la caméra, pas une certitude.
+- **La ligne « suivi »** fige aussi l'écran 150 ms toutes les 30 s : `GC.GetTotalMemory` parcourt le tas.
+- **Équipe : 225 ms par image**, tant qu'une carte est soulevée, au lieu de 31. Sa taille change à chaque image, donc ses textes et ses contours étaient refaits.
+- **Premier cri : 2,5 s**, dont 2,0 à lire la liste de `cris.pak` et à compiler 154 méthodes sur le fil de l'écran.
+
+```
+[ 209657.2]   tour lent de 227 ms […] toiles 59.8 + dessin 126.5 + affichage 40.2
+[ 425752.7]   tour lent de 2518 ms (1 appuis, 1979 ms de code de PKForge, 154 methodes compilees)
+[ 507049.1] memoire apres ramassage a la main : 145 Mo, 145 Mo sans les dechets
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Mémoire :** un seul ramassage, et seulement 12 Mo au-dessus du plus bas atteint depuis le dernier. Au-dessus de 150 Mo, un toutes les 2 minutes au plus. Le suivi ne parcourt plus le tas.
+- **Équipe (patchs 0013 et 0014) :** la carte soulevée est peinte une fois puis agrandie, et le tracé du fond garde son chemin. En G0, une texture part au GPU 0 à 7 fois en 10 s, au lieu d'environ 200.
+- **Cri :** la réponse passe par un autre fil, et un cri est chargé d'avance sans être joué. Sous `qemu-arm`, le premier ne fige plus l'écran (0,54 s avant).
+- **Cartouches :** les pages se préparent après elles, quand rien ne bouge depuis 0,4 s.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, `ACCUEIL: OK` sous `qemu-arm` en AOT.
+
+## 29/12/2026 (suite) — Les fenêtres s'ouvrent plus vite, hors console
+
+- **Outil :** `PKPROBE_SAMPLE_PILES=1` et `tools/piles.py` disent quel code de PKForge appelle ce qui coûte.
+- **D47 :** classes, première save et pages préparées d'avance. Sous `qemu-arm`, les boîtes s'ouvrent en 0,77 s au lieu de 1,16.
+- **Fond des boîtes (patch 0012) :** 85 ms par image au lieu de 280 sous `qemu-arm`. Changer de boîte en profite aussi.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, `ACCUEIL: OK` sous `qemu-arm` en AOT, compilation Vita. La capture des boîtes ne diffère que de 1 sur 255 au plus.
+- **Pas mesuré sur la Vita.** Le gain peut y être différent.
+
+## 29/12/2026 — Run console 57 : plus rapide partout, sauf à l'ouverture des fenêtres
+
+Un lancement de 229 s, dont 138 s de jeu (61 appuis). Pas de plantage, de dump ni de ligne `ERREUR`. Les trois saves ont gardé leur sha256.
+
+| | Run 54 | Run 57 |
+|---|---|---|
+| Première image | 14,6 s | 11,8 s |
+| Cartouches prêtes | 22,8 s | 15,3 s |
+| Ouvrir le Poképark | 6,5 s | 3,5 s |
+| Image du parc, vue normale (médiane) | 60 ms | 28 à 31 ms |
+| Image du parc, dézoomé | pas mesurée | environ 230 ms |
+| Ouvrir Bank | 1,07 s | 1,08 s |
+| Ouvrir Saves | 1,45 s | 1,38 s |
+| Méthodes compilées au JIT | 2 642 | 896 |
+
+- **D46 validé :** le pilote s'ouvre en 2,8 s à côté, et l'app ne l'attend pas (0 ms). `Main` commence à 2,0 s au lieu de 3,7.
+- **D43 et D44 :** pas d'erreur, mais les premières ouvertures de fenêtres ne sont pas plus rapides. À la main, 0,3 à 1 s par fenêtre.
+- **`ACCUEIL: ECHEC`, deux fois à cause du scénario :**
+  - la fanfare a duré 3,83 s (de 20,09 à 23,93), la bonne durée. Le scénario comptait aussi 1,2 s de préparation ;
+  - le Poképark affichait « While you were away », et le premier Rond ne ferme que ce message. Côme est bien sorti du parc.
+- **Son (D45) :** pas encore entendu, Côme avait ses AirPods. Pas de cris : `fetch-cris.sh` refusait 116 fichiers `.ogg` de PokeAPI qui sont des MP3 ou des WAV. Il les accepte maintenant, et le lecteur les ouvre.
+- **Pas essayé :** l'explorateur de dossiers (Triangle sur l'accueil), la musique.
+- **Côme :** « ça marche bien, forcément dès qu'on dézoome le framerate s'effondre », et « j'ai l'impression que ce n'est pas encore parfait ».
+
+```
+[   6441.1] gpu : pilote attendu 0 ms
+[  11834.4] premiere_image : 4972.0 ms, memoire 56 Mo
+[ 118814.7]   994 images, mediane 28 ms, une sur dix au-dela de 30
+[ 163123.2]   tour lent de 230 ms […] toiles 189.7 + dessin 35.2
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Poképark dézoomé (patch 0011) :** le monde fait alors 962x546 pixels, peints au CPU à chaque image. Il est maintenant dessiné droit sur la toile, par la carte graphique, avec tout le décor dans une seule texture. En G0, la peinture passe de 5,8 à 1,0 ms, et l'image est la même au pixel près, à un Pokémon qui marche près. `ACCUEIL: OK` et `R1: OK`.
+- **Scénario :** il ferme le message du parc, mesure la fanfare depuis son départ, et mesure les images par seconde du parc de près et dézoomé (`parc, dezoome`).
+
+### Prochain run (59)
+
+Le run 58 n'a pas eu lieu : Côme a préféré attendre l'ouverture des fenêtres, pour un seul essai.
+
+- **À voir dans le log :**
+  - `chauffe : … methodes preparees`, puis quatre lignes `avance : …`, sans exception ;
+  - `choisir la save` et l'ouverture de Bank et Saves, plus courtes qu'au run 57 (2,7 s entre la fenêtre et les boîtes, 1,08 s, 1,38 s) ;
+  - `parc, dezoome`, au moins 15 images par seconde (4 au run 57) ;
+  - `ACCUEIL: OK`.
+- **À écouter :** la fanfare du badge, un cri en ouvrant une fiche. **À essayer :** Triangle sur l'accueil, pour relier un dossier.
+- **Échec :** un décor abîmé une fois dézoomé (bords de sprites, morceaux manquants), un accueil qui se fige après l'arrivée des cartouches, un dump.
+
+## 28/12/2026 (suite) — Les sons et le démarrage, hors console
+
+La Vita est prise par un autre projet. Rien n'a tourné sur la console.
+
+- **Sons (D45) :** fanfares, cris et musique passent par le code de PKForge. En G0, l'enregistrement du mélange contient la fanfare du badge, les musiques MP3 et FLAC à la suite, et un cri à l'ouverture d'une fiche. Un fichier illisible est sauté. Celle de l'évolution est jouée dans le scénario des boîtes.
+- **Démarrage (D46) :** pilote graphique ouvert à part, 55 .dll ouvertes au lieu de 72, 183 méthodes au JIT au lieu de 285.
+- **Vérifié :** `ACCUEIL: OK` et `R1: OK` en G0, compilation Vita (71,8 Mo de code).
+- **Pas de gain mesuré au démarrage :** `qemu-arm` n'a ni disque lent ni pilote de la Vita. Gain attendu sur la console : 3 à 4 s sur 14,6.
+- **Cris :** les cris rétro et modernes partent dans `cris.pak` (`tools/fetch-cris.sh`, à lancer sur le Mac avant de préparer le paquet). Vérifié en G0 avec des cris factices ; le script n'a téléchargé aucun vrai cri.
+
+## 28/12/2026 — Fenêtres plus rapides à la première ouverture, hors console
+
+Le run 55 (Poképark plus fluide) est préparé mais pas lancé : Côme préfère un essai groupé. Rien n'a tourné sur la Vita dans cette session.
+
+- **Constat (log du run 54) :** une fenêtre déjà vue prend 90 ms, plus les 160 ms d'animation voulues. À la première ouverture, 230 à 820 ms, avec des dizaines de méthodes compilées sur place.
+- **D43 :** 1 654 méthodes au JIT, puis 331, dans le même scénario sous `qemu-arm`. L'accueil est prêt en 4,0 s au lieu de 4,8.
+- **D44 :** `log.txt` est écrit par un fil à part. Gain attendu : 15 à 20 ms par ouverture de fenêtre.
+- **Vérifié en G0 :** `ACCUEIL: OK` et `R1: OK`, sans erreur, `log.txt` identique à la sortie standard. Compilation Vita : 72,1 Mo de code (71,0 avant).
+- **Pas de gain mesuré :** la première ouverture des boîtes, environ 1,3 s sous `qemu-arm` avant comme après.
+- **Deuxième visite d'un écran :** Bank passe de 417 ms à 154 ms à la quatrième ouverture, Saves de 531 à 237 ms à la troisième. Le profil n'a plus de point chaud : la suite demande des mesures sur la console.
+- **Relecture de la PR 15 :** quatre défauts corrigés. Une save plus récente que sa sortie `.out.sav` est maintenant lue à sa place ; une liste qui s'allonge défile jusqu'au bon endroit ; toute ligne d'erreur attend d'être écrite ; une save que PKForge veut effacer est renommée. Le scénario de l'accueil vérifie les deux premiers et le dernier.
+- **La Vita est prise par un autre projet :** le paquet du run 56 est à refaire avec ces corrections avant de le lancer.
+- **Prochain run (56), un seul lancement :** les correctifs du Poképark et ceux-ci. À voir dans le log : `ACCUEIL: OK`, `methodes :` avec moins de 1 000 au JIT (2 642 au run 54), des premières ouvertures plus courtes, et le Poképark prêt en moins de 5 s. Échec : un dump, une ligne `ERREUR`, moins de 8 Mo libres, ou un log coupé.
+
+## 23/12/2026 — Run console 54 : `ACCUEIL: OK`, l'accueil de PKForge marche sur la Vita
+
+Un lancement de 343 s, dont 4 min 20 de jeu (184 appuis), sans plantage, dump ni erreur. Les saves présentes ont gardé leur sha256.
+
+- **Validé (D42) :** bienvenue, cartouche aux boutons et au doigt, boîtes, Bank, Saves, Poképark, et les sticks.
+- **Mémoire :** 136 Mo au plus, 12 Mo libres au plus bas.
+- **Poképark, ouverture :** 6,5 s avant la première image, puis une image de 4,6 s. Le décor n'était pas encore là 10 s après l'ouverture (capture du scénario). Côme l'a bien vu ensuite.
+- **Poképark, caméra :** image médiane de 60 ms, dont 44 pour peindre le parc. Côme : « moyen fluide ».
+- **Second écran :** PKForge affiche le réglage, mais l'hôte répond toujours qu'il n'y en a pas (`UnSeulEcran`). L'éteindre ne change rien.
+- **Pas essayé :** relier un dossier, ouvrir un fichier.
+- **Côme :** « Ouah ça me semble très propre !! »
+
+```
+[  81425.7] ACCUEIL: OK
+[ 139869.1]   160 images, mediane 60 ms, une sur dix au-dela de 67 ; moyenne : 56.4 ms = […] toiles 44.1 + dessin 8.0 + affichage 4.1
+```
+
+### Corrigé ensuite, hors console seulement
+
+- **Caméra (patch 0009) :** SkiaSharp recopie une image encore modifiable à chaque dessin, soit 5,5 Mo par image pour le sol. Le sol et les objets sont figés. Peindre le parc : 2,2 -> 1,1 ms sur la machine de dev.
+- **Ouverture (patch 0010) :** l'écran attendait le calcul des chemins de toute la carte. Même résultat, 148 -> 20 ms sur la machine de dev pour le premier calcul ; l'image longue passe de 3,7 à 1,1 s sous `qemu-arm`.
+- **Décor :** la première version du patch 0009 lisait une propriété native à chaque pixel. Décor prêt en 2,3 s sous `qemu-arm`, contre plus de 3,5 s.
+
+## 23/12/2026 — L'accueil de PKForge, hors console
+
+`--accueil` ouvre la `HomePage` d'origine (D42). Rien n'est encore validé sur la console.
+
+- **Ce qui passe sur la machine de dev :** bienvenue, choix d'une cartouche (boutons et tactile), boîtes, retour, Bank, Saves, Poképark. L'explorateur relie un dossier et trouve ses saves. Un Pokémon envoyé depuis une boîte apparaît dans la Bank et dans le parc.
+- **Saves :** après des écritures depuis l'accueil, `emerald.sav` et `pleine.srm` ont gardé leur sha256. L'écriture est dans `pleine.srm.out.sav`.
+- **Mémoire (Skia au CPU, JIT) :** 70 Mo à l'accueil, 94 à 96 avec la Bank, 94 à 102 au Poképark avec le patch 0009 (122 sans).
+- **`assets.pak` :** 31 Mo au lieu de 9,6 (parc, œufs, jaquettes et logos des jeux).
+- **Commandes :** les sticks sont lus par `host/entrees.c`. Le stick gauche sert de croix, sauf dans le Poképark.
+- **Limites :** pas de réseau (D39), donc pas de portrait dans la fiche du parc. Les fonds de boîtes des autres jeux qu'Émeraude ne sont pas livrés.
+
+### Run 54, à préparer pour Côme
+
+- **Lancer :** `PkForgeApp.dll --accueil --libre`, un lancement.
+- **À voir dans le log :** `ACCUEIL: OK`, puis `a toi :`. Les lignes `memoire` et `suivi :` donnent la place libre.
+- **Échec :** `ACCUEIL: ECHEC, …` avec l'étape en cause, un écran noir, un `.psp2dmp`, ou une save d'origine modifiée.
+
 ## 23/12/2026 — Run console 53 : `R1: OK`, et l'app nettement plus rapide
 
 Un lancement de 7 minutes, dont 5 de jeu, sans plantage, dump ni erreur, `emerald.sav` inchangée. Le scénario passe en entier en 115 s. Le run 52 (Mono en `-O0`) n'est pas repris dans la comparaison.

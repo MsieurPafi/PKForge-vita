@@ -12,7 +12,9 @@ namespace PKForge.App;
 /// <summary>Le thread de l'interface : la boucle de l'hôte (Hote/) y vide la file.</summary>
 public static class MainThread
 {
-    private static readonly ConcurrentQueue<Action> File = new();
+    private static readonly ConcurrentQueue<(Action Action, object Quoi)> File = new();
+    /// <summary>Durée du travail en file depuis la dernière remise à zéro.</summary>
+    public static double EnFileMs;
     private static int s_id = -1;
 
     public static bool IsMainThread => Environment.CurrentManagedThreadId == s_id;
@@ -21,17 +23,35 @@ public static class MainThread
     // Comme Android : tout de suite si on est déjà sur le thread de l'interface.
     public static void BeginInvokeOnMainThread(Action action)
     {
-        if (IsMainThread) action(); else File.Enqueue(action);
+        if (IsMainThread) action(); else File.Enqueue((action, action));
     }
 
-    public static void Poster(Action action) => File.Enqueue(action);
+    public static void Poster(Action action, object? quoi = null) => File.Enqueue((action, quoi ?? action));
 
     /// <summary>Exécute ce qui était en file au début de l'appel (pas ce qui s'y ajoute).</summary>
     public static int Vider()
     {
         int n = File.Count, faits = 0;
-        while (faits < n && File.TryDequeue(out var action)) { faits++; action(); }
+        while (faits < n && File.TryDequeue(out var e)) { faits++; Chronometrer(e.Action, e.Quoi); }
         return faits;
+    }
+
+    /// <summary>Au run 61, un travail en file a bloqué l'écran 3,5 s sans que le log dise lequel.</summary>
+    internal static void Chronometrer(Action action, object quoi)
+    {
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { action(); }
+        finally
+        {
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+            EnFileMs += ms;
+            // Un await qui reprend : la cible du délégué est la machine d'état, son type nomme la méthode.
+            if (ms > 200)
+            {
+                while (quoi is Delegate { Target: Delegate dedans }) quoi = dedans;
+                PkProbe.Out.Log($"  travail en file de {ms:F0} ms : {(quoi is Delegate d ? $"{d.Target} {d.Method.DeclaringType}.{d.Method.Name}" : quoi)}");
+            }
+        }
     }
 
     public static Task InvokeOnMainThreadAsync(Action action) => InvokeOnMainThreadAsync(() => { action(); return true; });
@@ -40,7 +60,7 @@ public static class MainThread
     {
         if (IsMainThread) return Task.FromResult(f());
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        File.Enqueue(() => { try { tcs.SetResult(f()); } catch (Exception e) { tcs.SetException(e); } });
+        File.Enqueue((() => { try { tcs.SetResult(f()); } catch (Exception e) { tcs.SetException(e); } }, f));
         return tcs.Task;
     }
 
@@ -60,7 +80,8 @@ public static class FileSystem
     {
         if (Paquet.Value.Lire(nom) is { } octets) return Task.FromResult<Stream>(new MemoryStream(octets, writable: false));
         // Une police déclarée par MauiFont est à la racine du paquet Android.
-        try { return Task.FromResult<Stream>(File.OpenRead(Path.Combine("fonts", nom))); }
+        // Les sons sont à part, en WAV (tools/appdata.sh).
+        try { return Task.FromResult<Stream>(File.OpenRead(nom.StartsWith("sounds/", StringComparison.Ordinal) ? nom : Path.Combine("fonts", nom))); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
             if (Absents.TryAdd(nom, 0)) PkProbe.Out.Log($"ressource absente : {nom}");
@@ -68,11 +89,13 @@ public static class FileSystem
         }
     }
 
+    public static Task<bool> AppPackageFileExistsAsync(string nom) => Task.FromResult(Paquet.Value.Contient(nom));
+
     private static readonly ConcurrentDictionary<string, byte> Absents = new();
     private static readonly Lazy<Ressources> Paquet = new(() => new Ressources("assets.pak"));
 
     /// <summary>Le fichier de tools/pack-assets.py : un index en texte, puis les fichiers bout à bout.</summary>
-    private sealed class Ressources
+    internal sealed class Ressources
     {
         private readonly FileStream _fichier;
         private readonly Dictionary<string, (long Position, int Taille)> _index = new(StringComparer.Ordinal);
@@ -95,10 +118,21 @@ public static class FileSystem
             PkProbe.Out.Log($"{chemin} : {_index.Count} fichiers");
         }
 
+        public bool Contient(string nom) => _index.ContainsKey(nom);
+
         public byte[]? Lire(string nom)
         {
             if (!_index.TryGetValue(nom, out var place)) return null;
-            var octets = new byte[place.Taille];
+            byte[] octets;
+            try { octets = new byte[place.Taille]; }
+            catch (OutOfMemoryException)
+            {
+                // Le tas est plein d'images que le GC n'a pas encore rendues (run 61) : on ramasse, et on réessaie une fois.
+                PkProbe.Out.Log($"ERREUR : plus de place pour {nom} ({place.Taille} octets, {PkProbe.Out.ProcessMemory() >> 20} Mo pris), ramassage puis second essai");
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                octets = new byte[place.Taille];
+            }
             lock (_index)
             {
                 _fichier.Position = place.Position;

@@ -1,0 +1,228 @@
+From 0a3f1979a9563a06d0439e7bd279c460aed0dd66 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 14:09:14 +0000
+Subject: [PATCH] =?UTF-8?q?Bo=C3=AEtes=20:=20une=20page=20faite=20d'avance?=
+ =?UTF-8?q?=20peut=20servir=20=C3=A0=20la=20save=20qu'on=20ouvre?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Construire BoxBrowserPage prend l'essentiel de l'attente à l'ouverture d'une save (1 s sur la
+Vita). BuildAhead en prépare une pendant que l'accueil attend, et ForOpenedSave la donne à la
+save ouverte : ce que le constructeur lisait de la save (nom, lignes selon la génération, DV ou
+IV, mode Hardcore) est relu à ce moment-là.
+---
+ src/PKForge.App/MauiProgram.cs                |   2 +-
+ .../Views/BoxBrowserPage.EditorPanel.cs       |   7 +-
+ src/PKForge.App/Views/BoxBrowserPage.cs       | 104 ++++++++++++++----
+ 3 files changed, 91 insertions(+), 22 deletions(-)
+
+diff --git a/src/PKForge.App/MauiProgram.cs b/src/PKForge.App/MauiProgram.cs
+index a0094f3..34acd38 100644
+--- a/src/PKForge.App/MauiProgram.cs
++++ b/src/PKForge.App/MauiProgram.cs
+@@ -136,7 +136,7 @@ public static class MauiProgram
+         builder.Services.AddSingleton<IWatchedRootStore, PreferencesWatchedRootStore>();
+         builder.Services.AddSingleton<BoxBrowserViewModel>();
+         builder.Services.AddSingleton<IBoxPager>(sp => sp.GetRequiredService<BoxBrowserViewModel>());
+-        builder.Services.AddTransient<BoxBrowserPage>();
++        builder.Services.AddTransient(BoxBrowserPage.ForOpenedSave);
+         builder.Services.AddTransient<BackupHistoryViewModel>();
+         builder.Services.AddTransient<BackupHistoryPage>();
+         builder.Services.AddTransient<SaveLibraryViewModel>();
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.EditorPanel.cs b/src/PKForge.App/Views/BoxBrowserPage.EditorPanel.cs
+index a2356a1..49a994d 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.EditorPanel.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.EditorPanel.cs
+@@ -243,8 +243,11 @@ public sealed partial class BoxBrowserPage
+         var ivTag = Tag("IV");
+         var evTag = Tag("EV");
+         // Gen 1/2 keep DVs and stat experience instead.
+-        var classic = (_sessionsFor()?.GetTrainingCaps().IvMax ?? 31) == 15;
+-        if (classic) { ivTag.Text = "DV"; evTag.Text = "Exp"; }
++        FollowSave(() =>
++        {
++            var classic = (_sessionsFor()?.GetTrainingCaps().IvMax ?? 31) == 15;
++            (ivTag.Text, evTag.Text) = classic ? ("DV", "Exp") : ("IV", "EV");
++        });
+ 
+         var grid = new Grid
+         {
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index ade187e..4ce906f 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -76,15 +76,7 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     {
+         PerfTrace.Track(this);
+         _viewModel = viewModel;
+-        _viewModel.ConfirmHackRisk = async _ =>
+-        {
+-            StageOverlay.Stop(); // the question is asked on the page, not under a scene
+-            var choice = await PadMenu.ShowAsync(_hostGrid, RomHackNotice.Title, RomHackNotice.Warning,
+-                new PadOption(RomHackNotice.EditOption, Glyph: "!", Accent: UiTokens.Bad,
+-                    Detail: "Saves your edit now."),
+-                new PadOption("Cancel", IconPath: "back", Detail: "Nothing is written."));
+-            return choice == RomHackNotice.EditOption;
+-        };
++        _viewModel.ConfirmHackRisk = ConfirmHackRiskAsync;
+         _sprites = sprites;
+         _theme = theme;
+         BindingContext = viewModel;
+@@ -127,16 +119,18 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         Grid.SetColumn(_sidePanel, 1);
+         var bodyHost = new Grid { Children = { DsChrome.GridBackground(scene: true), _storageContent } };
+ 
+-        var title = string.IsNullOrEmpty(_viewModel.ConnectedName) ? "Storage" : _viewModel.ConnectedName;
++        var statusHost = new ContentView();
++        FollowSave(() => statusHost.Content = DsChrome.StatusStrip(
++            string.IsNullOrEmpty(_viewModel.ConnectedName) ? "Storage" : _viewModel.ConnectedName, "Connected"));
+         _footerHost = new ContentView();
+         SetStorageFooter();
+ 
+         var root = new Grid
+         {
+             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+-            Children = { DsChrome.TitleBar(), DsChrome.StatusStrip(title, "Connected"), bodyHost, _footerHost },
++            Children = { DsChrome.TitleBar(), statusHost, bodyHost, _footerHost },
+         };
+-        Grid.SetRow((View)root.Children[1], 1);
++        Grid.SetRow(statusHost, 1);
+         Grid.SetRow(bodyHost, 2);
+         Grid.SetRow(_footerHost, 3);
+ 
+@@ -172,6 +166,70 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         AttachToViewModel();
+     }
+ 
++    private async Task<bool> ConfirmHackRiskAsync(string _)
++    {
++        StageOverlay.Stop(); // the question is asked on the page, not under a scene
++        var choice = await PadMenu.ShowAsync(_hostGrid, RomHackNotice.Title, RomHackNotice.Warning,
++            new PadOption(RomHackNotice.EditOption, Glyph: "!", Accent: UiTokens.Bad,
++                Detail: "Saves your edit now."),
++            new PadOption("Cancel", IconPath: "back", Detail: "Nothing is written."));
++        return choice == RomHackNotice.EditOption;
++    }
++
++    // ── A page built ahead ────────────────────────────────────────────────────
++    // Building this page is most of the wait when a save opens. One can be built while Home
++    // is idle and handed out at the next opening: it was never shown, and what its
++    // constructor read from the open save is read again then.
++
++    private static BoxBrowserPage? _ahead;
++    private static ColorTheme? _aheadTheme;
++    private Action? _saveFollowers;
++
++    /// <summary>What the page shows of the open save itself: applied now, and again when a page built ahead is handed out.</summary>
++    private void FollowSave(Action apply)
++    {
++        apply();
++        _saveFollowers += apply;
++    }
++
++    internal static bool HasPageAhead => _ahead is not null && ReferenceEquals(_aheadTheme, ColorTheme.Current);
++
++    /// <summary>Builds the page the next opening will show. Main thread only.</summary>
++    internal static BoxBrowserPage BuildAhead(IServiceProvider services)
++    {
++        var page = Create(services);
++        page.DetachFromViewModel();
++        page.BindingContext = null;
++        _aheadTheme = ColorTheme.Current;
++        return _ahead = page;
++    }
++
++    /// <summary>The page for the save that has just opened: the one built ahead when there is one.</summary>
++    internal static BoxBrowserPage ForOpenedSave(IServiceProvider services)
++    {
++        var page = HasPageAhead ? _ahead : null;
++        _ahead = null; // handed out once, or painted for another color scheme
++        if (page is null) return Create(services);
++        page.FollowOpenedSave();
++        return page;
++    }
++
++    private static BoxBrowserPage Create(IServiceProvider services) => new(
++        services.GetRequiredService<BoxBrowserViewModel>(), services.GetRequiredService<ISpriteService>(),
++        services.GetRequiredService<ThemeService>());
++
++    private void FollowOpenedSave()
++    {
++        _viewModel.ConfirmHackRisk = ConfirmHackRiskAsync;
++        BindingContext = _viewModel;
++        AttachToViewModel();
++        _saveFollowers?.Invoke();
++        // The rows that compute their own text all refresh on Selected.
++        ViewModelChanged?.Invoke(_viewModel, new(nameof(BoxBrowserViewModel.Selected)));
++        RefreshSaveButton();
++        if (_footerForCarry != (_viewModel.CarrySource is not null)) SetStorageFooter();
++    }
++
+     // The view model and the theme are singletons and this page is built for every opened
+     // save: the page listens through one relay that is let go once the page is popped, so
+     // a closed box screen is never kept alive (nor repainted) by the singletons.
+@@ -243,7 +301,15 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     // Select (-) flips between them from anywhere on the grid; the cursor colour, the
+     // box bar's mark counter and this footer always say which hand is active.
+ 
+-    private void SetStorageFooter() => _footerHost.Content = DsChrome.Footer(
++    private bool _footerForCarry;
++
++    private void SetStorageFooter()
++    {
++        _footerForCarry = _viewModel.CarrySource is not null;
++        _footerHost.Content = StorageFooter();
++    }
++
++    private View StorageFooter() => DsChrome.Footer(
+         ("A", _viewModel.CarrySource is null ? "Grab" : "Place", null),
+         ("-", "Multi-select", EnterSelectMode),
+         ("LR", "Box", () => OnPadButton(PadButton.R)),
+@@ -4391,11 +4457,11 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+             return Task.CompletedTask;
+         }, nameof(BoxBrowserViewModel.EditFriendship));
+         friendshipRow = friendship;
+-        friendship.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 2;
++        FollowSave(() => friendship.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 2);
+         var nature = FocusBorder(NamedPicker("NATURE", nameof(BoxBrowserViewModel.EditNature), NaturePicker.DisplayNames(data.NatureNames),
+             null, shaded: true, open: () => OpenNaturePickerAsync(data)), "Nature", () => OpenNaturePickerAsync(data));
+         // Gen 1/2 have no natures: the row would edit nothing.
+-        nature.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3;
++        FollowSave(() => nature.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3);
+         var ability = FocusBorder(NamedPicker("ABILITY", nameof(BoxBrowserViewModel.EditAbility), data.AbilityNames,
+             AbilityItems, shaded: false, shownName: () =>
+                 _viewModel.Selected is { IsEmpty: false, AbilityName: { Length: > 0 } hackName } shown
+@@ -4404,8 +4470,8 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         var item = FocusBorder(NamedPicker("HELD ITEM", nameof(BoxBrowserViewModel.EditHeldItem), new LiveNames(() => SaveItemNames(data)),
+             () => ItemsWithIcons(SaveItemNames(data)), shaded: true, open: OpenItem), "Held item", OpenItem);
+         // Abilities start in Gen 3 and held items in Gen 2; Gen 1 stores neither.
+-        ability.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3;
+-        item.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 2;
++        FollowSave(() => ability.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3);
++        FollowSave(() => item.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 2);
+         Border Move(int index, bool dark)
+         {
+             var property = $"EditMove{index + 1}";
+@@ -4432,7 +4498,7 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+             .ToArray();
+         var ball = FocusBorder(NamedPicker("BALL", nameof(BoxBrowserViewModel.EditBall), data.BallNames, BallItems, shaded: true, leading: BallIcon()), "BALL", async () => await OpenNamedPickerAsync("BALL", nameof(BoxBrowserViewModel.EditBall), BallItems));
+         // Gen 1 and 2 Pokémon do not record the ball they were caught in.
+-        ball.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3;
++        FollowSave(() => ball.IsVisible = (_sessionsFor()?.Generation ?? 3) >= 3);
+         var ot = FocusBorder(FieldRow("OT", nameof(BoxBrowserViewModel.EditOt), shaded: false), "OT", () =>
+         {
+             if (otRow is not null) FocusEntry(otRow);
+@@ -4584,8 +4650,8 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+             FontSize = UiTokens.TextSmall,
+             TextColor = UiTokens.Bad,
+             HorizontalTextAlignment = TextAlignment.Center,
+-            IsVisible = HardcoreMode.IsOn,
+         };
++        FollowSave(() => hardcoreNote.IsVisible = HardcoreMode.IsOn);
+ 
+         var panel = new VerticalStackLayout
+         {
+-- 
+2.43.0
+

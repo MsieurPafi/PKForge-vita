@@ -15,9 +15,13 @@ public sealed partial class Noeud : IViewHandler
 
     bool IViewHandler.HasContainer { get; set; }
     object? IViewHandler.ContainerView => null;
-    object? IElementHandler.PlatformView => this;
+    object? IElementHandler.PlatformView => _native ??= new();
     IView? IViewHandler.VirtualView => Vue;
     IElement? IElementHandler.VirtualView => Vue;
+
+    /// <summary>La vue d'Android que PKForge écoute directement, si c'est le cas (les cartouches de l'accueil).</summary>
+    public Android.Views.View? Ecoutee => _native is { EcouteLeToucher: true } ? _native : null;
+    private Android.Views.View? _native;
 
     private bool _enfantsAJour, _placementAJour;
     // Les mesures encore bonnes, une par contrainte (View.mMeasureCache d'Android) : un Grid
@@ -227,6 +231,8 @@ public sealed partial class Noeud : IViewHandler
     private void Defiler(double x, double y)
     {
         var contenu = ((IScrollView)Vue).ContentSize;
+        // Une hauteur fixée depuis la dernière mise en page (Liste.cs) compte déjà.
+        if (Vue is ScrollView { Content.HeightRequest: >= 0 and var h } v) contenu.Height = h + v.Padding.VerticalThickness + v.Content.Margin.VerticalThickness;
         var (nx, ny) = (Math.Clamp(x, 0, Math.Max(0, contenu.Width - _cadre.Width)), Math.Clamp(y, 0, Math.Max(0, contenu.Height - _cadre.Height)));
         if (nx == _defilX && ny == _defilY) return;
         (_defilX, _defilY) = (nx, ny);
@@ -321,10 +327,10 @@ public sealed partial class Noeud : IViewHandler
 
     public bool EnvoyerToucher(int doigt, SKTouchAction action, SKPoint p)
     {
-        var toile = (ISKCanvasView)Vue;
-        if (!toile.EnableTouchEvents || Dans(p) is not { } q) return false;
+        if (!(Vue is ISKCanvasView { EnableTouchEvents: true } or ISKGLView { EnableTouchEvents: true }) || Dans(p) is not { } q) return false;
         var e = new SKTouchEventArgs(doigt, action, new SKPoint(q.X - Pixels.Left, q.Y - Pixels.Top), action is SKTouchAction.Pressed or SKTouchAction.Moved);
-        toile.OnTouch(e);
+        if (Vue is ISKCanvasView toile) toile.OnTouch(e);
+        else ((ISKGLView)Vue).OnTouch(e);
         return e.Handled;
     }
 
@@ -420,6 +426,8 @@ public sealed partial class Noeud : IViewHandler
     private SKRect _propre;
     private SKMatrix? _transformation;
     private SKMatrix _monde = SKMatrix.Identity;
+    /// <summary>Le défilement d'une vue défilante, en pixels entiers : il décale ce que ses enfants peignent.</summary>
+    private SKPointI _glissement;
     private double _opacite = 1;
     private bool _montree, _sale;
 
@@ -448,6 +456,17 @@ public sealed partial class Noeud : IViewHandler
     {
         // Rien n'a bougé ni ici ni dessous : l'étendue d'avant est encore bonne.
         if (!sale && !_aPositionner && x == _x && y == _y && monde == _mondeRecu) return _montree ? _etendue : SKRect.Empty;
+        if (!sale && !_aPositionner && _montree && x == _x && y == _y && SeuleTranslation(monde, _mondeRecu))
+        {
+            float dx = monde.TransX - _mondeRecu.TransX, dy = monde.TransY - _mondeRecu.TransY;
+            if (dx == MathF.Round(dx) && dy == MathF.Round(dy))
+            {
+                Ecran.Abimer(_etendue);
+                Decaler(dx, dy);
+                Ecran.Abimer(_etendue);
+                return _etendue;
+            }
+        }
         (_x, _y, _mondeRecu) = (x, y, monde);
         _aPositionner = false;
         sale |= _sousArbreSale;
@@ -467,8 +486,8 @@ public sealed partial class Noeud : IViewHandler
         if (avant != Pixels || !_montree) Perimer();
         // La garde est sans la transformation du nœud : seuls ses parents la contiennent.
         else if (transforme != _transformation || Vue.Opacity != _opacite) Parent?.Perimer();
-        // Un aplat est en pixels de l'écran.
-        if (Vue.Opacity < 1 && monde != _monde) Perimer();
+        // Un aplat est en pixels de l'écran, mais il suit un défilement s'il est entier.
+        if (Vue.Opacity < 1 && monde != _monde && !(_voileEntier && SeuleTranslation(monde, _monde))) Perimer();
         (_monde, _opacite) = (monde, Vue.Opacity);
 
         bool nouvelle = !_montree;
@@ -481,15 +500,37 @@ public sealed partial class Noeud : IViewHandler
         _montree = true;
         _propre = propre;
         _etendue = propre;
-        double ex = x0 - _defilX, ey = y0 - _defilY;
+        // Un défilement est une translation : les enfants gardent leurs pixels, donc leurs peintures.
+        _glissement = Vue is IScrollView ? new SKPointI((int)Math.Round(_defilX * d), (int)Math.Round(_defilY * d)) : default;
+        var dedans = _glissement == default ? monde : SKMatrix.Concat(monde, SKMatrix.CreateTranslation(-_glissement.X, -_glissement.Y));
+        // Hors d'une vue défilante, ses enfants n'abîment rien : elle les rogne.
+        var limite = Ecran.Limite;
+        if (Vue is IScrollView) Ecran.Limite = SKRect.Intersect(limite, propre);
         foreach (var enfant in Enfants)
         {
-            var e = enfant.Positionner(ex, ey, monde, sale);
+            var e = enfant.Positionner(x0, y0, dedans, sale);
             if (!e.IsEmpty) _etendue.Union(e);
         }
+        Ecran.Limite = limite;
         if (Rogne) _etendue = SKRect.Intersect(_etendue, propre);
         if (nouvelle && Vue.Opacity < 1 && Fondu) Transition.Demander(this);
         return _etendue;
+    }
+
+    /// <summary>
+    /// Un parent a défilé et rien d'autre n'a changé ici ni dessous : mêmes pixels, autre place.
+    /// Aucune propriété de MAUI n'est relue (14 ms par image sur la fiche au run 65).
+    /// </summary>
+    private void Decaler(float dx, float dy)
+    {
+        _mondeRecu.TransX += dx; _mondeRecu.TransY += dy;
+        // Caché : ses enfants attendent un Positionner complet (EffacerSousArbre).
+        if (!_montree) return;
+        _monde.TransX += dx; _monde.TransY += dy;
+        if (_opacite < 1 && !_voileEntier) Perimer(); // un aplat coupé au bord de l'écran
+        _propre.Offset(dx, dy);
+        _etendue.Offset(dx, dy);
+        foreach (var enfant in Enfants) enfant.Decaler(dx, dy);
     }
 
     private bool Rogne => Vue is IScrollView || Vue is Layout { IsClippedToBounds: true };

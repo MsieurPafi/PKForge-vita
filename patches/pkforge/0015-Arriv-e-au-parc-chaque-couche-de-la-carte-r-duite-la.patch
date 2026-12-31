@@ -1,0 +1,75 @@
+From ca12eac978010dddfe1c05acdc34a8a6d7f399b2 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 16:09:57 +0000
+Subject: [PATCH] =?UTF-8?q?Arriv=C3=A9e=20au=20parc=20:=20chaque=20couche?=
+ =?UTF-8?q?=20de=20la=20carte=20r=C3=A9duite=20=C3=A0=20la=20sc=C3=A8ne=20?=
+ =?UTF-8?q?d=C3=A8s=20sa=20lecture?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La scène montre 600x144 pixels de la carte, mais ses trois couches entières (5,5 Mo
+chacune) étaient en mémoire en même temps. Sur la Vita, l'animation a échoué faute de
+place (run 61).
+---
+ src/PKForge.App/Views/ParkArrivalOverlay.cs |  3 ++-
+ src/PKForge.Chrome/ParkArrivalPaint.cs      | 20 ++++++++++++++------
+ 2 files changed, 16 insertions(+), 7 deletions(-)
+
+diff --git a/src/PKForge.App/Views/ParkArrivalOverlay.cs b/src/PKForge.App/Views/ParkArrivalOverlay.cs
+index 2310cb9..666f5d3 100644
+--- a/src/PKForge.App/Views/ParkArrivalOverlay.cs
++++ b/src/PKForge.App/Views/ParkArrivalOverlay.cs
+@@ -71,7 +71,8 @@ internal static class ParkArrivalOverlay
+             async Task<SKBitmap> Layer(string name)
+             {
+                 await using var stream = await FileSystem.OpenAppPackageFileAsync($"pokepark/park/{name}.png").ConfigureAwait(false);
+-                return SKBitmap.Decode(stream) ?? throw new InvalidDataException(name);
++                using var layer = SKBitmap.Decode(stream) ?? throw new InvalidDataException(name);
++                return ParkGateArt.Crop(layer);
+             }
+             using var ground = await Layer("ground").ConfigureAwait(false);
+             using var objects = await Layer("objects").ConfigureAwait(false);
+diff --git a/src/PKForge.Chrome/ParkArrivalPaint.cs b/src/PKForge.Chrome/ParkArrivalPaint.cs
+index 59a3b01..3e5d674 100644
+--- a/src/PKForge.Chrome/ParkArrivalPaint.cs
++++ b/src/PKForge.Chrome/ParkArrivalPaint.cs
+@@ -16,21 +16,29 @@ public sealed class ParkGateArt : IDisposable
+     internal readonly SKImage Flat;
+     internal readonly SKImage Arch;
+ 
+-    /// <summary>Reads the layers without keeping them; <paramref name="depth"/> holds every solid pixel's base (red: high byte, green: low byte).</summary>
++    /// <summary>The scene's piece of a whole map layer, on its own: the layer (5.5 MB) can go before the next one is read.</summary>
++    public static SKBitmap Crop(SKBitmap layer)
++    {
++        using var shared = new SKBitmap();
++        return layer.ExtractSubset(shared, Window) && shared.Copy() is { } piece ? piece : throw new ArgumentException("The map layer is smaller than the scene.", nameof(layer));
++    }
++
++    /// <summary>Reads the layers, each through <see cref="Crop"/>, without keeping them; <paramref name="depth"/> holds every solid pixel's base (red: high byte, green: low byte).</summary>
+     public ParkGateArt(SKBitmap ground, SKBitmap objects, SKBitmap depth)
+     {
+         using var flat = SKSurface.Create(new SKImageInfo(Window.Width, Window.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+-        flat.Canvas.DrawBitmap(ground, -Window.Left, -Window.Top);
+-        flat.Canvas.DrawBitmap(objects, -Window.Left, -Window.Top);
++        flat.Canvas.DrawBitmap(ground, 0, 0);
++        flat.Canvas.DrawBitmap(objects, 0, 0);
+         Flat = flat.Snapshot();
+         using var arch = new SKBitmap(Window.Width, Window.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+         arch.Erase(SKColors.Transparent);
+         for (var y = Window.Top; y < Window.Bottom; y++)
+         for (var x = PathX - 60; x < PathX + 60; x++)
+         {
+-            var d = depth.GetPixel(x, y);
+-            if ((d.Red << 8 | d.Green) != ArchBase || objects.GetPixel(x, y) is not { Alpha: 255 } c) continue;
+-            arch.SetPixel(x - Window.Left, y - Window.Top, c);
++            int left = x - Window.Left, top = y - Window.Top;
++            var d = depth.GetPixel(left, top);
++            if ((d.Red << 8 | d.Green) != ArchBase || objects.GetPixel(left, top) is not { Alpha: 255 } c) continue;
++            arch.SetPixel(left, top, c);
+         }
+         Arch = SKImage.FromBitmap(arch);
+     }
+-- 
+2.43.0
+

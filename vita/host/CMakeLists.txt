@@ -17,7 +17,9 @@ set(VITA_VERSION  "00.02")
 set(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${PKPROBE_ROOT}/vita/mono-link.cmake")
 
-add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c" "${PKPROBE_ROOT}/host/echantillons.c")
+add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c" "${PKPROBE_ROOT}/host/echantillons.c" "${PKPROBE_ROOT}/host/veille.c")
+# host/veille.c note les fils démarrés, pour décrire un blocage.
+target_link_options(pkprobe PRIVATE -Wl,--wrap=sceKernelStartThread)
 # U1 : SkiaSharp (tools/build-skia.sh) et l'affichage par vita2d. Les libs de
 # VitaSDK passent avant celles de pkprobe_vita_link (stdc++, pthread, zlib de Mono).
 include("${PKPROBE_ROOT}/host/skia.cmake")
@@ -42,6 +44,17 @@ if(PKPROBE_SKIA_GPU)
   target_sources(pkprobe PRIVATE "${gl_table}")
   target_include_directories(pkprobe PRIVATE "${PKPROBE_ROOT}/host")
   target_link_options(pkprobe PRIVATE -Wl,--wrap=eglGetProcAddress)
+  # malloc_stats_fast de la libc de Sony (host/gpu.c, D49). Le stub entier
+  # définit aussi malloc, fopen… et entrerait en conflit avec newlib : on n'en
+  # prend que l'objet de cette fonction.
+  set(sony_libc "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a")
+  set(sony_stats "${CMAKE_CURRENT_BINARY_DIR}/sony_malloc_stats.o")
+  add_custom_command(OUTPUT "${sony_stats}"
+    COMMAND "${CMAKE_AR}" p "${sony_libc}" SceLibc_SceLibc_malloc_stats_fast.wo > "${sony_stats}"
+    DEPENDS "${sony_libc}"
+    COMMENT "malloc_stats_fast de la libc de Sony")
+  set_source_files_properties("${sony_stats}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+  target_sources(pkprobe PRIVATE "${sony_stats}")
 else()
   pkprobe_link_skia(pkprobe "${PKPROBE_ROOT}/build/vita/skia" "${CMAKE_NM}" freetype bz2 png expat)
 endif()
@@ -51,7 +64,7 @@ target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
 # Toujours au moins 16 Ko entre le code et les données, pour les données SCE
 # de vita-elf-create (voir sce-reserve.ld).
 target_link_options(pkprobe PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce-reserve.ld")
-target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub)
+target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub SceAudio_stub)
 # AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
@@ -59,6 +72,8 @@ include("${PKPROBE_ROOT}/host/dllpack.cmake")
 pkprobe_link_dllpack(pkprobe)
 include("${PKPROBE_ROOT}/host/compression.cmake")
 pkprobe_link_compression(pkprobe "${PKPROBE_ROOT}/vita/native")
+include("${PKPROBE_ROOT}/host/son.cmake")
+pkprobe_link_son(pkprobe)
 pkprobe_vita_link(pkprobe)
 
 vita_create_self(eboot.bin pkprobe UNSAFE)

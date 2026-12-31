@@ -1,0 +1,58 @@
+From 57cffe5225953f9e6882d844aff769e5635005b1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 15:24:22 +0000
+Subject: [PATCH] =?UTF-8?q?=C3=89quipe=20:=20le=20curseur=20qui=20respire?=
+ =?UTF-8?q?=20s'arr=C3=AAte=20quand=20on=20quitte=20la=20page?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sa minuterie gardait la page et la save ouverte en mémoire, et la redessinait
+22 fois par seconde, jusqu'à la fermeture de l'app : 16 Mo par save Écarlate.
+---
+ src/PKForge.App/Views/BoxBrowserPage.cs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index 4ce906f..da32eca 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -47,6 +47,7 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     private Grid _hostGrid = null!;
+     private long _partyPulseStart = Environment.TickCount64;
+     private IDispatcherTimer? _partyPulseTimer;
++    private bool _inFront;
+     private bool _editorFocusMode;
+     private int _editorFocusIndex;
+     /// <summary>A is down in multi-select: d-pad moves stretch the area gesture.</summary>
+@@ -58,7 +59,7 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     /// <summary>The party cursor breathes: a light repaint loop that only runs on the party view.</summary>
+     private void EnsurePartyPulse()
+     {
+-        if (_partyPulseTimer is not null || _viewModel.SelectedSlot < 0 || !MotionSetting.Decorative) return;
++        if (!_inFront || _partyPulseTimer is not null || _viewModel.SelectedSlot < 0 || !MotionSetting.Decorative) return;
+         _partyPulseStart = Environment.TickCount64;
+         _partyPulseTimer = Dispatcher.CreateTimer();
+         _partyPulseTimer.Interval = TimeSpan.FromMilliseconds(45);
+@@ -4365,6 +4366,8 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         PortalOverlay.Warm(_hostGrid);
+         // The mode gates this whole screen, so the strip says so the moment it opens.
+         if (HardcoreMode.IsOn) _viewModel.Status = HardcoreMode.StatusLine;
++        _inFront = true;
++        _frame.Request(); // painting the party starts its pulse again
+         _ = CheckLayoutRiskAsync();
+         // The egg widget and "Open last save" follow the save opened last (read only).
+         _ = HomeWidgets.CaptureOpenSaveAsync();
+@@ -4384,6 +4387,9 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+         _ = HomeWidgets.CaptureOpenSaveAsync();
+         PortalOverlay.Stop();
+         StageOverlay.Stop();
++        // A running timer keeps this page, and the save it shows, alive for good.
++        _inFront = false;
++        StopPartyPulse();
+         base.OnDisappearing();
+         MusicMenu.Leave(MusicPlace.Boxes);
+         IPlatformApplication.Current?.Services.GetService<GamepadRouter>()?.Remove(this);
+-- 
+2.43.0
+

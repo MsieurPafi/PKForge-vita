@@ -1,0 +1,90 @@
+From c497f2eb402f78fb358601f4089f456e8d0e843b Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 13:45:42 +0000
+Subject: [PATCH] =?UTF-8?q?=C3=89quipe=20:=20la=20carte=20soulev=C3=A9e=20?=
+ =?UTF-8?q?est=20peinte=20une=20fois,=20puis=20agrandie?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sa taille change à chaque image tant qu'on la tient : les textes et les contours
+étaient refaits à chaque taille, 225 ms par image sur la Vita au lieu de 31 (run 59).
+---
+ src/PKForge.App/Views/PartyView.cs | 40 +++++++++++++++++++++++-------
+ 1 file changed, 31 insertions(+), 9 deletions(-)
+
+diff --git a/src/PKForge.App/Views/PartyView.cs b/src/PKForge.App/Views/PartyView.cs
+index 0b796ad..1742c6e 100644
+--- a/src/PKForge.App/Views/PartyView.cs
++++ b/src/PKForge.App/Views/PartyView.cs
+@@ -60,7 +60,6 @@ public static class PartyView
+             // second A drops it; the cursor alone shows where it will go.
+             var heldHere = carrySource is { Box: -1, Slot: var src } && src == i && detail is { IsEmpty: false };
+             var breath = heldHere ? 1f + 0.028f * (0.5f + 0.5f * MathF.Sin(pulsePhase)) : 1f;
+-            var pulsed = breath == 1f ? rect : ScaleRect(rect, breath);
+ 
+             if (swapping is { } sw && (i == sw.A || i == sw.B))
+             {
+@@ -69,7 +68,8 @@ public static class PartyView
+                 continue;
+             }
+ 
+-            Slot(canvas, pulsed, detail, sprites, i == selectedSlot && isMarked is null && !heldHere, invalidate, lifted: heldHere);
++            if (heldHere) Lifted(canvas, rect, breath, detail!, sprites, invalidate);
++            else Slot(canvas, rect, detail, sprites, i == selectedSlot && isMarked is null, invalidate);
+ 
+             // Multi-select: the same wash, green hand and check badge as the box grid.
+             if (isMarked is null) continue;
+@@ -94,6 +94,35 @@ public static class PartyView
+         }
+     }
+ 
++    private static (object? Key, SKImage? Image) _lifted;
++
++    /// <summary>
++    /// The carried card, painted once and scaled as it breathes. Painting it at every size asked
++    /// for new glyphs and new edges on each frame, which a small GPU spends most of the frame on.
++    /// </summary>
++    private static void Lifted(SKCanvas canvas, SKRect rect, float breath, EntityDetail detail, ISpriteService sprites, Action invalidate)
++    {
++        const int pad = 4;
++        // Same pixels as the card's own place, so a card at rest is drawn exactly as painted.
++        var area = SKRectI.Ceiling(SKRect.Inflate(rect, pad, pad), true);
++        var key = (area, detail.Look, sprites.GetSprite(detail.Look), detail.Nickname, detail.Level, detail.Gender,
++            (detail.CurrentHp, detail.Stats is { Count: 6 } stats ? stats[0] : 0, detail.Status),
++            (PixelFont.Face, PixelFont.FallbackFace, ColorTheme.Current));
++        if (_lifted.Image is null || !key.Equals(_lifted.Key))
++        {
++            using var surface = SKSurface.Create(new SKImageInfo(area.Width, area.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
++            surface.Canvas.Clear(SKColors.Transparent);
++            surface.Canvas.Translate(-area.Left, -area.Top);
++            Slot(surface.Canvas, rect, detail, sprites, selected: false, invalidate, lifted: true);
++            _lifted.Image?.Dispose();
++            _lifted = (key, surface.Snapshot());
++        }
++        canvas.Save();
++        canvas.Scale(breath, breath, rect.MidX, rect.MidY);
++        canvas.DrawImage(_lifted.Image, new SKRect(area.Left, area.Top, area.Right, area.Bottom), new SKSamplingOptions(SKFilterMode.Linear));
++        canvas.Restore();
++    }
++
+     private const float SwapMilliseconds = 220f;
+     private static (int A, int B, long Start)? _swap;
+ 
+@@ -110,13 +139,6 @@ public static class PartyView
+ 
+     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+ 
+-    private static SKRect ScaleRect(SKRect r, float scale)
+-    {
+-        var w = r.Width * (scale - 1f) / 2f;
+-        var h = r.Height * (scale - 1f) / 2f;
+-        return new SKRect(r.Left - w, r.Top - h, r.Right + w, r.Bottom + h);
+-    }
+-
+     /// <summary>Maps a touch point to a slot index (two staggered columns), -1 outside.</summary>
+     public static int SlotFromTouch(SKSize canvasSize, SKPoint point)
+     {
+-- 
+2.43.0
+

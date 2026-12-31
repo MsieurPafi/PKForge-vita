@@ -1,0 +1,174 @@
+From 617355d0177ccc8b6628e838ef9fab2a1ac53cc7 Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Wed, 23 Dec 2026 16:20:03 +0000
+Subject: [PATCH 09/10] =?UTF-8?q?Pok=C3=A9park=20:=20une=20seule=20copie?=
+ =?UTF-8?q?=20de=20la=20carte,=20sans=20rien=20doubler=20en=20l'ouvrant?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La carte (1008x1376) était gardée jusqu'à quatre fois : sol, ombres, sol et objets
+éclairés. Les ombres sont peintes dans le sol une fois pour toutes, la lumière du jour
+prend l'image d'origine, et la découpe lit les couches sur place.
+
+Une image encore modifiable est recopiée en entier à chaque dessin (5,5 Mo par image à
+l'écran pour le sol) : le sol et les objets sont figés une fois prêts.
+---
+ src/PKForge.Chrome/ParkPaint.cs | 86 ++++++++++++++++++++++-----------
+ 1 file changed, 57 insertions(+), 29 deletions(-)
+
+diff --git a/src/PKForge.Chrome/ParkPaint.cs b/src/PKForge.Chrome/ParkPaint.cs
+index e11ad79..ba03ea9 100644
+--- a/src/PKForge.Chrome/ParkPaint.cs
++++ b/src/PKForge.Chrome/ParkPaint.cs
+@@ -4,14 +4,13 @@ using SkiaSharp;
+ 
+ namespace PKForge.Chrome;
+ 
+-/// <summary>A park map's art ready for depth sorting: the ground, the objects' soft shadows
++/// <summary>A park map's art ready for depth sorting: the ground, with the objects' soft shadows
+ /// painted flat on it, and the solid objects cut into pieces by depth.</summary>
+ public sealed class ParkArt
+ {
+     public sealed record Piece(SKBitmap Bitmap, int Left, int Top, int Base);
+ 
+     public required SKBitmap Ground { get; init; }
+-    public required SKBitmap Shadows { get; init; }
+     public required IReadOnlyList<Piece> Pieces { get; init; }
+ 
+     private (SKColor Light, SKBitmap Ground, Piece[] Pieces)? _lit;
+@@ -20,19 +19,21 @@ public sealed class ParkArt
+     /// every piece, already tinted, so a frame only copies pixels.</summary>
+     public (SKBitmap Ground, IReadOnlyList<Piece> Pieces) LitBy(SKColor light)
+     {
++        // Plain daylight changes nothing: the art itself, not a second copy of the whole map.
++        if (light == SKColors.White) return (Ground, Pieces);
+         if (_lit is { } cached && cached.Light == light) return (cached.Ground, cached.Pieces);
+-        using var filter = light == SKColors.White ? null : SKColorFilter.CreateBlendMode(light, SKBlendMode.Modulate);
++        using var filter = SKColorFilter.CreateBlendMode(light, SKBlendMode.Modulate);
+         using var paint = new SKPaint { IsAntialias = false, ColorFilter = filter };
+-        SKBitmap Tint(SKBitmap source, SKBitmap? over = null)
++        SKBitmap Tint(SKBitmap source)
+         {
+             var bitmap = new SKBitmap(new SKImageInfo(source.Width, source.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+             using var canvas = new SKCanvas(bitmap);
+             canvas.Clear(SKColors.Transparent);
+             canvas.DrawBitmap(source, 0, 0, paint);
+-            if (over is not null) canvas.DrawBitmap(over, 0, 0, paint);
++            bitmap.SetImmutable();
+             return bitmap;
+         }
+-        var ground = Tint(Ground, Shadows);
++        var ground = Tint(Ground);
+         var pieces = Pieces.Select(p => p with { Bitmap = Tint(p.Bitmap) }).ToArray();
+         if (_lit is { } old)
+         {
+@@ -52,48 +53,74 @@ public sealed class ParkArt
+             throw new ArgumentException("The ground and objects layers differ in size.", nameof(objects));
+         if (depth is not null && (depth.Width != ground.Width || depth.Height != ground.Height))
+             throw new ArgumentException("The depth map differs in size from the ground.", nameof(depth));
+-        var (source, stride, alphaType) = Rgba(objects);
++        // The layers are 5.5 MB each: read in place and let go one by one, so opening the park
++        // never holds several copies of the map at once.
+         int width = objects.Width, height = objects.Height;
+-        objects.Dispose();
+-        var alpha = new byte[width * height];
+-        for (var y = 0; y < height; y++)
+-            for (var x = 0; x < width; x++)
+-                alpha[y * width + x] = source[y * stride + x * 4 + 3];
+         int[]? bases = null;
+         if (depth is not null)
+         {
+-            var (d, dStride, _) = Rgba(depth);
+-            depth.Dispose();
++            depth = AsRgba(depth);
+             bases = new int[width * height];
++            var d = depth.GetPixelSpan();
++            var depthStride = depth.RowBytes;
+             for (var y = 0; y < height; y++)
+-                for (var x = 0; x < width; x++)
+-                    bases[y * width + x] = d[y * dStride + x * 4] << 8 | d[y * dStride + x * 4 + 1];
++            {
++                var row = d.Slice(y * depthStride, width * 4);
++                var into = bases.AsSpan(y * width, width);
++                for (var x = 0; x < into.Length; x++) into[x] = row[x * 4] << 8 | row[x * 4 + 1];
++            }
++            depth.Dispose();
++        }
++        objects = AsRgba(objects);
++        var stride = objects.RowBytes;
++        var alpha = new byte[width * height];
++        var solid = objects.GetPixelSpan();
++        for (var y = 0; y < height; y++)
++        {
++            var row = solid.Slice(y * stride, width * 4);
++            var into = alpha.AsSpan(y * width, width);
++            for (var x = 0; x < into.Length; x++) into[x] = row[x * 4 + 3];
+         }
+ 
+         var pieces = ParkLayerCut.Split(alpha, width, height, bases).Select(piece =>
+         {
++            var source = objects.GetPixelSpan();
+             var pixels = new byte[piece.Width * piece.Height * 4];
++            var from = MemoryMarshal.Cast<byte, int>(source);
++            var into = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
+             foreach (var i in piece.Pixels)
+             {
+-                int x = i % width, y = i / width;
+-                Array.Copy(source, y * stride + x * 4, pixels, ((y - piece.Top) * piece.Width + x - piece.Left) * 4, 4);
++                int y = i / width, x = i - y * width;
++                into[(y - piece.Top) * piece.Width + x - piece.Left] = from[y * (stride / 4) + x];
+             }
+-            return new Piece(Bitmap(piece.Width, piece.Height, alphaType, pixels), piece.Left, piece.Top, piece.Base);
++            return new Piece(Bitmap(piece.Width, piece.Height, objects.AlphaType, pixels), piece.Left, piece.Top, piece.Base);
+         }).ToArray();
+ 
+-        var shadows = new byte[width * height * 4];
+-        for (var i = 0; i < alpha.Length; i++)
+-            if (alpha[i] is > 0 and < 255)
+-                Array.Copy(source, i / width * stride + i % width * 4, shadows, i * 4, 4);
+-        return new() { Ground = ground, Shadows = Bitmap(width, height, alphaType, shadows), Pieces = pieces };
++        // What is left once the solid pixels are out is the shadows, painted onto the ground.
++        var left = objects.GetPixels();
++        var line = new int[width];
++        for (var y = 0; y < height; y++)
++        {
++            Marshal.Copy(left + y * stride, line, 0, width);
++            var solids = alpha.AsSpan(y * width, width);
++            for (var x = 0; x < line.Length; x++) if (solids[x] == 255) line[x] = 0;
++            Marshal.Copy(line, 0, left + y * stride, width);
++        }
++        objects.NotifyPixelsChanged();
++        ground = AsRgba(ground);
++        using (var canvas = new SKCanvas(ground))
++            canvas.DrawBitmap(objects, 0, 0);
++        objects.Dispose();
++        // Drawing a bitmap that can still change copies all of it first: 5.5 MB a frame for the ground.
++        ground.SetImmutable();
++        return new() { Ground = ground, Pieces = pieces };
+     }
+ 
+-    // The pixels as bytes, four per pixel with alpha last (straight RGBA for depth, whatever the decoder chose).
+-    private static (byte[] Bytes, int Stride, SKAlphaType AlphaType) Rgba(SKBitmap bitmap)
++    // Four bytes per pixel with alpha last, whatever the decoder chose. Takes ownership of the bitmap.
++    private static SKBitmap AsRgba(SKBitmap bitmap)
+     {
+-        using var copy = bitmap.ColorType == SKColorType.Rgba8888 ? null : bitmap.Copy(SKColorType.Rgba8888);
+-        var rgba = copy ?? bitmap;
+-        return (rgba.GetPixelSpan().ToArray(), rgba.RowBytes, rgba.AlphaType);
++        if (bitmap.ColorType == SKColorType.Rgba8888) return bitmap;
++        using (bitmap) return bitmap.Copy(SKColorType.Rgba8888);
+     }
+ 
+     private static SKBitmap Bitmap(int width, int height, SKAlphaType alphaType, byte[] pixels)
+@@ -103,6 +130,7 @@ public sealed class ParkArt
+         for (var y = 0; y < height; y++)
+             Marshal.Copy(pixels, y * width * 4, target + y * bitmap.RowBytes, width * 4);
+         bitmap.NotifyPixelsChanged();
++        bitmap.SetImmutable();
+         return bitmap;
+     }
+ }
+-- 
+2.43.0
+

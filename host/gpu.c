@@ -8,6 +8,8 @@
 // La fenêtre est une Psp2NativeWindow 960×544 à deux tampons, comme SDL.
 //
 // G0 : Mesa, plateforme « surfaceless » et un pbuffer de la même taille.
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +32,7 @@
 void probe_log (const char *fmt, ...);
 
 void probe_mem_log (const char *step); // main.c
+double now_ms (void);
 
 static int shadow_on (void);
 
@@ -73,6 +76,48 @@ load_module (const char *path)
 	return id < 0 ? -1 : 0;
 }
 
+// Tas de la libc de Sony (D49, main.c). Comme l'eboot en importe une fonction,
+// le système la charge avant main, avec les réglages de main.c (run 62) : la
+// charger ici rend alors « déjà chargée », ce qui convient.
+extern unsigned int sceLibcHeapSize, sceLibcHeapInitialSize;
+int malloc_stats_fast (void *stats);
+static int g_sony_libc;
+
+static void
+load_sony_libc (void)
+{
+	int status = 0;
+	const unsigned deja = 0x8002d013;
+	unsigned id = sceKernelLoadStartModule ("vs0:sys/external/libc.suprx", 0, NULL, 0, NULL, &status);
+	g_sony_libc = (int) id >= 0 || id == deja;
+	probe_log ("gpu : libc de Sony -> 0x%08x%s, tas de %u Mo au depart, %u au plus", id,
+		id == deja ? " (deja chargee)" : "", sceLibcHeapInitialSize >> 20, sceLibcHeapSize >> 20);
+}
+
+// Ce que le pilote utilise vraiment de ce tas. La forme de la réponse n'est pas
+// documentée par VitaSDK : on logue les mots tels quels. Celle de la PS4 veut sa
+// taille et sa version dans le premier mot, d'où le second essai.
+void
+gpu_libc_log (void)
+{
+	if (!g_sony_libc)
+		return;
+	static int essai; // la forme acceptée ; 2 : aucune, on n'insiste pas
+	while (essai < 2) {
+		unsigned w[16] = { 0 };
+		if (essai == 1)
+			w[0] = 24 | 1 << 16;
+		int rv = malloc_stats_fast (w);
+		if (rv == 0 && (w[1] | w[2] | w[3])) {
+			probe_log ("memoire : tas de la libc de Sony, forme %d, en Ko : %u %u %u %u %u %u", essai,
+				w[0] >> 10, w[1] >> 10, w[2] >> 10, w[3] >> 10, w[4] >> 10, w[5] >> 10);
+			return;
+		}
+		probe_log ("memoire : malloc_stats_fast, forme %d -> 0x%x, refusee", essai, (unsigned) rv);
+		essai++;
+	}
+}
+
 static int
 load_driver (void)
 {
@@ -95,7 +140,7 @@ load_driver (void)
 	// libfios2 et libc de Sony viennent du firmware. libc fournit le tas CPU
 	// du pilote (sceLibcHeapSize, main.c).
 	load_module ("vs0:sys/external/libfios2.suprx");
-	load_module ("vs0:sys/external/libc.suprx");
+	load_sony_libc ();
 	probe_mem_log ("apres la libc de Sony (tas sceLibcHeapSize)");
 	snprintf (path, sizeof (path), "%s/libgpu_es4_ext.suprx", dir);
 	if (load_module (path) != 0)
@@ -129,22 +174,13 @@ load_driver (void)
 // patches/skia/0002. Weak : absente quand Skia est lié sans le GPU.
 extern int pkforge_sans_cible_de_rendu __attribute__ ((weak));
 
-int
-gpu_init (void)
+static EGLContext g_ctx = EGL_NO_CONTEXT;
+static EGLint g_major, g_minor;
+
+// Tout ce qui ne dépend pas du fil : pilote, affichage, surface, contexte.
+static int
+open_driver (void)
 {
-	// Le pilote refuse les textures de rendu dès 32 textures chargées (run 45) :
-	// Skia doit le savoir avant de peindre, pour prendre ses autres chemins.
-	if (&pkforge_sans_cible_de_rendu) {
-#ifdef __vita__
-		const char *fbo = getenv ("PKPROBE_UI_FBO");
-		pkforge_sans_cible_de_rendu = !(fbo && fbo[0] == '1');
-#else
-		pkforge_sans_cible_de_rendu = getenv ("PKPROBE_GL_NO_FBO") != NULL;
-#endif
-	}
-	if (g_state)
-		return g_state > 0 ? 0 : -1;
-	g_state = -1;
 	probe_mem_log ("avant le pilote GPU");
 #ifdef __vita__
 	if (load_driver () != 0)
@@ -156,8 +192,7 @@ gpu_init (void)
 	g_dpy = get_platform_display ? get_platform_display (EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL)
 				     : eglGetDisplay (EGL_DEFAULT_DISPLAY);
 #endif
-	EGLint major = 0, minor = 0;
-	if (g_dpy == EGL_NO_DISPLAY || !eglInitialize (g_dpy, &major, &minor)) {
+	if (g_dpy == EGL_NO_DISPLAY || !eglInitialize (g_dpy, &g_major, &g_minor)) {
 		probe_log ("gpu : ERREUR, eglInitialize (0x%x)", eglGetError ());
 		return -1;
 	}
@@ -195,15 +230,73 @@ gpu_init (void)
 		return -1;
 	}
 	const EGLint ctx_attr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-	EGLContext ctx = eglCreateContext (g_dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
-	if (ctx == EGL_NO_CONTEXT || !eglMakeCurrent (g_dpy, g_surf, g_surf, ctx)) {
+	g_ctx = eglCreateContext (g_dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
+	if (g_ctx == EGL_NO_CONTEXT) {
 		probe_log ("gpu : ERREUR, contexte GLES2 (0x%x)", eglGetError ());
+		return -1;
+	}
+	return 0;
+}
+
+static pthread_t g_opener;
+static int g_opening;
+
+static void *
+opener_thread (void *arg)
+{
+	(void) arg;
+	double t = now_ms ();
+	int rv = open_driver ();
+	probe_log ("gpu : pilote ouvert en %.0f ms, a cote", now_ms () - t);
+	return (void *) (intptr_t) rv;
+}
+
+void
+gpu_prepare (void)
+{
+	const char *fil = getenv ("PKPROBE_GPU_FIL"); // 0 : ouvrir le pilote au moment de s'en servir, comme avant
+	if (g_state || g_opening || (fil && !strcmp (fil, "0")))
+		return;
+	pthread_attr_t attr;
+	pthread_attr_init (&attr);
+	pthread_attr_setstacksize (&attr, 512 * 1024);
+	g_opening = pthread_create (&g_opener, &attr, opener_thread, NULL) == 0;
+}
+
+int
+gpu_init (void)
+{
+	// Le pilote refuse les textures de rendu dès 32 textures chargées (run 45) :
+	// Skia doit le savoir avant de peindre, pour prendre ses autres chemins.
+	if (&pkforge_sans_cible_de_rendu) {
+#ifdef __vita__
+		const char *fbo = getenv ("PKPROBE_UI_FBO");
+		pkforge_sans_cible_de_rendu = !(fbo && fbo[0] == '1');
+#else
+		pkforge_sans_cible_de_rendu = getenv ("PKPROBE_GL_NO_FBO") != NULL;
+#endif
+	}
+	if (g_state)
+		return g_state > 0 ? 0 : -1;
+	g_state = -1;
+	double t = now_ms ();
+	void *opened = NULL;
+	if (g_opening)
+		pthread_join (g_opener, &opened);
+	else
+		opened = (void *) (intptr_t) open_driver ();
+	if (opened)
+		return -1;
+	probe_log ("gpu : pilote attendu %.0f ms", now_ms () - t);
+	eglBindAPI (EGL_OPENGL_ES_API); // l'API se choisit fil par fil
+	if (!eglMakeCurrent (g_dpy, g_surf, g_surf, g_ctx)) {
+		probe_log ("gpu : ERREUR, eglMakeCurrent (0x%x)", eglGetError ());
 		return -1;
 	}
 	eglSwapInterval (g_dpy, 0);
 	probe_log ("gpu : copies de textures (PKPROBE_GL_SHADOW) %s", shadow_on () ? "actives" : "inactives");
 	probe_mem_log ("apres le contexte GLES2");
-	probe_log ("gpu : EGL %d.%d, %s, %s", major, minor, glGetString (GL_VERSION), glGetString (GL_RENDERER));
+	probe_log ("gpu : EGL %d.%d, %s, %s", g_major, g_minor, glGetString (GL_VERSION), glGetString (GL_RENDERER));
 	const char *ext = (const char *) glGetString (GL_EXTENSIONS);
 	probe_log ("gpu : extensions %s", ext ? ext : "(aucune)");
 	g_state = 1;

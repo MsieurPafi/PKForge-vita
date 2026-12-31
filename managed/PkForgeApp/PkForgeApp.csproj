@@ -11,12 +11,16 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppSrc>$(MSBuildThisFileDirectory)../../external/PKForge/src/PKForge.App</AppSrc>
     <!-- Fichiers liés à Android, remplacés par Remplacements.cs. -->
-    <RemplacesParVita>$(AppSrc)/Services/VsyncLoop.cs;$(AppSrc)/Services/GameSound.cs;$(AppSrc)/Services/AppUpdateService.cs;$(AppSrc)/Services/AppDataTransfer.cs;$(AppSrc)/Views/BadAppleEgg.cs;$(AppSrc)/Views/WidgetMenu.cs</RemplacesParVita>
+    <RemplacesParVita>$(AppSrc)/Services/VsyncLoop.cs;$(AppSrc)/Services/CryService.cs;$(AppSrc)/Services/AppUpdateService.cs;$(AppSrc)/Services/AppDataTransfer.cs;$(AppSrc)/Views/BadAppleEgg.cs;$(AppSrc)/Views/WidgetMenu.cs</RemplacesParVita>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>$(NoWarn);CA1416;CS0067;CS0414;CS0169;CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(AppSrc)/**/*.cs" Exclude="$(AppSrc)/Platforms/**;$(AppSrc)/obj/**;$(AppSrc)/bin/**;$(RemplacesParVita)" LinkBase="App" />
+    <!-- Le parcours des dossiers d'Android, sur les types de Dossiers.cs. -->
+    <Compile Include="$(AppSrc)/Platforms/Android/AndroidEmulatorScanner.cs;$(AppSrc)/Platforms/Android/AndroidFolderFileAccess.cs;$(AppSrc)/Platforms/Android/ContentCursors.cs" LinkBase="App" />
+    <!-- Les sons d'Android, sur les types de Sons.cs (D45). -->
+    <Compile Include="$(AppSrc)/Platforms/Android/MusicPlayer.cs" LinkBase="App" />
     <Compile Include="*.cs" />
     <Compile Include="Hote/*.cs" />
     <Using Include="Microsoft.Extensions.DependencyInjection" />
@@ -50,4 +54,13 @@
     <ProjectReference Include="../../external/PKForge/src/PKForge.Engine/PKForge.Engine.csproj" />
     <ProjectReference Include="../../external/PKForge/src/PKForge.Infrastructure/PKForge.Infrastructure.csproj" />
   </ItemGroup>
+  <!-- CryService ne joue que sous « #if ANDROID » : on compile le même texte, avec ce symbole pour lui seul.
+       Il ne demande un cri que s'il se croit connecté : CrisLivres (Reseau.cs) répond pour cris.pak. -->
+  <Target Name="CrisCommeAndroid" BeforeTargets="CoreCompile" Inputs="$(AppSrc)/Services/CryService.cs;$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)CryService.cs">
+    <!-- Pas WriteLinesToFile : MSBuild y changerait les « \ » du texte. -->
+    <Exec Command="{ echo '#define ANDROID'; echo 'using Connectivity = PKForge.App.CrisLivres;'; echo '#line 1 &quot;CryService.cs&quot;'; cat '$(AppSrc)/Services/CryService.cs'; } &gt; '$(IntermediateOutputPath)CryService.cs'" />
+  </Target>
+  <Target Name="CompilerLesCris" BeforeTargets="CoreCompile" AfterTargets="CrisCommeAndroid">
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)CryService.cs" /></ItemGroup>
+  </Target>
 </Project>

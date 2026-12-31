@@ -1,0 +1,72 @@
+From 1e2670229355025f8f28c07ec75a959d721b8b9f Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 12:36:57 +0000
+Subject: [PATCH] =?UTF-8?q?Bo=C3=AEtes=20:=20le=20fond=20passe=20=C3=A0=20?=
+ =?UTF-8?q?la=20couleur=20du=20th=C3=A8me=20avant=20d'=C3=AAtre=20agrandi?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Le fond d'une boîte (160 pixels de large sur GBA) était agrandi puis teinté, pixel par pixel
+de l'écran, au CPU : 200 000 pixels à chaque boîte. L'agrandissement ne fait que répéter des
+pixels : les teinter avant donne la même image, avec dix fois moins de calcul.
+---
+ src/PKForge.Chrome/StoragePaint.cs | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/src/PKForge.Chrome/StoragePaint.cs b/src/PKForge.Chrome/StoragePaint.cs
+index b15a12d..085aa18 100644
+--- a/src/PKForge.Chrome/StoragePaint.cs
++++ b/src/PKForge.Chrome/StoragePaint.cs
+@@ -104,6 +104,13 @@ public static class StoragePaint
+             case WallpaperStyle.Blue:
+             {
+                 // The art's light and shade painted in quiet shades of the color scheme.
++                if (art.Width < 200 && MappedArt(art) is { } mapped)
++                {
++                    // Nearest sampling: mapping the art's own pixels first gives the same picture,
++                    // with ten times fewer pixels to map than the well has.
++                    c.DrawImage(mapped, source, well, sampling, null);
++                    break;
++                }
+                 using var map = new SKPaint { ColorFilter = BlueMap(art) };
+                 c.DrawImage(art, source, well, sampling, map);
+                 break;
+@@ -131,10 +138,25 @@ public static class StoragePaint
+         public float Low, High;
+         public int Version = -1;
+         public SKColorFilter? Filter;
++        public SKImage? Mapped;
+     }
+ 
+     private static readonly ConditionalWeakTable<SKImage, BlueMapEntry> BlueMaps = new();
+ 
++    /// <summary>A small wallpaper with its gradient map already applied, kept with the map; null when it cannot be made.</summary>
++    private static SKImage? MappedArt(SKImage art)
++    {
++        var filter = BlueMap(art);
++        var entry = BlueMaps.GetValue(art, _ => new BlueMapEntry());
++        if (entry.Mapped is { } made) return made;
++        using var surface = SKSurface.Create(new SKImageInfo(art.Width, art.Height, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
++        if (surface is null) return null;
++        surface.Canvas.Clear(SKColors.Transparent);
++        using var paint = new SKPaint { ColorFilter = filter };
++        surface.Canvas.DrawImage(art, 0, 0, paint);
++        return entry.Mapped = surface.Snapshot();
++    }
++
+     /// <summary>
+     /// A gradient map for one wallpaper: its grey levels, stretched over the art's own range
+     /// (the wallpapers are pale and low in contrast), mapped onto <see cref="BlueStops"/>.
+@@ -167,6 +189,8 @@ public static class StoragePaint
+             0.299f, 0.587f, 0.114f, 0, 0,
+             0, 0, 0, 1, 0,
+         ];
++        entry.Mapped?.Dispose();
++        entry.Mapped = null;
+         entry.Filter?.Dispose();
+         entry.Filter = SKColorFilter.CreateCompose(SKColorFilter.CreateTable(alpha, red, green, blue), SKColorFilter.CreateColorMatrix(grey));
+         entry.Version = ColorTheme.Version;
+-- 
+2.43.0
+

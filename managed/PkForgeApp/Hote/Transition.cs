@@ -16,8 +16,12 @@ public static class Transition
     private const float Depart = 0.92f;
 
     private static Noeud? s_demandee;
+    private static string s_detail = "";
     // PKPROBE_UI_TRANSITION=0 : fenêtres sans animation, si la copie de l'écran gênait le pilote.
     private static bool s_refusee = Environment.GetEnvironmentVariable("PKPROBE_UI_TRANSITION") == "0";
+
+    /// <summary>Une entrée attend d'être jouée.</summary>
+    public static bool Attendue => s_demandee is not null;
 
     /// <summary>La fenêtre absente de l'image en cours de dessin.</summary>
     public static Noeud? Cachee { get; private set; }
@@ -62,7 +66,7 @@ public static class Transition
             }
         }
         finally { Cachee = null; }
-        PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation, puis {images} images en {Vite.Ms(t):F0} ms");
+        PkProbe.Out.Log($"entree d'une fenetre : {preparation:F0} ms de preparation ({s_detail}), puis {images} images en {Vite.Ms(t):F0} ms");
     }
 
     private static readonly SKSamplingOptions Lisse = new(SKFilterMode.Linear, SKMipmapMode.None);
@@ -76,9 +80,22 @@ public static class Transition
     private static SKImage? Photo(GRContext gr, SKCanvas canvas)
     {
         int l = DeviceDisplay.Largeur, h = DeviceDisplay.Hauteur;
+        long t = Stopwatch.GetTimestamp();
+        int jit = PkProbe.Native.JitCount();
         Peindre(canvas);
+        double peindre = Vite.Ms(t);
         gr.Flush();
+        double vider = Vite.Ms(t);
         gr.Submit(false);
+        var photo = Copier(gr);
+        s_detail = $"peindre {peindre:F0}, flush {vider - peindre:F0}, envoi et copie {Vite.Ms(t) - vider:F0}, {PkProbe.Native.JitCount() - jit} methodes compilees";
+        return photo;
+    }
+
+    /// <summary>L'écran en cours de dessin, déjà envoyé au GPU, dans une texture neuve. Rien si le pilote refuse.</summary>
+    public static SKImage? Copier(GRContext gr)
+    {
+        int l = DeviceDisplay.Largeur, h = DeviceDisplay.Hauteur;
         uint texture = PkProbe.Native.GpuCopyScreen(l, h);
         gr.ResetContext();
         if (texture == 0) return null;

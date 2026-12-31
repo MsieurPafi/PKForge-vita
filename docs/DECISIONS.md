@@ -343,7 +343,7 @@
 - **Contexte :** l'app manque de mémoire aux runs 47 et 50, avec 131 Mo utilisés sur 168. Un tableau de 131 Ko est alors refusé, sans doute parce que le tas est morcelé (sgen demande des blocs alignés).
 - **Options :** agrandir le tas (il reste 4 à 17 Mo de mémoire principale, trop peu) ; réduire le tas de la libc de Sony, dont on ne connaît pas l'usage par le pilote ; sortir du tas des données qui ne bougent pas.
 - **Choix :** la troisième. Les .dll décompressées (48 Mo) restent en mémoire jusqu'à la fin. 24 Mo vont dans la mémoire physiquement contiguë, dont les 26 Mo restaient libres du début à la fin du run 50 (`host/dllpreload.c`).
-- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s.
+- **En plus :** les images de Skia pèsent peu pour le GC, qui tarde à les rendre. `Programme.Suivre` force un ramassage au-dessus de 135 Mo, au plus toutes les 20 s. Depuis le run 59, il attend aussi 12 Mo de plus que le plus bas atteint depuis le dernier ; au-dessus de 150 Mo, il ramasse toutes les 2 minutes au plus. Ces seuils montent de 32 Mo avec le tas (D49) : 167 et 182 Mo.
 - **État :** validé au run 51 (24 572 Ko hors du tas, aucune erreur de mémoire en 10 minutes de jeu).
 
 ## D41 — Mise en page partielle
@@ -353,3 +353,188 @@
 - **Choix :** la troisième (`Noeud.RemesurerSales`). Les mesures d'avant sont refaites avec les mêmes contraintes, du plus profond au moins profond. Une taille, une marge ou un alignement qui change fait remonter d'un cran, sinon le nœud est replacé sur place.
 - **Contrôle :** `PKPROBE_UI_VERIFIER`, hors console.
 - **État :** validé au run 52 pour l'affichage et les comptes. Au run 53, avec un Mono optimisé : curseur à 73 ms, contre 99 au run 51.
+
+## D42 — L'accueil, et le choix des saves
+
+- **Contexte :** l'app ouvrait `BoxBrowserPage` avec une save fixée. L'accueil d'Android passe par le sélecteur de dossiers du système et par des `Uri`, qui n'existent pas sur la Vita.
+- **Options :** réécrire la recherche de saves pour la Vita ; garder celle de PKForge, et lui fournir les quelques types Android qu'elle appelle, posés sur des chemins.
+- **Choix :** la seconde (`managed/PkForgeApp/Dossiers.cs`). Le sélecteur est un explorateur fait avec le menu de PKForge (`ux0:`, `uma0:`, `imc0:`, `xmc0:`, `ur0:`). Le dossier `saves/` de l'app est relié au premier lancement.
+- **Les saves d'origine ne sont jamais écrites.** Ouvrir `a.sav` et l'enregistrer écrit `a.out.sav`, relu à l'ouverture suivante. Le reste de l'app ne voit que `a.sav`. Si `a.sav` a changé depuis (partie continuée dans l'émulateur), c'est lui qui est lu, et l'ancienne sortie est renommée en `.a.out.sav.<date>.old` au prochain enregistrement. Une save que PKForge veut effacer est renommée de la même façon.
+- **La liste :** `CollectionView` de MAUI demande un contrôle natif. `Liste.cs` la remplace, avec une colonne et seulement les lignes visibles.
+- **Le Poképark :** le patch 0009 garde une seule copie de la carte, au lieu de quatre.
+- **Lancement :** `--accueil`. Sans cet argument, l'app ouvre toujours la boîte d'une save donnée, pour comparer les runs.
+- **État :** validé au run 54, sauf l'explorateur de dossiers, pas encore essayé sur la console.
+
+## D43 — Pas de code généré à l'exécution, et des profils AOT entiers
+
+- **Contexte :** au run 54, l'app compile encore 2 642 méthodes au JIT, surtout à la première ouverture de chaque fenêtre (230 à 820 ms, contre 90 ms pour une fenêtre déjà vue).
+- **D'où elles viennent :** `System.Text.Json` et la réflexion fabriquent du code (`DynamicMethod`), que l'AOT ne peut pas connaître ; nos objets AOT ne contiennent pas les wrappers du runtime, que Mono réserve à l'AOT complet ; un profil perd les génériques dont un type vient d'une assembly que celle en cours ne référence pas.
+- **Options :** l'AOT complet (`full` ou `hybrid`), qui ajoute toutes les instances et tous les wrappers, pour un eboot bien plus gros ; élargir encore les profils, sans effet sur ces trois causes ; traiter chaque cause.
+- **Choix :** la troisième.
+  - `RuntimeFeature.IsDynamicCodeSupported` est à `false`, comme sur iOS et en NativeAOT. .NET prend alors ses chemins sans génération de code. `PKPROBE_DYNAMIC_CODE=1` remet l'ancien comportement, pour comparer.
+  - `patches/runtime/0028` ajoute l'option `wrappers` à `mono-aot-cross` : les wrappers courants vont dans les objets, et un profil charge les assemblies qui lui manquent. Pas pour CoreLib : elle prendrait les instances de toutes les autres, et l'app plantait au démarrage.
+- **Résultat sous `qemu-arm` :** 1 654 méthodes au JIT, puis 998, puis 331, pour 1,1 Mo de code en plus.
+- **Limite :** sous `qemu-arm`, la première ouverture des boîtes ne gagne rien : le code de PKForge va deux fois plus vite, mais la peinture qui suit est plus lente, sans point chaud. Cause non trouvée.
+- **État :** vérifié hors console, pas encore sur la Vita.
+
+## D44 — Le journal s'écrit dans un fil à part
+
+- **Contexte :** sur la Vita, une ligne de `log.txt` prend environ 5 ms (écriture, puis `fflush`), et l'ouverture d'une fenêtre en écrit quatre.
+- **Options :** loguer moins, et perdre les mesures ; vider le fichier moins souvent, et perdre la fin en cas de crash ; écrire dans un autre fil.
+- **Choix :** la troisième (`host/main.c`). Le fil écrit dès qu'une ligne arrive. Une ligne qui contient `ERREUR`, ou une exception non gérée, attend que le fichier soit écrit, comme la sortie de l'app.
+- **Limite :** un crash natif peut emporter les dernières lignes. Elles restent dans le dump (`g_log.text`).
+- **État :** vérifié hors console, pas encore sur la Vita.
+
+## D45 — Les sons de PKForge
+
+- **Contexte :** PKForge joue deux fanfares (badge, évolution), les cris des Pokémon et la musique choisie par le joueur, tous avec le `MediaPlayer` d'Android. Sur la Vita, tout était muet.
+- **Options :** réécrire les trois services pour la Vita ; ou fournir le `MediaPlayer` qu'ils appellent.
+- **Choix :** la seconde (`managed/PkForgeApp/Sons.cs`). `GameSound`, `CryService` et `MusicPlayer` sont compilés sans changement. `CryService` ne joue que sous `#if ANDROID` : le csproj compile son texte avec ce symbole, pour lui seul.
+- **Côté console :** `host/son.c`, un fil qui mélange jusqu'à six sons vers `sceAudioOut`, et qui dort quand rien ne joue. Il ne dépend pas de Mono, donc un ramassage mémoire ne coupe pas la musique.
+- **Décodage :** miniaudio 0.11.26 (`tools/fetch-miniaudio.sh`, archive figée et vérifiée), pour WAV, MP3, FLAC et Ogg Vorbis. Pas d'AAC : les deux fanfares, en `.m4a`, sont converties en WAV à la construction, par ffmpeg ou par `afconvert` sur macOS. Une musique en `.m4a` affiche une erreur et passe à la suivante.
+- **Les cris :** PKForge les télécharge au premier usage, et la Vita n'a pas de réseau (D39). `tools/fetch-cris.sh` télécharge les 2 024 cris (environ 29 Mo) sur le Mac et les regroupe dans `cris.pak`. À l'adresse que demande `CryService`, `Reseau.cs` répond avec le contenu du paquet, et PKForge garde le cri dans `data/cries/` comme sur Android. Un seul fichier, car des centaines figent le FTP de la Vita (run 44).
+- **Reprise d'une musique :** un MP3 n'a pas de table de positions, et miniaudio le décode depuis le début pour rejoindre un endroit. Un fil à part s'en charge : l'app et les autres sons continuent, et la musique reste muette en attendant.
+- **Pourquoi les deux jeux de cris :** PKForge joue les cris rétro (Pokémon 1 à 649) pour les saves des générations 1 à 5, et les cris modernes pour les générations 6 à 9 et le Poképark. Sans le bon fichier, c'est le silence, sans repli d'un jeu sur l'autre. Les cris rétro seuls (6 Mo) laisseraient ces écrans muets.
+- **État :** vérifié hors console en réécoutant le mélange (`PKPROBE_SON=<fichier.wav>`), pas encore sur la Vita.
+
+## D46 — Un démarrage plus court
+
+- **Contexte :** au run 54, la première image arrive à 14,6 s. Trois causes se voient dans le log : Mono ouvre les 72 .dll (environ 20 Mo) avant de lancer `Main`, à 3,7 s ; l'écran attend 2,2 s l'ouverture du pilote graphique ; environ 285 méthodes sont encore compilées sur place.
+- **Options :** cacher l'attente derrière un écran de chargement ; ouvrir MAUI plus tard (contraire à D34) ; enlever les attentes inutiles.
+- **Choix :** la troisième.
+  - Le pilote, la surface et le contexte sont ouverts dans un fil à part, dès le lancement (`gpu_prepare`, `host/gpu.c`). Le fil de l'app prend ensuite le contexte. `PKPROBE_GPU_FIL=0` remet l'ancien ordre.
+  - Une .dll n'est ouverte que si l'app s'en sert (`--aot-lazy-assembly-load`, une option de Mono) : 55 au lieu de 72. `PKPROBE_DLL_TOUT=1` remet l'ancien comportement. `PkForgeApp.preload` suit le nouvel ordre.
+  - `patches/runtime/0029` : un seul wrapper pour les appels venus du runtime, au lieu d'un par signature et par assembly. Mono le réserve à l'AOT complet.
+- **Résultat sous `qemu-arm` :** 183 méthodes au JIT au lieu de 285, dans le même scénario. Pas de gain de temps mesurable : `qemu-arm` n'a ni l'attente du disque ni celle du pilote.
+- **Gain attendu sur la Vita :** 2 s pour le pilote et au moins 1,5 s pour les .dll, d'après les durées du run 54. C'est une estimation.
+- **Risque :** ce pilote n'a jamais été ouvert hors du fil principal sur la console.
+- **État :** validé au run 57. Première image à 11,8 s au lieu de 14,6, et le pilote n'est plus attendu.
+
+## D47 — Le travail des premières ouvertures, fait d'avance
+
+- **Contexte :** au run 57, une fenêtre déjà vue s'ouvre en 0,3 s, mais 0,7 à 1,4 s la première fois. Un profil sous `qemu-arm` (`tools/piles.py`) montre un travail qui ne sert qu'une fois : Mono charge des classes et instancie des génériques, PKForge lit ses tables à la première save (celle des jeux dérivés d'Émeraude à elle seule : un quart de l'attente), et MAUI construit sa première page.
+- **Options :** montrer un écran de chargement ; garder les pages en mémoire et les réutiliser, ce qui change PKForge ; faire ce travail d'avance.
+- **Choix :** la troisième, en trois parties.
+  - **Les méthodes** (`host/chauffe.c`, `patches/runtime/0030`) : l'app note les méthodes prises dans l'AOT dans `chauffe.txt`. Au lancement suivant, un fil à part résout leurs références, sans les lancer et sans constructeur statique. La liste ne vaut que pour un build ; `tools/chauffe.py` en fabrique une à livrer avec l'app. `PKPROBE_CHAUFFE=0` pour comparer.
+  - **La première save** (`Hote/Avance.cs`) : un fil l'ouvre une fois, puis l'oublie. Rien n'est écrit, et les réglages du moteur (`MakeActive`) ne bougent pas.
+  - **Les pages** Boîtes, Bank et Saves : construites et mises en page une fois sur le fil de l'interface, quand l'accueil est au repos, puis oubliées. PKForge fait pareil avec le Poképark. `PKPROBE_AVANCE=0` pour comparer.
+- **Aussi :** `patches/pkforge/0012`, le fond d'une boîte est teinté avant d'être agrandi. Une image des boîtes passe de 280 à 85 ms sous `qemu-arm`, et aucun pixel ne change de plus de 1 sur 255.
+- **Résultat sous `qemu-arm` :** des boîtes ouvertes en 0,77 s au lieu de 1,16, du bouton à l'image finale. La première fenêtre passe de 122 à 98 ms.
+- **Limite :** si le joueur appuie pendant qu'une page se construit, son appui attend (0,4 s sous `qemu-arm` pour les boîtes, 1,6 s sur la Vita).
+- **État :** essayé au run 59. Bank et Saves s'ouvrent 0,2 s plus vite, le choix de la save 0,04 s au premier tour. Les pages, préparées alors pendant la lecture des saves, retardaient l'étagère de 1,5 s : elles passent maintenant après. Le premier cri est chargé d'avance de la même façon. Ces deux changements ne sont pas encore essayés sur la Vita.
+
+## D48 — Le verrou d'écriture du code est toujours pris en dernier
+
+- **Contexte :** au run 60, l'app s'est figée au démarrage. Un seul fil à la fois peut écrire du code sur la Vita (patch 0014). Mono prenait d'autres verrous pendant ces écritures, et les prenait ailleurs dans l'ordre inverse.
+- **Options :** un verrou unique pour tout le JIT, qui ferait attendre l'écran derrière les fils de préparation ; prendre le verrou d'écriture avant tous les autres, impossible à garantir dans le code de Mono ; ne garder ce verrou que le temps d'écrire.
+- **Choix :** la troisième (`patches/runtime/0031`). `mono_codegen` résout toutes les adresses, puis ouvre l'écriture. `handle_thunk` se protège par ce seul verrou. Entre `mono_vita_jit_write_begin` et `end`, on ne fait qu'écrire : ni verrou de Mono, ni code managé.
+- **Aussi :** l'attente ne passe plus en mode GC-safe. Un fil qui attend peut tenir un verrou simple de Mono, et s'arrêter pour le GC à la sortie figerait ceux qui veulent ce verrou.
+- **Et si ça recommence :** `host/veille.c` décrit les fils dans le log, puis force un dump. `PKPROBE_VEILLE_S=0` la coupe.
+- **État :** vérifié sous `qemu-arm` avec le verrou activé, et un lancement complet sur la Vita au run 61. La veille ne s'est pas déclenchée.
+
+## D49 — Le tas de la libc de Sony grandit à la demande
+
+- **Contexte :** au run 61, la mémoire de l'app est montée jusqu'à 146 Mo sur un tas de 168, et une animation en a manqué. Pendant ce temps, 64 Mo étaient réservés d'avance pour la libc de Sony, dont se sert le pilote graphique (valeur reprise de love-vita, D29). Son usage réel n'a jamais été mesuré.
+- **Options :** réserver moins, 32 Mo par exemple, sans savoir si le pilote s'en contente ; mettre les .dll en CDRAM (62 Mo libres), dont la lecture par le processeur est lente ; laisser ce tas grandir selon le besoin.
+- **Choix :** la troisième. `sceLibcHeapExtendedAlloc`, 8 Mo au départ, 64 au plus : le pilote garde le même plafond qu'avant. Les 32 premiers mégaoctets libérés vont au tas de l'app, qui passe à 200 Mo. Le reste, environ 38 Mo d'après les chiffres du run 61, sert de réserve commune.
+- **Mesure :** chaque ligne « memoire » est suivie de l'usage de ce tas (`malloc_stats_fast`, pris seul dans le stub de Sony pour ne pas remplacer le `malloc` de newlib). La forme de sa réponse n'est pas documentée par VitaSDK, elle est loguée telle quelle.
+- **Résultat (run 62) :** validé. 38 Mo libres pendant tout le jeu, au lieu de 6 à 13, avec un tas de 200 Mo. Le pilote se contente d'environ 10 Mo, d'après la mémoire libre : `malloc_stats_fast` n'a pas été appelée, à cause du point suivant.
+- **Appris :** depuis que l'eboot importe une fonction de cette libc, le système la charge avant `main`. Le réglage de secours `PKPROBE_TAS_SONY` arrivait donc trop tard, il est retiré. Les valeurs de `main.c` sont celles qui comptent.
+
+## D50 — Les images du parc sont livrées avec l'app
+
+- **Contexte :** PKForge télécharge chez PMDCollab les portraits et les animations des Pokémon du parc. La Vita n'a pas de réseau (D39) : un cadre vide sur la fiche, et des sprites fixes. Côme a choisi de livrer les deux (29/12/2026).
+- **Choix :** comme pour les cris (D45), un seul fichier. `tools/fetch-pmd.sh` télécharge et regroupe dans `pmd.pak`, et `Reseau.cs` répond à l'adresse que demande PKForge.
+- **Contenu (93 Mo) :** 11 401 portraits dans les humeurs dont se sert le parc (19 Mo), et les animations de marche, de repos et de sommeil de 2 403 formes, chromatiques compris (69 Mo).
+- **Ce qui manque :** les autres poses (saut, danse…). Les `AnimData.xml` du paquet ne les citent plus, et PKForge montre le repos à la place, comme pour un Pokémon qui ne les a pas. `PMD_ANIMS` en ajoute.
+- **Licence :** CC BY-NC 4.0. Les noms des artistes sont dans le paquet. `patches/pkforge/0016` cite ceux du portrait dans l'écran des crédits quand l'animation manque. Les images ne vont pas dans git. Une version payante de l'app ne pourrait pas les contenir.
+- **État :** validé au run 63.
+
+## D51 — L'app vit à l'heure de la console
+
+- **Contexte :** tout était en UTC (D5). Le Poképark suit l'heure du jour : son soir et sa nuit arrivaient une ou deux heures trop tard en France, et les dates des saves étaient décalées.
+- **Options :** livrer la base des fuseaux d'Android et choisir un pays, que la Vita ne donne pas ; fabriquer un fuseau à écart fixe depuis l'horloge de la console.
+- **Choix :** la seconde. `host/main.c` lit l'écart entre l'heure locale et UTC (`sceRtcConvertUtcToLocalTime`), `Hote/Heure.cs` en fait le fuseau local de .NET au démarrage. Il passe par deux champs privés de `TimeZoneInfo`, car aucune API ne le permet ; la version de .NET est figée (règle 3).
+- **Limite :** l'écart est lu au lancement. Un changement d'heure pendant une partie n'est vu qu'au lancement suivant.
+- **État :** validé au run 64 (`locale = UTC +60 minutes`).
+
+## D52 — Compléter les profils AOT, et savoir ce que la console compile encore
+
+- **Contexte :** au run 62, une fenêtre s'ouvre en 0,3 à 1 s. Quand rien ne reste à compiler, préparer sa première image prend 112 à 155 ms ; avec 6 à 26 méthodes compilées par le JIT, 195 à 322 ms. La Vita compile environ 1 000 méthodes par partie.
+- **Causes, vues avec la liste des méthodes compilées :**
+  - Le profileur de Mono oubliait toute instance générique sur un tableau (`Dictionary<string, (byte[], X)>`), et ne notait que le dernier parent d'une classe imbriquée deux fois (la machine à états d'une lambda `async`).
+  - Cinq assemblies peu utilisées n'étaient pas compilées du tout (`System.Threading.Channels`, `System.Net.Http`…).
+  - Les profils venaient de l'ancien parcours et de `qemu-arm`, qui ne passe pas par le GPU.
+- **Choix :**
+  - `patches/runtime/0033` corrige le profileur et le compilateur AOT.
+  - Cinq nouveaux profils (`gpu0` à `gpu4.aotprofile`), pris en G0 avec le GPU et le JIT : l'accueil complet, et quatre suites de boutons tirées au hasard. Il faut un `host-gl` construit avec `-DPKPROBE_AOT_PROFILER=ON`, et `PKPROBE_AOT_PROFILE=<fichier>`.
+  - Les cinq assemblies sont compilées, mais seulement pour les méthodes des profils (`AOT_BCL_PROFIL`).
+  - `patches/runtime/0032` et `host/jitnote.c` : l'app écrit dans `jit.txt` chaque méthode encore compilée et sa durée.
+- **Résultat sous `qemu-arm`,** sur quatre suites de boutons qui n'ont pas servi aux profils : de 278-379 méthodes compilées à 53-76, de 1,03-1,30 s de compilation à 0,24-0,34 s. L'eboot grossit de 0,5 Mo.
+- **État :** au run 64, sans appui à la main, la console compile 251 méthodes en 756 ms (`jit.txt`). L'ouverture des fenêtres : voir le run 64b (91 à 408 ms, sans méthode compilée).
+- **Ensuite, hors console :** la `jit.txt` du run 64 montrait surtout la lecture des `AnimData.xml` du parc. `System.Private.Xml` et `System.Private.Xml.Linq` rejoignent `AOT_BCL_PROFIL`, avec un sixième profil pris dans le parc (`gpu5`). Sous `qemu-arm`, le scénario de l'accueil passe de 214 méthodes compilées à 81.
+
+## D53 — Un défilement décale les peintures gardées au lieu de les refaire
+
+- **Contexte :** au run 64, Côme trouve la fiche d'un Pokémon peu fluide quand on la tire au doigt. `Noeud` donnait à chaque vue sa place à l'écran : un défilement la changeait pour toutes, et chacune oubliait sa peinture gardée (D36, D41). En G0, 95 vues étaient redessinées à chaque image.
+- **Options :** peindre la fiche entière dans une texture, que le pilote refuse (textures de rendu, run 45) ; garder les places et poser le défilement comme une translation.
+- **Choix :** la seconde. Une vue défilante a un `_glissement` en pixels entiers, ajouté à la matrice de ses enfants. Leur rectangle ne change plus, leurs peintures restent. Une garde contient donc aussi ce qui est hors de l'écran. Un nœud à demi transparent, aplati au CPU, suit le défilement s'il tient dans l'écran.
+- **Vérifié en G0 :** 13 à 25 vues redessinées par image au lieu de 95. Captures identiques au pixel près, pendant et après le défilement. Un bouton de la fiche défilée répond au bon endroit. `ACCUEIL: OK`.
+- **Run 65 :** 50,6 ms par image quand la fiche défile (dessin 17, affichage 16,7, positions 14,4, toiles 2,6). Trop encore. Le temps restant vient de `Positionner`, qui relisait les propriétés MAUI de chaque vue de la fiche, et d'une peinture gardée qui contient maintenant toute la fiche, visible ou non.
+- **Suite :** quand un parent n'a fait que défiler, `Decaler` ajoute l'écart aux places connues sans rien relire. Les peintures gardées ont un index des zones (`BeginRecording(…, useRTree)`) : Skia ne rejoue que ce qui touche l'écran. Captures identiques au pixel près en G0. Run 66 : 37,2 ms par image, positions 1,3, mais dessin et affichage toujours à 17 chacun.
+
+## D54 — Pendant un défilement, garder le reste de l'écran en texture
+
+- **Contexte :** au run 66, la fiche défile à 27 images par seconde et saccade « un poil » quand Côme va vite. Sans tampon gardé d'une image à l'autre (D37), chaque image repeint aussi la grille des boîtes et ses sprites, qui ne bougent pas.
+- **Options :** une texture de rendu, refusée par le pilote (run 45) ; un tampon d'affichage conservé, que PVR_PSP2 ne promet pas ; la copie de l'écran en texture, qui sert déjà à l'entrée des fenêtres (D37).
+- **Choix :** la copie (`Hote/Decor.cs`). Après quatre images d'un même défilement, l'écran est copié une fois, environ 66 ms. Les images suivantes posent cette copie et ne peignent que la vue qui défile. Toute autre zone abîmée rend la copie caduque. Au plus une copie par seconde.
+- **Contrepartie :** une toile animée hors de la vue (la carte de l'équipe, toutes les 45 ms) attend la fin du défilement, 200 ms après le dernier mouvement. Sinon la copie serait refaite sans arrêt.
+- **Seulement au doigt :** une relecture a trouvé qu'une flèche pressée pendant l'élan ne changeait la grille à l'écran qu'à la fin de celui-ci, 1,3 s plus tard en G0. Un bouton arrête maintenant l'élan et l'attente (4 à 15 ms), et un défilement qui suit le curseur n'utilise pas la copie. Pseudo-bouton `Lance` de `--boutons`.
+- **Vérifié en G0 :** avec `PKPROBE_UI_VERIFIER`, chaque image posée sur la copie est comparée à l'écran entièrement repeint : 232 images, aucune différence. `PKPROBE_UI_FOND=0` coupe la copie.
+- **État :** validé au run 67 : 16,0 ms par image une fois la copie faite, contre 37,2 au run 66.
+
+## D55 — Garder d'avance une page des boîtes
+
+- **Contexte :** ouvrir les boîtes prend 1 147 ms au run 67, dont 1 015 à construire `BoxBrowserPage` dans MAUI. `Avance` en construisait déjà une pendant l'accueil, puis la jetait, parce que le constructeur lit la save ouverte.
+- **Options :** construire le panneau d'édition après l'affichage, ce qui déplace l'attente au premier curseur ; accélérer MAUI, dont le profil est plat ; garder la page faite d'avance et relire ce qui dépend de la save.
+- **Choix :** garder la page. `patches/pkforge/0017` note ce que le constructeur lit de la save (nom, lignes selon la génération, DV ou IV, mode Hardcore) et le relit quand la page est donnée. Elle n'écoute rien en attendant, ne sert qu'une fois, et un changement de thème la fait refaire. `Avance` la met aussi en page, panneau d'édition ouvert puis fermé.
+- **Contrepartie :** au retour à l'accueil, une nouvelle page se construit après 1,5 s de calme. Un bouton pressé à ce moment-là attend environ 1 s, une fois.
+- **Vérifié en G0 :** `--pages-gardees` compare la page gardée et une page neuve, vue par vue (textes, couleurs, places), sur des saves de générations 1, 2, 3 et 5, chacune après une autre, sans et avec un Pokémon choisi : 24 comparaisons, toutes identiques. Sans la relecture, l'essai échoue bien. Les captures sont aussi identiques avec et sans `Avance`.
+- **État :** mesuré au run 68 : ouvrir une save prend 1 225 ms la première fois et 539 ensuite, contre 2 039 et 1 219 au run 67. Le ressenti de Côme reste à recueillir.
+
+## D56 — Arrêter la minuterie de l'équipe en quittant la page des boîtes
+
+- **Contexte :** aux runs 69 et 70b, la mémoire monte de save en save. Le curseur de l'équipe « respire » grâce à une minuterie de 45 ms, que PKForge n'arrête qu'en dessinant une boîte. Quitter la page depuis l'équipe la laisse tourner : elle garde la page et la save, et la redessine 22 fois par seconde.
+- **Choix :** `patches/pkforge/0018` l'arrête dans `OnDisappearing` et la relance au retour. Le défaut vient de PKForge et vaudrait d'être signalé en amont.
+- **Vérifié en G0 :** `--fiabilite` compte les saves fermées encore en mémoire. Une seule reste parfois, sans champ statique qui la tienne, et part ensuite.
+
+## D57 — Grands objets du GC : pas de sections de 1 Mo, et un ramassage avant de refuser
+
+- **Contexte :** sgen range les objets de 8 Ko à 1 Mo dans des sections de 1 Mo alignées sur 1 Mo. `memalign` a besoin de près de 2 Mo d'un seul tenant, introuvables dans un tas morcelé. Et sgen ne ramasse rien quand le système refuse : il lève `OutOfMemoryException`.
+- **Options :** agrandir le tas (essayé au run 70b, sans effet) ; éviter les copies dans PKForge, une par une ; faire comme wasm, qui a la même contrainte et se passe de sections.
+- **Choix :** comme wasm (`patches/runtime/0034`), plus un ramassage complet et un deuxième essai avant de refuser. Le patch rend aussi l'espace compté quand l'allocation échoue. Le journal donne maintenant le plus grand bloc libre du tas.
+
+## D58 — SHA-1, MD5 et AES pour les saves de 7e génération
+
+- **Contexte :** Soleil et Lune signent leur save (MemeCrypto). Sans la bibliothèque crypto d'Android, l'écriture échouait : « Not moved ».
+- **Choix :** SHA-1 et MD5 dans `host/empreinte.c`, à côté de SHA-256 ; AES en C# (`Aes128.cs`), par le point d'extension prévu par PKHeX (`RuntimeCryptographyProvider`). Comparés à .NET et à hashlib : 2 400 et 900 cas, tous identiques.
+
+## D59 — Les polices lues en entier en mémoire
+
+- **Contexte :** Skia ouvre une police par `mmap`. Le nôtre échouait, et FreeType relisait le fichier sur ux0 deux octets à la fois à chaque nouvelle lettre (vu dans l'étude dn2cpp).
+- **Choix :** `mmap` en lecture seule et en privé lit tout le fichier (`vita/shim/mman.c`), avec un seul exemplaire quand le même contenu est ouvert plusieurs fois.
+- **Contrepartie :** environ 11 Mo de tas.
+
+## D60 — Corriger PKHeX aussi, dans `patches/pkhex/`
+
+- **Contexte :** au run 71, chaque modification d'Écarlate met 13 s à s'enregistrer. PKForge relit et réécrit la save plusieurs fois pour s'assurer de ne rien abîmer, et chaque passage coûte 2 à 5 s : SHA-256 638 ms, écriture des blocs 1 576, masque 234. PKHeX traite les blocs un octet à la fois, et `Vector<T>` est une émulation logicielle dans notre Mono.
+- **Options :** retirer des contrôles à PKForge (non : ils protègent les saves) ; écrire ces boucles en C et les brancher à la place de celles de PKHeX ; corriger PKHeX à la source.
+- **Choix :** un patch court de PKHeX, qui travaille par mots de quatre octets, et le SHA-256 de `host/empreinte.c` déroulé. `tools/fetch.sh` applique `patches/pkhex/` comme `patches/pkforge/`. La version épinglée ne change pas.
+- **Vérifié :** 20 000 flux au hasard identiques à l'ancienne version, avec et sans vecteurs matériels ; 1 000 tailles de SHA-256 comparées à hashlib ; les trois saves écrites gardent leur sha256. Sous qemu-arm, poser un Pokémon dans Écarlate passe de 3 067 à 1 017 ms. Pas encore mesuré sur console.
+
+## D61 — Les gros objets du GC hors du tas de l'app
+
+- **Contexte :** au run 72, après quatre minutes de jeu, une copie d'Écarlate (3,2 Mo) échoue avec 47 Mo libres : aucun trou assez grand. D57 évitait seulement d'en demander 2 Mo pour un petit objet.
+- **Options :** un tas plus grand (sans effet au run 70b) ; réserver une zone pour les saves, à gérer nous-mêmes ; demander chaque gros bloc au noyau, qui assemble des pages de 4 Ko prises n'importe où.
+- **Choix :** le noyau (`patches/runtime/0035`), pour les objets du GC d'au moins 256 Ko. 12 Mo restent aux bibliothèques de Sony ; au-delà, on revient au tas, puis au noyau avec une marge de 4 Mo. Le tas passe de 200 à 184 Mo pour leur laisser la place.
+- **Vérifié hors console :** cette partie du code avec un faux noyau, sous AddressSanitizer (marge, table pleine, tas plein, tout rendu). Le vrai comportement se voit au prochain run, tas morcelé exprès.
