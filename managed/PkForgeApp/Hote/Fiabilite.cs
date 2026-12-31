@@ -29,9 +29,45 @@ public static partial class Programme
             bon &= ok;
             for (int i = 0; i < 12 && Devant is not HomePage; i++) { Jouer("retour", 1, PadButton.B); Calmer("retour", 3_000); }
             Memoire($"{save.FileName}, revenu a l'accueil");
+            Retenues();
             if (Devant is not HomePage) return false;
         }
+        // En dernier, pour ne rien changer à la mémoire des essais : où passe le temps d'une grosse save.
+        if (essais.FirstOrDefault(s => new FileInfo(s.DocumentId).Length > 2_000_000) is { } grosse) MesureSv(grosse.DocumentId);
         return bon;
+    }
+
+    private static readonly List<(string Nom, WeakReference Session)> s_ouvertes = [];
+
+    /// <summary>Les sessions des saves d'avant doivent être parties : seule la dernière peut rester ouverte.</summary>
+    private static void Retenues()
+    {
+        var vivantes = s_ouvertes.SkipLast(1).Where(s => s.Session.IsAlive).ToArray();
+        PkProbe.Out.Log($"  saves fermees encore en memoire : {vivantes.Length} sur {Math.Max(0, s_ouvertes.Count - 1)} {string.Join(", ", vivantes.Select(v => v.Nom))}");
+        if (vivantes.Length > 0 && Environment.GetEnvironmentVariable("PKPROBE_FUITES") == "1")
+            PkProbe.Out.Log($"    retenue par :\n      {(vivantes[0].Session.Target is { } o ? Fuites.Chemin(o) : null) ?? "aucun champ statique (pile, code natif)"}");
+    }
+
+    /// <summary>Les étapes d'une ouverture et d'une écriture Écarlate/Violet, une par une (13 s au run 69).</summary>
+    private static void MesureSv(string chemin)
+    {
+        var d = File.ReadAllBytes(chemin);
+        void M(string nom, Action a) { long t = Stopwatch.GetTimestamp(); a(); PkProbe.Out.Log($"  mesure {nom} : {Vite.Ms(t):F0} ms"); }
+        var c = d.ToArray();
+        IReadOnlyList<PKHeX.Core.SCBlock>? b = null;
+        PKHeX.Core.SaveFile? s = null;
+        M("hash", () => PKHeX.Core.SwishCrypto.GetIsHashValid(d));
+        M("xorpad", () => PKHeX.Core.SwishCrypto.CryptStaticXorpadBytes(c));
+        M("dechiffrer (xorpad + blocs)", () => b = PKHeX.Core.SwishCrypto.Decrypt(d.ToArray()));
+        M("ecrire les blocs", () => PKHeX.Core.SwishCrypto.GetDecryptedRawData(b!));
+        M("chiffrer", () => PKHeX.Core.SwishCrypto.Encrypt(b!));
+        M("TryGetSaveFile", () => PKHeX.Core.SaveUtil.TryGetSaveFile(d.ToArray(), out s));
+        M("Write", () => s!.Write());
+        var m = new PKForge.Engine.SaveEngine();
+        M("OpenSession", () => m.OpenSession(d).Dispose());
+        M("Validate", () => m.Validate(d));
+        M("AssessLayoutRisk", () => m.AssessLayoutRisk(d));
+        M("CheckWriteSafety", () => m.CheckWriteSafety(d, d, null));
     }
 
     private static bool EssaiSave(IServiceProvider services, DetectedSave save)
@@ -57,6 +93,7 @@ public static partial class Programme
 
         // Le premier Pokémon rangé, et une place de l'équipe : libre, ou la dernière (échange).
         if (sessions.CurrentSession is not { } session) return false;
+        s_ouvertes.Add((save.FileName, new WeakReference(session)));
         var pris = Enumerable.Range(0, boites.BoxCount).SelectMany(b => Enumerable.Range(0, 30).Select(s => (Box: b, Slot: s)))
             .FirstOrDefault(p => !session.ReadEntity(p.Box, p.Slot).IsEmpty, (Box: -1, Slot: -1));
         if (pris.Box < 0) { PkProbe.Out.Log("  aucun Pokemon dans les boites"); return false; }
