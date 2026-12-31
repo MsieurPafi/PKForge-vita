@@ -56,6 +56,8 @@ public static partial class Programme
         // Après l'étagère, et non pendant : les pages la retardaient de 1,5 s (run 59).
         Avance.Pages(services, contexte);
         PkProbe.Out.Log($"accueil : {modele.Groups.Count} jeu(x), {modele.Saves.Count} save(s) ({modele.Status})");
+        // La vraie app : ni parcours de test, ni fermeture au bout de dix minutes.
+        if (args.Contains("--jouer")) { Libre(double.PositiveInfinity); return 0; }
         Ecran.Capturer("accueil-1.png");
         if (args.Contains("--pages-gardees"))
         {

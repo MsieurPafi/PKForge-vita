@@ -471,12 +471,12 @@ public static partial class Programme
         l.Average(b => b.DessinMs), l.Average(b => b.AffichageMs), (int)l.Average(b => b.Mesures), (int)l.Average(b => b.Placements), (int)l.Average(b => b.Dessins),
         (int)Math.Round(l.Average(b => b.Toiles)), l.Average(b => b.Surface));
 
-    /// <summary>L'écran piloté à la main, jusqu'à dix minutes sans appui. START + SELECT pour finir.</summary>
-    private static void Libre()
+    /// <summary>L'écran piloté à la main, jusqu'à dix minutes sans appui après un essai. START + SELECT pour finir.</summary>
+    private static void Libre(double finSansAppuiMs = 600_000)
     {
         PkProbe.Out.Log("a toi : croix = A, rond = B, carre = X, triangle = Y ; START + SELECT pour finir");
         long t = Stopwatch.GetTimestamp();
-        while (Vite.Ms(t) < 600_000)
+        while (Vite.Ms(t) < finSansAppuiMs)
         {
             long debut = Stopwatch.GetTimestamp();
             int appuis = Entrees.Appuis, jit = Jit();
