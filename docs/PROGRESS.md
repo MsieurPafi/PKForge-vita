@@ -1,5 +1,17 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : épreuve de durée préparée sur PC (branche `dn2cpp-endurance`)
+
+- **Fait :** scénario automatique d'une heure (`docs/dn2cpp/app/Epreuve4.cs`), joué sous `qemu-arm` avec 110 Mo. Rien sur la Vita.
+- **Résultat :** deux fois 60 minutes sans échec d'action, gel ni plantage, originaux intacts. Le verdict est pourtant ECHEC les deux fois, sur la mémoire : 4 Mo perdus et malloc +5 Mo sur la petite save, 1,4 Mo libres sur une fausse Écarlate.
+- **Corrigé :** déplacer et relâcher en groupe (`pkforge.patch`), 20 Mo gaspillés par l'arène de Radical (`radical-arene.patch`).
+- **Reste avant l'essai console :** relire le patch de l'arène, choisir un plafond pour le tas, régler ou accepter la fuite des moniteurs. Détail dans `docs/DN2CPP_STUDY.md`.
+
+```
+[3608592.1] E4 minute 60 : 67 tours, 7823 gestes ; libre 72448 Ko ; tas GC 55220 Ko dont 24588 libres ; malloc 28774 Ko sur 30576 ; 0 echecs, 0 gels, 0 erreurs
+[3604599.1] E4 minute 60 : 62 tours, 7218 gestes ; libre 1404 Ko ; tas GC 128056 Ko dont 71556 libres ; malloc 24225 Ko sur 24632 ; 0 echecs, 0 gels, 0 erreurs
+```
+
 ## 01/01/2027 — dn2cpp : la liste de l'épreuve 2 sous Mono, sur la Vita (branche `dn2cpp`)
 
 - **Console :** deuxième Vita, même accord. App Mono à part (`pkmono1`, PKMX00001, `ux0:data/pkmonox/`), un lancement ; l'app v1 et ses données intactes. Ce n'est pas un essai dn2cpp : il ne compte pas dans les dix.
