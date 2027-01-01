@@ -147,3 +147,51 @@ index d7fc968..7ded2c8 100644
          lock (_gate)
          {
              if (_layoutVerdicts.TryGetValue(documentId, out var cached) && bytes.Span.SequenceEqual(cached.Bytes))
+diff --git a/src/PKForge.App/Services/AchievementService.cs b/src/PKForge.App/Services/AchievementService.cs
+index 68306b4..263a745 100644
+--- a/src/PKForge.App/Services/AchievementService.cs
++++ b/src/PKForge.App/Services/AchievementService.cs
+@@ -312,7 +312,8 @@ public sealed class AchievementService(AchievementStore store, IServiceProvider
+         var game = NationalDexService.KnownLabel(document.DocumentId) ?? session.GameNames.FirstOrDefault() ?? document.DisplayName;
+         var playthrough = AchievementRules.Playthrough(key, game, session.Generation, MuseumService.Read(session));
+         var money = (long)trainer.Money;
+-        var snapshot = session.Snapshot;
++        // Only its names are read, later: waiting in the queue, it must not keep the save's bytes.
++        var snapshot = session.Snapshot with { OriginalBytes = default, Slots = [] };
+         var documentId = document.DocumentId;
+         Enqueue("playthrough", () =>
+         {
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index e79d4de..634ff61 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -268,7 +268,13 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+     {
+         base.OnNavigatedFrom(args);
+-        if (args.NavigationType != NavigationType.Push) DetachFromViewModel();
++        if (args.NavigationType == NavigationType.Push) return;
++        DetachFromViewModel();
++        // Whatever still points at a closed page (a button's command, the portal's table, the last view
++        // touched) must not hold a whole save with it: 14 MB for a Scarlet.
++        _wallpaperKey = null;
++        BindingContext = null;
++        PortalOverlay.Forget(_hostGrid);
+     }
+ 
+     /// <summary>Draws the box header: the name banner, and a chevron each way when a box is there.</summary>
+diff --git a/src/PKForge.App/Views/PortalOverlay.cs b/src/PKForge.App/Views/PortalOverlay.cs
+index 37e5619..fb55789 100644
+--- a/src/PKForge.App/Views/PortalOverlay.cs
++++ b/src/PKForge.App/Views/PortalOverlay.cs
+@@ -187,6 +187,10 @@ internal sealed class PortalOverlay
+     // again: no view is added to or taken off the page on each transfer.
+     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Grid, Surface> Surfaces = new();
+ 
++    /// <summary>The page is closed. Its surface points back at the page: a runtime whose weak table is not a
++    /// true ephemeron table would keep both for good.</summary>
++    public static void Forget(Grid host) => Surfaces.Remove(host);
++
+     private sealed record Surface(SKCanvasView Canvas, FrameInvalidator Frame);
+ 
+     private static Surface Attach(Grid host)

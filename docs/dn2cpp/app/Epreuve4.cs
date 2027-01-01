@@ -59,6 +59,7 @@ public static partial class Programme
             for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Tour(); }
             var m = Mesurer();
             PkProbe.Out.Log($"E4 vivant ({quand}) : GC {GC.GetTotalMemory(false) / 1024} Ko ; {m}");
+            if (s_ouvertes.Count > 0) PkProbe.Out.Log($"E4 saves encore en memoire ({quand}) : {s_ouvertes.Count(o => o.Session.IsAlive)}, celle ouverte comprise");
             return m;
         }
 
@@ -444,7 +445,10 @@ public static partial class Programme
             var ouvrir = (Task)typeof(HomePage).GetMethod("OpenSaveAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(DetectedSave)])!.Invoke(Devant, [save])!;
             for (int i = 0; i < 12 && !Attendre(() => Devant is BoxBrowserPage || ouvrir.IsCompleted, 5_000); i++) { if (ALaManette is not HomePage) Jouer("repondre A", 1, PadButton.A); }
             Calmer("boites", 30_000);
-            return Devant is BoxBrowserPage;
+            if (Devant is not BoxBrowserPage) return false;
+            s_ouvertes.Add((save.FileName, new WeakReference(services.GetRequiredService<ISaveSessionService>().CurrentSession)));
+            s_ouvertes.RemoveAll(o => !o.Session.IsAlive);
+            return true;
         }
         if (!Ouvrir()) { PkProbe.Out.Log($"E4: ECHEC, save pas ouverte ({etagere.Status})"); return 1; }
         Explorateur.Chemin = save.DocumentId;
