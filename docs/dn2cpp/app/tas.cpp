@@ -1,7 +1,7 @@
 // Plafond souple du tas du GC. Au plafond, le GC ramasse au lieu de grandir ; s'il ne trouve toujours pas de place, le
 // plafond monte par pas de 4 Mo. Un plafond dur, lui, finit en OutOfMemoryException alors que la console a encore de la mémoire.
-// Commun à la Vita et à qemu-arm (hote.cpp). Réglages dans app.txt : PKDN_TAS_MO (100 ; 0 : aucun plafond),
-// PKDN_TAS_RESERVE (32 ; 0 : rien n'est pris au lancement) et PKDN_TAS_DIVISEUR (10 ; 0 : celui du GC, 3 ; plus grand, il ramasse plus tôt).
+// Commun à la Vita et à qemu-arm (hote.cpp). Réglages dans app.txt : PKDN_TAS_MO (96 ; 0 : aucun plafond),
+// PKDN_TAS_RESERVE (40 ; 0 : rien n'est pris au lancement) et PKDN_TAS_DIVISEUR (10 ; 0 : celui du GC, 3 ; plus grand, il ramasse plus tôt).
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -45,7 +45,7 @@ void tas_pouls() {
 void tas_regler() {
   const char* mo = getenv("PKDN_TAS_MO");
   const char* div = getenv("PKDN_TAS_DIVISEUR");
-  g_plafond = (size_t)(mo ? atoi(mo) : 100) << 20;
+  g_plafond = (size_t)(mo ? atoi(mo) : 96) << 20;
   unsigned d = div ? atoi(div) : 10;
   if (g_plafond) {
     GC_set_max_heap_size(g_plafond);
@@ -62,11 +62,13 @@ void tas_regler() {
 // La mémoire libre ne dit alors plus rien d'une fuite : lire les objets vivants et les hausses du plafond.
 void tas_reserver() {
   const char* mo = getenv("PKDN_TAS_RESERVE");
-  size_t n = (size_t)(mo ? atoi(mo) : 32) << 20;
+  size_t n = (size_t)(mo ? atoi(mo) : 40) << 20;
   if (!g_plafond || !n) return;
   void* p = GC_malloc_atomic_ignore_off_page(n);
   if (p) GC_free(p);
   while (GC_get_heap_size() + (4u << 20) <= g_plafond && GC_expand_hp(4u << 20)) {}
+  // Un dernier bloc de 4 Mo entamé de 1 Mo : la pile de marquage du GC, qui grandit en cours de jeu, prend sa place dans la suite.
+  GC_expand_hp(1u << 20);
   // Plafond à la taille prise, pas au-dessus : les 2 ou 3 Mo de marge restants coûtaient un bloc de 4 Mo en cours de jeu.
   size_t voulu = g_plafond;
   g_plafond = GC_get_heap_size();
