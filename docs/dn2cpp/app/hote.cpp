@@ -78,6 +78,7 @@ size_t GC_get_free_bytes(void);
 void GC_set_abort_func(void (*)(const char*));
 void GC_set_all_interior_pointers(int);
 void GC_set_max_heap_size(size_t);
+void GC_set_free_space_divisor(size_t);
 void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
@@ -526,7 +527,12 @@ static void* app(void*) {
   const char* plafond = getenv("PKDN_TAS_MO");
   unsigned mo = plafond ? atoi(plafond) : 0;
   if (mo) GC_set_max_heap_size((size_t)mo << 20);
-  probe_log("tas du GC : plafond de %u Mo (0 : aucun)", mo);
+  // Diviseur 3 par défaut : le tas grandit plutôt que de ramasser. 10 laisse 33 Mo libres au lieu de 10,5 après une
+  // heure sur une save Écarlate (qemu-arm, 126 Mo).
+  const char* diviseur = getenv("PKDN_TAS_DIVISEUR");
+  unsigned d = diviseur ? atoi(diviseur) : 10;
+  if (d) GC_set_free_space_divisor(d);
+  probe_log("tas du GC : plafond de %u Mo (0 : aucun), diviseur %u", mo, d);
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 
