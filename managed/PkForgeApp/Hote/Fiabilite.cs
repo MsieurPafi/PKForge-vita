@@ -105,14 +105,15 @@ public static partial class Programme
         // Le premier Pokémon rangé, et une place de l'équipe : libre, ou la dernière (échange).
         if (sessions.CurrentSession is not { } session) return false;
         s_ouvertes.Add((save.FileName, new WeakReference(session)));
-        var pris = Enumerable.Range(0, boites.BoxCount).SelectMany(b => Enumerable.Range(0, 30).Select(s => (Box: b, Slot: s)))
+        int cases = session.Snapshot.Slots.Max(x => x.Slot) + 1; // 20 sur Game Boy, 25 dans Let's Go
+        var pris = Enumerable.Range(0, boites.BoxCount).SelectMany(b => Enumerable.Range(0, cases).Select(s => (Box: b, Slot: s)))
             .FirstOrDefault(p => !session.ReadEntity(p.Box, p.Slot).IsEmpty, (Box: -1, Slot: -1));
         if (pris.Box < 0) { PkProbe.Out.Log("  aucun Pokemon dans les boites"); return false; }
         // PKForge n'échange pas avec une équipe pleine, comme les jeux : le dernier est rangé d'abord.
         int place = Enumerable.Range(0, 6).FirstOrDefault(i => session.ReadEntity(-1, i).IsEmpty, 6);
         if (place == 6)
         {
-            var vide = Enumerable.Range(0, boites.BoxCount).SelectMany(b => Enumerable.Range(0, 30).Select(s => (Box: b, Slot: s)))
+            var vide = Enumerable.Range(0, boites.BoxCount).SelectMany(b => Enumerable.Range(0, cases).Select(s => (Box: b, Slot: s)))
                 .FirstOrDefault(p => session.ReadEntity(p.Box, p.Slot).IsEmpty, (Box: -1, Slot: -1));
             if (vide.Box < 0 || !Porter("equipe vers boite", (-1, 5), vide)) return false;
             place = 5;
