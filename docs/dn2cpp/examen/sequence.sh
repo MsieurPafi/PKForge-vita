@@ -14,7 +14,7 @@ IP="${VITA_IP:?adresse de la Vita}"; export VITA_IP
 FTP="ftp://$IP:${VITA_FTP_PORT:-1337}"; CMD="${VITA_CMD_PORT:-1338}"; D=ux0:/data/pkdnapp
 MINUTES="${MINUTES:-60}"; SAVE_DUREE="${SAVE_DUREE:-donnees/etude.sav}"; PAUSE="${PAUSE:-10}"
 # Variables en tête de app.txt. Sans plafond du tas du GC : c'est ce qui laisse le plus de mémoire après une heure.
-REGLAGES="${REGLAGES:-PKDN_TAS_MO=0}"
+export REGLAGES="${REGLAGES:-PKDN_TAS_MO=0}"
 R="$PWD/resultats"; mkdir -p "$R"
 log() { printf '[sequence %s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$R/sequence.txt"; }
 commande() { printf '%s\n' "$1" | nc -w "${2:-5}" "$IP" "$CMD"; }

@@ -1,6 +1,6 @@
 # Journal
 
-## 01/01/2027 — dn2cpp : le paquet de l'essai 16, prêt mais pas lancé (branche `dn2cpp`)
+## 01/01/2027 — dn2cpp : le paquet pkdnapp16 (quinzième essai), prêt mais pas lancé (branche `dn2cpp`)
 
 - **Rien sur console.** La deuxième Vita ne répond plus depuis 1 h 55 UTC (ports et ping), cause inconnue. Il reste trois essais sur les dix de l'examen.
 - **Paquet `pkdnapp16` :** dépôt 5af3f68, C++ de 2957f4a, fork ad8e8aac. L'accueil, la Banque et le Poképark y sont pour la première fois. Eboot lié, relocations vérifiées (`verify: PASS`).
