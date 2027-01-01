@@ -1,0 +1,33 @@
+From 8bed028a02945fb95bf112dbfa6bc5af3b8286db Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 16:21:58 +0000
+Subject: [PATCH] =?UTF-8?q?Journal=20de=20PKForge=20:=20le=20passer=20auss?=
+ =?UTF-8?q?i=20=C3=A0=20l'h=C3=B4te?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.App/Services/AppLog.cs | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/PKForge.App/Services/AppLog.cs b/src/PKForge.App/Services/AppLog.cs
+index d20d804..6d79e75 100644
+--- a/src/PKForge.App/Services/AppLog.cs
++++ b/src/PKForge.App/Services/AppLog.cs
+@@ -110,8 +110,12 @@ public static class AppLog
+         writer.Write(text);
+     }
+ 
++    /// <summary>Also receives every line, for a host that keeps its own log.</summary>
++    public static Action<string, string>? Written { get; set; }
++
+     private static void Write(string level, string area, string message)
+     {
++        Written?.Invoke(level, $"[{area}] {message}");
+         var line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {level,-5} [{area}] {message}";
+ #if ANDROID
+         if (level == "ERROR") Android.Util.Log.Error("PKForge", line);
+-- 
+2.43.0
+

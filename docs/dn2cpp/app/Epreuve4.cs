@@ -62,7 +62,7 @@ public static partial class Programme
         public static bool Jouer(BoxBrowserViewModel modele, double minutes)
         {
             s_modele = modele;
-            string original = ChoixDeSave.Chemin!, empreinte = Empreinte(original);
+            string original = Explorateur.Chemin!, empreinte = Empreinte(original);
             long debut = Stopwatch.GetTimestamp();
             double duree = minutes * 60_000, prochaine = 60_000, repere = Math.Min(600_000, duree / 3);
             Memo reference = default, fin;
@@ -392,7 +392,7 @@ public static partial class Programme
         private static bool Verifier()
         {
             Fini();
-            var chemin = Path.ChangeExtension(ChoixDeSave.Chemin!, ".out.sav");
+            var chemin = Path.ChangeExtension(Explorateur.Chemin!, ".out.sav");
             if (!File.Exists(chemin)) return false;
             if (!PKHeX.Core.SaveUtil.TryGetSaveFile(File.ReadAllBytes(chemin), out var sav) || !sav.ChecksumsValid)
             {

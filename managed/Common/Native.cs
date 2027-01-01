@@ -13,6 +13,10 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern long SystemMemoryUsed();
 
+    /// <summary>Morcelle le tas de la Vita en trous de <paramref name="ko"/> Ko ; 0 rend tout.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int Morceler(int ko);
+
     /// <summary>Millisecondes depuis le démarrage de l'hôte.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern double UptimeMs();
@@ -71,7 +75,41 @@ public static class Native
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern void KeyboardClose();
 
+    /// <summary>Ouvre un fichier WAV, MP3, FLAC ou Ogg (host/son.c). Négatif : -1 illisible, -2 trop de sons, -3 format inconnu.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int SoundOpen(string chemin);
+
+    /// <summary>Met en marche (1) ou en pause (0). 0 si la console ne joue pas de son.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int SoundPlay(int son, int marche);
+
+    /// <summary>De 0 à 1.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void SoundVolume(int son, float volume);
+
+    /// <summary>0 prêt ou en pause, 1 en marche, 2 fini.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int SoundState(int son);
+
+    /// <summary>En millisecondes.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern int SoundPosition(int son);
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void SoundSeek(int son, int ms);
+
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void SoundClose(int son);
+
     /// <summary>Méthodes compilées par le JIT depuis le démarrage : chacune coûte quelques ms sur la console.</summary>
     [MethodImpl(MethodImplOptions.InternalCall)]
     public static extern int JitCount();
+
+    /// <summary>1 : un fil prépare les méthodes que les lancements précédents ont utilisées (D47) ; 0 : garde la liste à jour, dans un autre fil.</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void Chauffer(int quoi);
+
+    /// <summary>La boucle de l'écran avance (host/veille.c).</summary>
+    [MethodImpl(MethodImplOptions.InternalCall)]
+    public static extern void Pouls();
 }

@@ -1,0 +1,57 @@
+From 47217516fddcc458902cf1e51261dd5517d6b37e Mon Sep 17 00:00:00 2001
+From: pkforge-vita <pkforge-vita@invalid>
+Date: Tue, 29 Dec 2026 13:50:23 +0000
+Subject: [PATCH] =?UTF-8?q?=C3=89quipe=20:=20le=20trac=C3=A9=20derri=C3=A8?=
+ =?UTF-8?q?re=20les=20cartes,=20un=20seul=20chemin=20gard=C3=A9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Un chemin neuf à chaque image : Skia recalculait ses bords et renvoyait une texture
+au GPU 20 fois par seconde, tant que l'équipe est à l'écran.
+---
+ src/PKForge.App/Views/PartyView.cs | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/src/PKForge.App/Views/PartyView.cs b/src/PKForge.App/Views/PartyView.cs
+index 1742c6e..befb2bd 100644
+--- a/src/PKForge.App/Views/PartyView.cs
++++ b/src/PKForge.App/Views/PartyView.cs
+@@ -192,13 +192,22 @@ public static class PartyView
+     }
+ 
+     /// <summary>The circuit trace behind the cards: a spine in the column gap that jogs
+-    /// between the two columns, with a stub into every card.</summary>
++    /// between the two columns, with a stub into every card. One path per size, kept: Skia keeps
++    /// the edges it computed for a path, not for a new one that looks the same.</summary>
+     private static void DrawTrace(SKCanvas canvas, SKImageInfo info)
++    {
++        using var paint = new SKPaint { Color = Trace, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4, StrokeJoin = SKStrokeJoin.Round };
++        if (_trace.Path is null || _trace.Size != info.Size) _trace = (info.Size, TracePath(info));
++        canvas.DrawPath(_trace.Path, paint);
++    }
++
++    private static (SKSizeI Size, SKPath? Path) _trace;
++
++    private static SKPath TracePath(SKImageInfo info)
+     {
+         var g = Grid(info);
+         var spine = g.Margin + g.Width + g.GapX / 2;
+-        using var paint = new SKPaint { Color = Trace, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4, StrokeJoin = SKStrokeJoin.Round };
+-        using var path = new SKPath();
++        var path = new SKPath();
+         for (var row = 0; row < Rows; row++)
+         {
+             var left = SlotRect(info, row * 2);
+@@ -216,7 +225,7 @@ public static class PartyView
+                 path.LineTo(spine, nextLeft.MidY - nextLeft.Height * 0.12f);
+             }
+         }
+-        canvas.DrawPath(path, paint);
++        return path;
+     }
+ 
+     private static void Slot(SKCanvas canvas, SKRect r, EntityDetail? detail, ISpriteService sprites, bool selected, Action invalidate, bool lifted = false)
+-- 
+2.43.0
+

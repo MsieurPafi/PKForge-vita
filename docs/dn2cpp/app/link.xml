@@ -1,0 +1,25 @@
+<!-- Les « new Binding("Nom") » de l'accueil, des Saves et des sauvegardes : MAUI cherche la propriété par son nom,
+     du type affiché jusqu'à sa base. Sans ces lignes, la page lève PlatformNotSupportedException. -->
+<linker>
+  <assembly fullname="PkForgeApp">
+    <type fullname="PKForge.App.ViewModels.SavePickerViewModel" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.SavePickerViewModel/FilterState" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.SaveCard" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.SaveLibraryViewModel" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.SaveLibraryRow" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.BackupHistoryViewModel" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.RestorePointRow" preserve="all" />
+    <type fullname="PKForge.App.ViewModels.BoxBrowserViewModel" preserve="all" />
+  </assembly>
+  <assembly fullname="PKForge.Domain">
+    <type fullname="PKForge.Domain.DetectedSave" preserve="all" />
+  </assembly>
+  <!-- SaveLibraryPage lie des boutons à l'IsVisible d'un VerticalStackLayout. -->
+  <assembly fullname="Microsoft.Maui.Controls">
+    <type fullname="Microsoft.Maui.Controls.VerticalStackLayout" preserve="all" />
+    <type fullname="Microsoft.Maui.Controls.StackBase" preserve="all" />
+    <type fullname="Microsoft.Maui.Controls.Layout" preserve="all" />
+    <type fullname="Microsoft.Maui.Controls.View" preserve="all" />
+    <type fullname="Microsoft.Maui.Controls.VisualElement" preserve="all" />
+  </assembly>
+</linker>

@@ -105,58 +105,6 @@ namespace PKForge.App.Services
         private static bool step_(VsyncLoop boucle, float ms) => boucle.Pas(ms);
         private bool Pas(float ms) => step(ms);
     }
-
-    public sealed class GameSound
-    {
-        public static GameSound Achievement { get; } = new("achievement_sound");
-        public static GameSound Evolution { get; } = new("evolution_sound");
-        private readonly string _key;
-        private GameSound(string key) => _key = key;
-
-        public bool IsOn
-        {
-            get => Preferences.Default.Get(_key, true);
-            set => Preferences.Default.Set(_key, value);
-        }
-
-        public Task PlayAsync() { Absent.Dire("sons"); return Task.CompletedTask; }
-        public Task<Task?> StartAsync() { Absent.Dire("sons"); return Task.FromResult<Task?>(null); }
-        public void Stop() { }
-        public static void PauseForBackground() { }
-        public static void ResumeFromBackground() { }
-    }
-}
-
-namespace PKForge.App.Platforms.Android
-{
-    /// <summary>Le lecteur de musique : une bibliothèque toujours vide, jamais de son.</summary>
-    public sealed class MusicPlayer : IMusicPlayer
-    {
-        public IReadOnlyList<MusicTrack> Library => [];
-        public bool IsPlaying => false;
-        public bool IsOn => false;
-        public int? CurrentIndex => null;
-        public MusicOrder Order => default;
-        public MusicPlace Place { get; private set; }
-        public int Add(IReadOnlyList<PickedDocument> documents) { Absent.Dire("musique"); return 0; }
-        public void Remove(int index) { }
-        public void Clear() { }
-        public void Play() => Absent.Dire("musique");
-        public void Pause() { }
-        public void Skip() { }
-        public void SetOrder(MusicOrder order) { }
-        public void SetAutostart(bool on) { }
-        public bool Autostart => false;
-        public MusicSource SourceFor(MusicPlace place) => MusicSource.Parse("");
-        public void SetSource(MusicPlace place, MusicSource source) => Absent.Dire("musique");
-        public void EnterPlace(MusicPlace place) => Place = place;
-        public int Volume => 0;
-        public void SetVolume(int volume) { }
-        public void MaybeAutostart() { }
-        public void PauseForBackground() { }
-        public void ResumeFromBackground() { }
-        public string? LastError => null;
-    }
 }
 
 namespace PKForge.App.Services
@@ -215,7 +163,7 @@ namespace PKForge.App.Views
 }
 
 // Quelques lignes de PKForge nomment des types d'Android hors de #if ANDROID : les vues
-// natives (jamais présentes ici, les tests « is » sont faux), les journaux et les exceptions Java.
+// natives, les journaux et les exceptions Java.
 namespace Android.Util
 {
     public static class Log
@@ -226,21 +174,16 @@ namespace Android.Util
     }
 }
 
-namespace Java.Lang
-{
-    public abstract class Exception : System.Exception;
-}
-
 namespace Android.Views
 {
     public enum MotionEventActions { Down, Up, Move, Cancel }
     public enum FeedbackConstants { LongPress }
 
-    public abstract class MotionEvent
+    public sealed class MotionEvent(MotionEventActions action, float x, float y)
     {
-        public abstract MotionEventActions ActionMasked { get; }
-        public abstract float GetX();
-        public abstract float GetY();
+        public MotionEventActions ActionMasked => action;
+        public float GetX() => x;
+        public float GetY() => y;
     }
 
     public sealed class TouchEventArgs(MotionEvent? motion) : EventArgs
@@ -249,19 +192,24 @@ namespace Android.Views
         public bool Handled { get; set; }
     }
 
-    public abstract class View
+    /// <summary>La « vue native » d'un nœud (Hote/Noeud.cs) : ce que PKForge en touche directement.</summary>
+    public sealed class View
     {
         public bool Focusable { get; set; }
         public bool FocusableInTouchMode { get; set; }
         public object? Context => null;
-        public abstract event EventHandler<TouchEventArgs>? Touch;
-        public abstract bool PerformHapticFeedback(FeedbackConstants kind);
+        public event EventHandler<TouchEventArgs>? Touch;
+        public bool EcouteLeToucher => Touch is not null;
+        public bool PerformHapticFeedback(FeedbackConstants kind) { PKForge.App.Absent.Dire("vibration"); return false; }
+
+        /// <summary>Appelé par Tactile, en pixels depuis le coin de la vue.</summary>
+        public void Envoyer(MotionEventActions action, float x, float y) => Touch?.Invoke(this, new TouchEventArgs(new MotionEvent(action, x, y)));
     }
 
     public sealed class ViewConfiguration
     {
         public static ViewConfiguration Get(object? context) => new();
-        public int ScaledTouchSlop => 8;
+        public int ScaledTouchSlop => (int)Math.Ceiling(8 * PKForge.App.DeviceDisplay.Densite);
         public static int LongPressTimeout => 500;
     }
 }

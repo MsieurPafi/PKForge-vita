@@ -17,6 +17,14 @@ void dn2cpp_sched_pump();
 extern "C" {
 void probe_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 struct PinvokeEntry { const char* name; void* fn; };
+// Sons (son.c), sur PC aussi : le mélange y avance au même rythme, sans carte son.
+int32_t pkh_sound_open(const uint16_t* chemin, int32_t n);
+int32_t pkh_sound_play(int32_t son, int32_t marche);
+void pkh_sound_volume(int32_t son, float volume);
+int32_t pkh_sound_state(int32_t son);
+int32_t pkh_sound_position(int32_t son);
+void pkh_sound_seek(int32_t son, int32_t ms);
+void pkh_sound_close(int32_t son);
 #ifdef __vita__
 extern const PinvokeEntry probe_skiasharp_table[];
 void record_begin(void* surface, void* canvas);
@@ -49,15 +57,16 @@ void pkh_keyboard_close(void);
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <EGL/eglplatform.h>
 #include <gpu_es4/psp2_pvr_hint.h>
 
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
 // Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
-// VitaSDK réserve toute cette taille dès le démarrage. L'app en utilise 23 Mo au plus aux mesures (essais 6 à 13) ;
-// probe_mem_log donne le vrai maximum.
-unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
+// VitaSDK réserve toute cette taille dès le démarrage. Les demandes de 1 Mo et plus n'y sont pas (gros_malloc.cpp) :
+// l'essai 14 en prenait 26,5 Mo au plus, polices comprises. probe_mem_log donne le vrai maximum.
+unsigned int _newlib_heap_size_user = 48 * 1024 * 1024;
 // Le pilote graphique : 64 Mo au plus, pris au fur et à mesure (D49, validé au run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
@@ -101,6 +110,7 @@ extern "C" void probe_log(const char* fmt, ...) {
 // Ce que malloc prend au tas newlib : le maximum, et le premier refus.
 struct _reent;
 static uint32_t g_malloc_pris, g_malloc_max;
+extern "C" uint32_t pk_gros_malloc, pk_gros_malloc_max;  // gros_malloc.cpp
 extern "C" void* __real__sbrk_r(struct _reent*, ptrdiff_t);
 extern "C" void* __wrap__sbrk_r(struct _reent* r, ptrdiff_t n) {  // sous le verrou de malloc
   void* p = __real__sbrk_r(r, n);
@@ -135,9 +145,10 @@ extern "C" void probe_mem_log(const char* step) {
   m.size = sizeof m;
   sceKernelGetFreeMemorySize(&m);
   struct mallinfo mi = mallinfo();
-  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u (%s)",
+  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u, et %.1f en gros blocs, %.1f au plus (%s)",
             m.size_user / 1048576.0, m.size_cdram / 1048576.0, m.size_phycont / 1048576.0, GC_get_heap_size() / 1048576.0,
-            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20, step);
+            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20,
+            pk_gros_malloc / 1048576.0, pk_gros_malloc_max / 1048576.0, step);
 }
 
 #define EXPORT static
@@ -165,6 +176,27 @@ EXPORT void Pomper() {
 #endif
   dn2cpp_sched_pump();
 }
+EXPORT void Pouls() {
+#ifdef __vita__
+  veille_pouls();
+#endif
+}
+// Morcelle le tas de malloc en trous de `ko` Ko, comme host/main.c (essai de fiabilité) ; 0 rend tout.
+EXPORT int32_t Morceler(int32_t ko) {
+  static void* blocs[256];
+  static int n;
+  if (ko <= 0) {
+    for (int i = 0; i < n; i++) free(blocs[i]);
+    n = 0;
+    return 0;
+  }
+#ifdef __vita__
+  while (n < 256 && (blocs[n] = malloc((size_t)ko << 10))) n++;
+  for (int i = 0; i < n; i += 2) { free(blocs[i]); blocs[i] = nullptr; }
+  probe_mem_log("tas morcele expres");
+#endif
+  return n / 2;
+}
 EXPORT double UptimeMs() { return ms(); }
 EXPORT void Log(const char16_t* s, int32_t n) {
   // Le journal est en UTF-8. Une paire de substitution seule devient U+FFFD.
@@ -187,7 +219,7 @@ EXPORT void Log(const char16_t* s, int32_t n) {
 
 #ifdef __vita__
 EXPORT int32_t Hote() { return 1; }
-EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + GC_get_heap_size(); }
+EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + pk_gros_malloc + GC_get_heap_size(); }
 static void lister_modules(const char* quand) {
   SceUID ids[128];
   SceSize n = 128;
@@ -238,7 +270,7 @@ EXPORT void MesurerMemoire(int64_t* v) {
   struct mallinfo mi = mallinfo();
   v[0] = m.size_user >> 10; v[1] = m.size_cdram >> 10; v[2] = m.size_phycont >> 10;
   v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
-  v[5] = mi.uordblks >> 10; v[6] = mi.arena >> 10; v[7] = g_semas; v[8] = g_mutex;
+  v[5] = (mi.uordblks + pk_gros_malloc) >> 10; v[6] = (mi.arena + pk_gros_malloc) >> 10; v[7] = g_semas; v[8] = g_mutex;
 }
 // Ce que fait le pilote pour agrandir un tas, et ce dont sceClibMspaceCreate peut manquer.
 static void essai_tas(const char* quand) {
@@ -371,7 +403,9 @@ static const PinvokeEntry g_pkhote[] = {
     E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("MesurerMemoire", MesurerMemoire), E("UptimeMs", UptimeMs),
     E("Present", Present), E("GpuInit", GpuInit), E("GpuSwap", GpuSwap), E("GpuStats", GpuStats), E("Record", Record),
     E("GpuCopyScreen", GpuCopyScreen), E("InputNext", InputNext), E("KeyboardOpen", KeyboardOpen), E("KeyboardPoll", KeyboardPoll),
-    E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), {nullptr, nullptr}};
+    E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), E("Pouls", Pouls), E("Morceler", Morceler),
+    E("SoundOpen", pkh_sound_open), E("SoundPlay", pkh_sound_play), E("SoundVolume", pkh_sound_volume), E("SoundState", pkh_sound_state),
+    E("SoundPosition", pkh_sound_position), E("SoundSeek", pkh_sound_seek), E("SoundClose", pkh_sound_close), {nullptr, nullptr}};
 
 static void* chercher(const PinvokeEntry* t, const char* nom) {
   for (; t->name; t++)
@@ -524,6 +558,24 @@ int main() {
     probe_log("cpu : %d MHz (demande %s, retour 0x%x)", scePowerGetArmClockFrequency(), mhz, rv);
   }
   setenv("TZ", "UTC", 1);
+  // L'heure de la console, que l'app règle elle-même (Heure.cs, D51), comme host/main.c.
+  SceRtcTick utc, local;
+  int rtc = sceRtcGetCurrentTickUtc(&utc);
+  if (rtc >= 0) rtc = sceRtcConvertUtcToLocalTime(&utc, &local);
+  if (rtc >= 0) {
+    char texte[16];
+    snprintf(texte, sizeof texte, "%d", (int)(((long long)local.tick - (long long)utc.tick) / 60000000));
+    setenv("PKPROBE_DECALAGE_MIN", texte, 0);
+    probe_log("heure : locale = UTC %s minutes", texte);
+    // DateTime.Now de dn2cpp lit l'heure par newlib, pas par TimeZoneInfo : TZ aussi (signe inverse, règle POSIX).
+    int m = atoi(getenv("PKPROBE_DECALAGE_MIN"));
+    char tz[24];
+    snprintf(tz, sizeof tz, "VITA%c%02d:%02d", m < 0 ? '+' : '-', abs(m) / 60, abs(m) % 60);
+    setenv("TZ", tz, 1);
+    tzset();
+  } else {
+    probe_log("heure : ERREUR, decalage illisible (0x%x), l'app reste en UTC", (unsigned)rtc);
+  }
   pthread_t t;
   if (int rc = pthread_create(&t, nullptr, garder_eveille, nullptr)) probe_log("ERREUR : pthread_create de la veille %d", rc);
   pthread_attr_t at;

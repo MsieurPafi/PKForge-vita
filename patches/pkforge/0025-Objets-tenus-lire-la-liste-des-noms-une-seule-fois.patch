@@ -1,0 +1,32 @@
+From c411e3d3e5d629c5eba458fe60ed39c813ad6e56 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 18:50:32 +0000
+Subject: [PATCH] Objets tenus : lire la liste des noms une seule fois
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Elle était refaite pour chaque objet : deux mille fois sur Écarlate, 4,6 s sur la Vita.
+---
+ src/PKForge.App/Views/BoxBrowserPage.cs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/PKForge.App/Views/BoxBrowserPage.cs b/src/PKForge.App/Views/BoxBrowserPage.cs
+index 38dbdac..e79d4de 100644
+--- a/src/PKForge.App/Views/BoxBrowserPage.cs
++++ b/src/PKForge.App/Views/BoxBrowserPage.cs
+@@ -5158,9 +5158,10 @@ public sealed partial class BoxBrowserPage : ContentPage, IPadPagingHandler, IPa
+     private async Task OpenHeldItemPickerAsync(IGameDataService data)
+     {
+         var placeholder = ItemArt.PlaceholderPath();
++        // Read once: the session builds the whole list on each call, and Icon runs for every item.
++        var names = SaveItemNames(data);
+         string? Icon(int id)
+         {
+-            var names = SaveItemNames(data);
+             if ((uint)id >= (uint)names.Count) return placeholder;
+             return ItemArt.Ready(names[id]) ?? placeholder;
+         }
+-- 
+2.43.0
+

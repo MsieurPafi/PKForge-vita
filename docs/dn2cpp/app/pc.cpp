@@ -20,3 +20,5 @@ extern "C" int32_t SystemNative_GetSpaceInfoForMountPoint(const char *p, Espace 
   struct statvfs s; if (statvfs(p, &s)) { *e = {}; return -1; }
   *e = { s.f_frsize * s.f_bfree, s.f_frsize * s.f_bavail, s.f_frsize * s.f_blocks }; return 0;
 }
+#include <cstdlib>
+extern "C" char *SystemNative_MkdTemp(char *modele) { return mkdtemp(modele); }

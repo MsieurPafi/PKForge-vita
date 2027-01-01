@@ -94,4 +94,33 @@ public static unsafe class Native
 
     /// <summary>Méthodes compilées par le JIT depuis le démarrage : chacune coûte quelques ms sur la console.</summary>
     public static int JitCount() => 0;
+
+    /// <summary>Morcelle le tas de la Vita en trous de <paramref name="ko"/> Ko ; 0 rend tout.</summary>
+    [DllImport(H)]
+    public static extern int Morceler(int ko);
+
+    /// <summary>Rien à préparer : il n'y a pas de JIT (D47 ne concerne que Mono).</summary>
+    public static void Chauffer(int quoi) { }
+
+    /// <summary>La boucle de l'écran avance (veille.cpp).</summary>
+    [DllImport(H)]
+    public static extern void Pouls();
+
+    /// <summary>Ouvre un fichier WAV, MP3, FLAC ou Ogg (host/son.c). Négatif : -1 illisible, -2 trop de sons, -3 format inconnu.</summary>
+    public static int SoundOpen(string chemin) { fixed (char* p = chemin) return SoundOpenUtf16(p, chemin.Length); }
+    [DllImport(H, EntryPoint = "SoundOpen")]
+    private static extern int SoundOpenUtf16(char* chemin, int longueur);
+
+    [DllImport(H)]
+    public static extern int SoundPlay(int son, int marche);
+    [DllImport(H)]
+    public static extern void SoundVolume(int son, float volume);
+    [DllImport(H)]
+    public static extern int SoundState(int son);
+    [DllImport(H)]
+    public static extern int SoundPosition(int son);
+    [DllImport(H)]
+    public static extern void SoundSeek(int son, int ms);
+    [DllImport(H)]
+    public static extern void SoundClose(int son);
 }

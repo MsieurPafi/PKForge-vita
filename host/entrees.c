@@ -21,7 +21,7 @@
 
 void probe_log (const char *fmt, ...);
 
-enum { EV_PAD = 1, EV_DOWN = 2, EV_MOVE = 3, EV_UP = 4 };
+enum { EV_PAD = 1, EV_DOWN = 2, EV_MOVE = 3, EV_UP = 4, EV_STICKS = 5 };
 enum { KEY_TEXT = 1, KEY_ENTER = 2, KEY_CLOSED = 4, KEY_SIZE = 8 };
 #define TEXT_MAX 2048
 
@@ -57,21 +57,45 @@ push (int kind, int id, int x, int y)
 	__atomic_store_n (&g_head, head + 1, __ATOMIC_RELEASE);
 }
 
+// -8 à 8, avec une zone morte d'un quart de course.
+static int
+axis (int raw)
+{
+	int v = raw - 128;
+	if (v > -32 && v < 32)
+		return 0;
+	v = v > 0 ? (v - 32) / 11 : (v + 32) / 12;
+	return v > 8 ? 8 : v < -8 ? -8 : v;
+}
+
 static int
 input_thread (SceSize args, void *argp)
 {
 	(void) args;
 	(void) argp;
 	uint32_t buttons = 0;
+	uint32_t sticks = 0;
 	// Un seul doigt : PKForge n'a aucun geste à deux doigts.
 	int finger = -1, fx = 0, fy = 0;
+	sceCtrlSetSamplingMode (SCE_CTRL_MODE_ANALOG);
 	sceTouchSetSamplingState (SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 	for (;;) {
 		SceCtrlData pad;
 		memset (&pad, 0, sizeof (pad));
-		if (sceCtrlPeekBufferPositive (0, &pad, 1) > 0 && pad.buttons != buttons) {
-			buttons = pad.buttons;
-			push (EV_PAD, (int32_t) buttons, 0, 0);
+		if (sceCtrlPeekBufferPositive (0, &pad, 1) > 0) {
+			if (pad.buttons != buttons) {
+				buttons = pad.buttons;
+				push (EV_PAD, (int32_t) buttons, 0, 0);
+			}
+			// 17 crans par axe, 0 au repos : un stick qui tremble ne remplit pas la file.
+			int lx = axis (pad.lx), ly = axis (pad.ly), rx = axis (pad.rx), ry = axis (pad.ry);
+			uint32_t now = (uint32_t) (lx + 8) << 24 | (uint32_t) (ly + 8) << 16 | (uint32_t) (rx + 8) << 8 | (uint32_t) (ry + 8);
+			if (!sticks)
+				sticks = 0x08080808;
+			if (now != sticks) {
+				sticks = now;
+				push (EV_STICKS, 0, lx << 16 | (ly & 0xffff), rx << 16 | (ry & 0xffff));
+			}
 		}
 		SceTouchData touch;
 		memset (&touch, 0, sizeof (touch));

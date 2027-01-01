@@ -1,0 +1,69 @@
+diff --git a/src/PKForge.App/MauiProgram.cs b/src/PKForge.App/MauiProgram.cs
+index 34acd38..359a35b 100644
+--- a/src/PKForge.App/MauiProgram.cs
++++ b/src/PKForge.App/MauiProgram.cs
+@@ -115,7 +115,7 @@ public static class MauiProgram
+         builder.Services.AddSingleton<PokeparkWeatherService>();
+         builder.Services.AddSingleton<CryService>();
+         builder.Services.AddSingleton<IParkOfflineStateStore, PokeparkOfflinePreferencesStore>();
+-        builder.Services.AddSingleton<ParkOfflineJournalService>();
++        builder.Services.AddSingleton(sp => new ParkOfflineJournalService(sp.GetRequiredService<IParkOfflineStateStore>()));
+         builder.Services.AddTransient<PokeparkPage>();
+         builder.Services.AddSingleton<ThemeService>();
+         builder.Services.AddSingleton<GamepadRouter>();
+diff --git a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs b/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
+index 3cab783..5d4d8f3 100644
+--- a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
++++ b/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
+@@ -465,7 +465,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+     /// last-modified time. A null entry records "this file is not a save" so rescans skip
+     /// reading it entirely. It has a file of its own and holds one install's entries only.
+     /// </summary>
+-    private static class ScanCache
++    internal static class ScanCache
+     {
+         // Detection support can expand between releases: a cache of another version or of
+         // another install is dropped, so a newly supported save is always retried once.
+@@ -479,9 +479,9 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+         private static readonly Lock Gate = new();
+         private static bool _dirty;
+ 
+-        private sealed record CacheEntry(long ModifiedTicks, DetectedSave? Save);
++        internal sealed record CacheEntry(long ModifiedTicks, DetectedSave? Save);
+ 
+-        private sealed record CacheFile(int Version, long Install, Dictionary<string, CacheEntry> Entries);
++        internal sealed record CacheFile(int Version, long Install, Dictionary<string, CacheEntry> Entries);
+ 
+         public static bool TryGet(string documentId, long modifiedTicks, out DetectedSave? save)
+         {
+@@ -524,7 +524,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+                 try
+                 {
+                     var temporary = FilePath + ".tmp";
+-                    File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(new CacheFile(Version, InstallEpoch, _entries)));
++                    File.WriteAllText(temporary, PKForge.JsonSerializer.Serialize(new CacheFile(Version, InstallEpoch, _entries)));
+                     File.Move(temporary, FilePath, overwrite: true);
+                     _dirty = false;
+                 }
+@@ -542,7 +542,7 @@ public sealed class AndroidEmulatorScanner(ISaveEngine engine) : IIncrementalEmu
+             try
+             {
+                 if (File.Exists(FilePath)
+-                    && System.Text.Json.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(FilePath)) is { } file
++                    && PKForge.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(FilePath)) is { } file
+                     && file.Version == Version && file.Install == InstallEpoch)
+                     _entries = file.Entries;
+             }
+diff --git a/src/PKForge.App/Services/AppDataTransfer.cs b/src/PKForge.App/Services/AppDataTransfer.cs
+index d1d6364..5b5a15b 100644
+--- a/src/PKForge.App/Services/AppDataTransfer.cs
++++ b/src/PKForge.App/Services/AppDataTransfer.cs
+@@ -99,7 +99,7 @@ public static class AppDataTransfer
+     public static void SetToRelink(IReadOnlyList<WatchedRoot> roots)
+     {
+         if (roots.Count == 0) Preferences.Default.Remove(DataTransfer.RelinkKey);
+-        else Preferences.Default.Set(DataTransfer.RelinkKey, System.Text.Json.JsonSerializer.Serialize(roots.ToList()));
++        else Preferences.Default.Set(DataTransfer.RelinkKey, PKForge.JsonSerializer.Serialize(roots.ToList()));
+     }
+ 
+     /// <summary>Opens a picked archive: copied first, since a zip needs a stream it can seek.</summary>
