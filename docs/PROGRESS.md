@@ -7,6 +7,7 @@
 - **`examen/sequence.sh` :** enchaîne boîtes, épreuve des saves, une heure de gestes depuis l'accueil, puis accueil et Poképark. Essayé seulement contre une fausse Vita.
 - **Saves, sous `qemu-arm` (C++ de 591c509) :** 34 saves, de Rouge à Z-A, même journal et mêmes fichiers que .NET.
 - **Mémoire sur une heure, `qemu-arm`, 110 Mo, fausse Écarlate :** 0 échec, 0 gel, 23 à 25 Mo libres à la fin, mais 4 à 10 Mo perdus par paliers (limite 2) : verdict ECHEC. Les objets vivants ne grandissent pas. Un plafond du tas du GC, dur, souple ou pris au lancement, fait moins bien : `PKDN_TAS_MO=0` pour l'essai.
+- **Ensuite (fork c29d3bc1, `tas.cpp` de 1585693) :** un refus dû au plafond n'ouvre plus les grandes sections aux petits objets. Trois heures sur trois à `E4: OK`, 26 à 30 Mo libres, 0 perdu ; une quatrième, à 100 Mo de tas, est descendue à 22. Le paquet sur le Mac contient cette version, avec `PKDN_TAS_MO=96` ; 0 reste le secours.
 - **À voir sur la console :** mémoire libre réelle avec l'accueil, lignes « E4 vivant », ouverture du parc.
 
 ## 01/01/2027 — dn2cpp : l'app avec le fork au commit ad8e8aac (branche `dn2cpp-accueil`)
