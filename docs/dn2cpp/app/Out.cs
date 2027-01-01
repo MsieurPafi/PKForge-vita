@@ -14,7 +14,7 @@ public static class Out
     public static void Log(string message)
     {
         if (s_mono) Native.Log(message);
-        else Console.WriteLine($"[{s_clock.Elapsed.TotalMilliseconds,9:F1}] {message}");
+        else { Console.WriteLine($"[{s_clock.Elapsed.TotalMilliseconds,9:F1}] {message}"); Console.Out.Flush(); } // sur PC, le journal se lit pendant la partie
     }
 
     /// <summary>Mémoire du processus en octets, ou -1.</summary>

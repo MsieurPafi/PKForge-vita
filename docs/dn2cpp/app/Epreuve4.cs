@@ -306,12 +306,15 @@ public static partial class Programme
             Calme();
             Geste(PadButton.A);
             Calme();
-            // Le Pokédex remplit sa liste plus tard : l'appui tombe dans le vide jusque-là.
+            // Le Pokédex remplit sa liste plus tard, et l'appui tombe dans le vide jusque-là : A, à nouveau, tant que rien n'est créé.
             long t = Stopwatch.GetTimestamp();
-            do { s_dessine = false; Geste(PadButton.A); } while (!s_dessine && Vite.Ms(t) < 60_000);
-            Calme();
-            Geste(PadButton.A);
-            if (!Tourner(() => !s_modele.IsBusy && s_modele.Selected is { IsEmpty: false }, 120_000)) return false;
+            bool cree = false;
+            while (!cree && Vite.Ms(t) < 120_000)
+            {
+                if (!s_modele.IsBusy) Geste(PadButton.A);
+                cree = Tourner(() => !s_modele.IsBusy && s_modele.Selected is { IsEmpty: false }, 1_500);
+            }
+            if (!cree) return false;
             Calme();
             int espece = s_modele.Selected!.Species;
             Geste(PadButton.Start);
@@ -364,6 +367,8 @@ public static partial class Programme
             for (int i = 0; i < 3; i++) Doigt(new(720, 400), new(720, 200));
             Doigt(new(720, 200), new(720, 400));
             Calme();
+            // Toucher une case vide ouvre « Add a Pokémon » : on referme. Le contrôle d'après revérifie que la page a bien repris la main.
+            AuxBoites();
             return true;
         }
 
