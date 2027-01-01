@@ -1,5 +1,14 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : le paquet pkdnapp16 (quinzième essai), prêt mais pas lancé (branche `dn2cpp`)
+
+- **Rien sur console.** La deuxième Vita ne répond plus depuis 1 h 55 UTC (ports et ping), cause inconnue. Il reste trois essais sur les dix de l'examen.
+- **Paquet `pkdnapp16` :** dépôt 5af3f68, C++ de 2957f4a, fork ad8e8aac. L'accueil, la Banque et le Poképark y sont pour la première fois. Eboot lié, relocations vérifiées (`verify: PASS`).
+- **`examen/sequence.sh` :** enchaîne boîtes, épreuve des saves, une heure de gestes depuis l'accueil, puis accueil et Poképark. Essayé seulement contre une fausse Vita.
+- **Saves, sous `qemu-arm` (C++ de 591c509) :** 34 saves, de Rouge à Z-A, même journal et mêmes fichiers que .NET.
+- **Mémoire sur une heure, `qemu-arm`, 110 Mo, fausse Écarlate :** 0 échec, 0 gel, 23 à 25 Mo libres à la fin, mais 4 à 10 Mo perdus par paliers (limite 2) : verdict ECHEC. Les objets vivants ne grandissent pas. Un plafond du tas du GC, dur, souple ou pris au lancement, fait moins bien : `PKDN_TAS_MO=0` pour l'essai.
+- **À voir sur la console :** mémoire libre réelle avec l'accueil, lignes « E4 vivant », ouverture du parc.
+
 ## 01/01/2027 — dn2cpp : l'app avec le fork au commit ad8e8aac (branche `dn2cpp-accueil`)
 
 - **Rien sur console.** `qemu-arm`, app reconvertie avec tout `dn2cpp` à ce jour, dont 4adc5da (une page de boîtes fermée ne garde plus la save).

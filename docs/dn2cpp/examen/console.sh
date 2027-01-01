@@ -41,7 +41,7 @@ case "${1:-}" in
   curl -sS --list-only "$FTP/$D/examen/saves/" 2>/dev/null | tr -d '\r' | while read -r n; do
     case "$n" in .|..|"") ;; *) [ -e "saves/$n" ] || curl -sS "$FTP/" -Q "*DELE $D/examen/saves/$n" -o /dev/null < /dev/null;; esac; done || true
   for s in saves/*; do envoyer "$s" "$D/examen/saves/$(basename "$s")"; done
-  printf 'PKPROBE_CPU_MHZ=444 examen/ --examen' > app.txt; envoyer app.txt "$D/app.txt"
+  printf 'PKPROBE_CPU_MHZ=444 %s examen/ --examen' "${REGLAGES:-PKDN_TAS_MO=0}" > app.txt; envoyer app.txt "$D/app.txt"
   rm -rf vita; mkdir -p vita/sortie
   log "launch PKDN00002 : écran noir, l'app se ferme seule"; commande "launch PKDN00002"
   fini=0
