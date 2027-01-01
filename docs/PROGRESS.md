@@ -1,5 +1,24 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : une heure sur une fausse Écarlate (branche `dn2cpp-endurance`)
+
+- **Rien sur console.** PC et `qemu-arm` seulement, 110 Mo.
+- **Résultat :** partie de l'accueil, quatre heures sur quatre à `E4: OK` avec le réglage retenu (fork c29d3bc1, tas de 96 Mo dont 40 gardés pour les copies de la save) : 30 Mo libres, 0 perdu, 0 échec, 0 gel.
+- **Corrigé dans PKForge (`pkforge-saves.patch`) :** chaque page de boîtes fermée gardait la session de sa save, 14 Mo pour une Écarlate ; moins de copies de la save à chaque modification.
+- **Corrigé dans le fork (c29d3bc1) :** au premier refus dû au plafond, le GC ouvrait pour toujours aux petits objets la place gardée pour les gros. `ConditionalWeakTable` ne fuit plus (ad8e8aac) : une seule session vivante après 4 et 9 minutes, même sans le contournement des pages.
+- **Le tas est pris au lancement (`app/tas.cpp`) :** 96 Mo, dont 40 d'un seul tenant. `PKDN_TAS_MO=0` dans `app.txt` revient au tas qui grandit, sans refaire l'eboot.
+- **Essayé et écarté :** sans plafond (4 et 10 Mo perdus), plafond seul ou pris sans la correction du GC (9 à 23 perdus), tas de 100 Mo (un OK sur deux, 18 Mo libres dans l'autre), 32 Mo gardés avec le fork 1402cc3d (un OK, deux arrêtés avec 6 et 9 perdus), place gardée aux blocs de plus de 1,5 Mo (jusqu'à 19 perdus).
+- **Hypothèse qui reste :** neuf ou dix copies de la save encore tenues en même temps dans un essai, par PKForge ou par de faux pointeurs. Le réglage retenu a donc une marge, pas une garantie.
+- **À lire sur la console :** « vivant », « plafond monte » et « Large sections opened ». La mémoire libre est plate par construction, elle ne montre plus une fuite. Tableau et détail dans `docs/DN2CPP_STUDY.md`.
+
+```
+[3632002.7] E4: OK
+[3632465.6] E4: OK
+[3633299.0] E4: OK
+[3630435.9] E4 derive depuis le repere : libre 0 Ko, tas GC 512 Ko, vivant 4004 Ko, plus haut de malloc 1595 Ko, semaphores 0
+[3630480.5] E4: OK
+```
+
 ## 01/01/2027 — dn2cpp : le paquet pkdnapp16 (quinzième essai), prêt mais pas lancé (branche `dn2cpp`)
 
 - **Rien sur console.** La deuxième Vita ne répond plus depuis 1 h 55 UTC (ports et ping), cause inconnue. Il reste trois essais sur les dix de l'examen.

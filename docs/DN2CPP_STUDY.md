@@ -281,9 +281,41 @@ Ces chiffres sont obtenus avec les deux correctifs ci-dessous. Les saves d'origi
 
 - **Corrigé, déplacer et relâcher en groupe.** dn2cpp refuse `TaskScheduler.FromCurrentSynchronizationContext` : la save était écrite, l'écran pas rafraîchi. Trois appels passés en `await` (`pkforge.patch`). Le troisième, l'aperçu des sets de combat, n'est pas joué par l'épreuve.
 - **Corrigé, l'arène de Radical.** Une demande de 64 Ko entre deux demandes de 2 Mo faisait jeter la fin du bloc de 4 Mo. `app/radical-arene.patch` : 32 Mo pris au lieu de 52,5 pour un tas de 47 Mo. Pas encore vu sur la Vita.
-- **Reste, une fuite dans dn2cpp.** Un moniteur par objet verrouillé, jamais rendu : environ 40 Ko par minute au malloc instrumenté. Skia en garde environ 25 de plus, sans cause trouvée.
-- **Reste, Écarlate.** PKForge recopie la save plusieurs fois à chaque modification (sérialiser, valider, comparer, écrire). .NET passe une minute d'épreuve avec 80 Mo de tas, et n'en finit pas avec 64. Sous dn2cpp, le tas plafonné à 100 Mo suffit, mais avec 25 ramassages de dernier recours en 18 minutes : la marge est mince. Moins de copies dans PKForge serait le vrai remède.
-- **Seuil à trancher.** L'épreuve refuse plus de 2 Mo perdus après la dixième minute, or le GC prend la mémoire par blocs de 4 Mo : un seul bloc suffit à échouer.
+- **Corrigé, une fuite dans dn2cpp.** Un moniteur par objet verrouillé n'était jamais rendu. Fork 329a5dcd.
+
+### Écarlate : ce qui remplissait la mémoire
+
+Le tableau ci-dessus est celui de l'app d'avant l'accueil. Partie de l'accueil (`--accueil --epreuve 60`), l'app s'arrêtait entre la 2e et la 4e minute avec un tas plafonné à 100 ou 110 Mo. `examen/retenue.cpp` relève tous les objets vivants et le chemin qui garde les gros.
+
+- **La cause principale :** chaque page de boîtes fermée gardait la session de sa save, 14 Mo pour une Écarlate : au moins six après 4 minutes. `_wallpaperKey` tenait la session, et la page restait tenue par des liens que .NET sait lâcher. `ConditionalWeakTable` de dn2cpp garde la paire pour toujours quand la valeur pointe vers la clé (signalé au fil de l'outil).
+- **Corrigé dans `pkforge-saves.patch` :** la page fermée lâche la session et ses liens. La file des succès ne garde plus les octets de la save. Objets vivants à 4 minutes : 42 Mo au lieu de 78.
+- **Moins de copies par modification :** la save chiffrée n'est plus recopiée, les deux saves du contrôle de structure sont lues l'une après l'autre, et la copie de secours comme l'écriture évitent un tableau. Sous .NET, une demi-minute d'épreuve passe avec 64 Mo de tas, pas avec 48.
+- **Contrôle :** sous .NET, même journal et mêmes saves avant et après sur 6 saves d'essai, et les 2 215 tests du moteur passent. Sous `qemu-arm`, 34 saves identiques à .NET (thread du portage).
+- **Le GC ramasse plus tôt :** diviseur 10 au lieu de 3 (`app/tas.cpp`, `PKDN_TAS_DIVISEUR`).
+- **Pourquoi la mémoire baissait encore, par paliers de 4 à 16 Mo :** les objets vivants ne grandissent pas pendant l'heure. Mais le GC s'étend dès qu'il manque une place d'un seul tenant pour une copie de la save (3,2 Mo), et il ne rend jamais rien.
+- **Un plafond aggravait le défaut :** au premier refus, le GC ouvrait pour toujours aux petits objets les sections gardées pour les gros. Ils s'installaient entre les copies. Corrigé dans le fork, c29d3bc1.
+- **Le tas est pris au lancement (`app/tas.cpp`) :** `PKDN_TAS_MO`, 96 Mo par défaut, dont `PKDN_TAS_RESERVE`, 40 Mo d'un seul tenant, pour les copies. S'il manque quand même une place, le plafond monte par pas de 4 Mo au lieu d'arrêter l'app. Un bloc refusé au lancement se lit dans le journal : avec 76 Mo au lieu de 96, une Écarlate joue encore, une minute essayée.
+- **À savoir :** la mémoire libre est alors plate par construction. Une fuite se lit dans « vivant » et « plafond monte », pas dans « libre ».
+
+Une heure depuis l'accueil, fausse Écarlate, 110 Mo, `qemu-arm`, diviseur 10 ; 0 échec et 0 gel partout. La limite de l'épreuve (2 Mo perdus après la 10e minute) n'a pas changé. Un essai par ligne sauf mention :
+
+| Réglage | Fork | Libre à 10 min | Libre à la fin | Verdict |
+|---|---|---|---|---|
+| sans plafond | 329a5dcd | 29 Mo | 25 Mo | ECHEC, 4 Mo perdus |
+| sans plafond | ad8e8aac | 33 Mo | 23 Mo | ECHEC, 10 perdus |
+| plafond 92, 32 gardés, rien de pris au lancement | ad8e8aac | 40 Mo | 27 Mo | ECHEC, 12 perdus |
+| plafond 100, 32 gardés, pris au lancement | ad8e8aac | 30 Mo | 21 Mo, arrêté à 39 min | 9 perdus |
+| plafond 96, 32 gardés, pris au lancement | ad8e8aac | 34 Mo | 11 Mo, arrêté à 39 min | 23 perdus |
+| **plafond 96, 40 gardés, pris au lancement (retenu)**, quatre essais | c29d3bc1 | 30 Mo | 30 Mo | **quatre OK**, 0 perdu |
+| plafond 100, 40 gardés, deux essais | c29d3bc1 | 26 Mo | 26 et 18 Mo | un OK, un ECHEC, 8 perdus |
+| plafond 96, 32 gardés, deux essais entiers | c29d3bc1 + patch local de la liste noire | 30 Mo | 30 Mo | OK, OK ; deux autres arrêtés à 29 min sans perte |
+| plafond 96, 32 gardés, trois essais | 1402cc3d | 30 Mo | 30 Mo pour le seul essai entier | un OK ; deux arrêtés à 29 et 43 min, 9 et 6 perdus |
+| le même, place gardée aux blocs de plus de 1,5 Mo (`GC_LARGE_REGIONS`), deux essais | 1402cc3d | 30 Mo | 24 et 11 Mo, arrêtés vers 50 min | 6 et 19 perdus |
+
+- **Second défaut du GC :** il refusait un bloc libre de 4 804 Ko pour une demande de 3 188 Ko, à cause d'une page sur sa liste noire. Corrigé dans le fork, fd60b7ac. Le réglage retenu ne l'a pas : il n'a pas été mesuré ensemble.
+- **Ce qui reste :** même quand la place gardée ne contient que des copies de la save, un essai en a vu neuf ou dix encore tenues après un ramassage complet (1,1 Mo libre sur 32). Deux hypothèses, non départagées : PKForge en garde autant pendant une modification, ou de faux pointeurs les gardent en vie. Le relevé des objets vivants, tas libre, en compte 2 à 6 de la 5e à la 29e minute, sans hausse. Arrêt ici après trois approches ; la mesure sur la Vita dira s'il faut continuer.
+
+Saves et parcours revus avec c29d3bc1 et ce réglage : 6 saves d'essai identiques à .NET, journal compris ; `--accueil --banque` : `ACCUEIL: OK`, Poképark compris.
 
 `qemu-arm` ne montre ni le GPU, ni la CDRAM, ni les objets noyau, ni le malloc de newlib : rien de ceci ne valide l'épreuve.
 
@@ -292,7 +324,7 @@ Ces chiffres sont obtenus avec les deux correctifs ci-dessous. Les saves d'origi
 Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, les adaptations de PkProbe, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
 
 ```
-# https://github.com/MsieurPafi/dn2cpp, branche vita, commit ad8e8aac (contient le patch de Radical et tous nos correctifs), .NET 11
+# https://github.com/MsieurPafi/dn2cpp, branche vita, commit c29d3bc1 (contient le patch de Radical et tous nos correctifs), .NET 11
 dotnet dn2cpp.dll PkProbe.dll -r PKHeX.Core.dll -r PKForge.Engine.dll -r PKForge.Domain.dll \
   -r PKHeX.Core.AutoMod.dll --auto-ref -o gen
 # Vita : même commande avec la CoreLib win-x64 de .NET 11 (Radical imite kernel32 et ntdll). À remplacer
