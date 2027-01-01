@@ -14,6 +14,7 @@
 void dn2cpp_sched_pump();
 void tas_regler();
 void tas_alerte(const char* message);
+void tas_pouls();
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
 
 extern "C" {
@@ -178,6 +179,7 @@ EXPORT void Pomper() {
   veille_pouls();
 #endif
   dn2cpp_sched_pump();
+  tas_pouls();
 }
 EXPORT void Pouls() {
 #ifdef __vita__
