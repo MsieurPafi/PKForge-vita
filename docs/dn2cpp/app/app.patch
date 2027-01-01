@@ -1,6 +1,18 @@
-diff -ru a/managed/PkForgeApp/Hote/Accueil.cs b/managed/PkForgeApp/Hote/Accueil.cs
---- a/managed/PkForgeApp/Hote/Accueil.cs	2027-01-01 00:36:13.238942665 +0000
-+++ b/managed/PkForgeApp/Hote/Accueil.cs	2027-01-01 00:36:13.270605618 +0000
+diff -ruN a/managed/PkForgeApp/Dossiers.cs b/managed/PkForgeApp/Dossiers.cs
+--- a/managed/PkForgeApp/Dossiers.cs	2027-01-01 02:05:26.947596824 +0000
++++ b/managed/PkForgeApp/Dossiers.cs	2027-01-01 02:05:26.971846495 +0000
+@@ -74,7 +74,7 @@
+         public ValueTask WriteAtomicallyAsync(string documentId, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
+         {
+             var sortie = Coffre.Sortie(documentId);
+-            File.WriteAllBytes(sortie + ".part", bytes.ToArray());
++            File.WriteAllBytes(sortie + ".part", bytes.Span);
+             Coffre.Garder(documentId, sortie);
+             File.Move(sortie + ".part", sortie, overwrite: true);
+             PkProbe.Out.Log($"save ecrite dans {Path.GetFileName(sortie)} ({bytes.Length} octets), original intact");
+diff -ruN a/managed/PkForgeApp/Hote/Accueil.cs b/managed/PkForgeApp/Hote/Accueil.cs
+--- a/managed/PkForgeApp/Hote/Accueil.cs	2027-01-01 02:05:26.945788194 +0000
++++ b/managed/PkForgeApp/Hote/Accueil.cs	2027-01-01 02:05:26.989987546 +0000
 @@ -29,6 +29,7 @@
              Preferences.Default.Set(CleRelie, true);
          }
@@ -9,9 +21,19 @@ diff -ru a/managed/PkForgeApp/Hote/Accueil.cs b/managed/PkForgeApp/Hote/Accueil.
          long t = Stopwatch.GetTimestamp();
          var fenetre = (Window)((IApplication)app).CreateWindow(null);
          void Montrer()
-diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Programme.cs
---- a/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 00:36:13.238450487 +0000
-+++ b/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 00:36:18.726839586 +0000
+@@ -59,6 +60,9 @@
+         // La vraie app : ni parcours de test, ni fermeture au bout de dix minutes.
+         if (args.Contains("--jouer")) { Libre(double.PositiveInfinity); return 0; }
+         Ecran.Capturer("accueil-1.png");
++        // --epreuve <minutes> : l'épreuve 4 de l'examen, depuis l'accueil (Epreuve4.cs).
++        int e4 = Array.IndexOf(args, "--epreuve");
++        if (e4 >= 0) return EpreuveAccueil(services, modele, double.Parse(args[e4 + 1], System.Globalization.CultureInfo.InvariantCulture));
+         if (args.Contains("--pages-gardees"))
+         {
+             bool bon = EssaiPages.Lancer(services, contexte, tache => Attendre(() => tache.IsCompleted, 60_000));
+diff -ruN a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Programme.cs
+--- a/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 02:05:26.945725849 +0000
++++ b/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 02:05:26.971483735 +0000
 @@ -36,8 +36,9 @@
  
      public static int Main(string[] args)
@@ -107,9 +129,9 @@ diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Progra
          action.Sort();
          if (PkProbe.Out.OnMono) PkProbe.Native.GpuStats(reponse.Count + suite.Count); // appels GL et mémoire libre
          PkProbe.Out.Log($"{nom} x{fois} : bouton a l'ecran {action[action.Count / 2]:F1} ms (pire {action[^1]:F1})");
-diff -ru a/managed/PkForgeApp/Plateforme.cs b/managed/PkForgeApp/Plateforme.cs
---- a/managed/PkForgeApp/Plateforme.cs	2027-01-01 00:36:13.242140767 +0000
-+++ b/managed/PkForgeApp/Plateforme.cs	2027-01-01 00:58:46.611352289 +0000
+diff -ruN a/managed/PkForgeApp/Plateforme.cs b/managed/PkForgeApp/Plateforme.cs
+--- a/managed/PkForgeApp/Plateforme.cs	2027-01-01 02:05:26.946414700 +0000
++++ b/managed/PkForgeApp/Plateforme.cs	2027-01-01 02:05:26.971635961 +0000
 @@ -31,6 +31,7 @@
      /// <summary>Exécute ce qui était en file au début de l'appel (pas ce qui s'y ajoute).</summary>
      public static int Vider()
@@ -127,9 +149,9 @@ diff -ru a/managed/PkForgeApp/Plateforme.cs b/managed/PkForgeApp/Plateforme.cs
              }
          }
      }
-diff -ru a/managed/PkForgeApp/Sons.cs b/managed/PkForgeApp/Sons.cs
---- a/managed/PkForgeApp/Sons.cs	2027-01-01 00:36:13.248975344 +0000
-+++ b/managed/PkForgeApp/Sons.cs	2027-01-01 00:36:13.270949331 +0000
+diff -ruN a/managed/PkForgeApp/Sons.cs b/managed/PkForgeApp/Sons.cs
+--- a/managed/PkForgeApp/Sons.cs	2027-01-01 02:05:26.947626771 +0000
++++ b/managed/PkForgeApp/Sons.cs	2027-01-01 02:05:26.971726190 +0000
 @@ -60,7 +60,7 @@
  
          public void Prepare()
@@ -139,15 +161,3 @@ diff -ru a/managed/PkForgeApp/Sons.cs b/managed/PkForgeApp/Sons.cs
              if (_son < 0)
                  throw new IOException($"{Path.GetFileName(_chemin)}: " + _son switch
                  {
-diff -ru a/managed/PkForgeApp/Dossiers.cs b/managed/PkForgeApp/Dossiers.cs
---- a/managed/PkForgeApp/Dossiers.cs	2027-01-01 01:52:10.900024811 +0000
-+++ b/managed/PkForgeApp/Dossiers.cs	2027-01-01 01:52:10.901883522 +0000
-@@ -74,7 +74,7 @@
-         public ValueTask WriteAtomicallyAsync(string documentId, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
-         {
-             var sortie = Coffre.Sortie(documentId);
--            File.WriteAllBytes(sortie + ".part", bytes.ToArray());
-+            File.WriteAllBytes(sortie + ".part", bytes.Span);
-             Coffre.Garder(documentId, sortie);
-             File.Move(sortie + ".part", sortie, overwrite: true);
-             PkProbe.Out.Log($"save ecrite dans {Path.GetFileName(sortie)} ({bytes.Length} octets), original intact");

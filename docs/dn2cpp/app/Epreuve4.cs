@@ -1,4 +1,5 @@
 // Épreuve 4 de l'examen de dn2cpp : la durée. PkForgeApp <save> [--pk3 box1.pk3] --epreuve <minutes>
+//   ou PkForgeApp --accueil --epreuve <minutes> : la plus grosse save de saves/, ouverte depuis l’accueil.
 //
 // Des gestes tirés au sort (graine fixe) pendant toute la durée, comme une longue partie : boîtes, fenêtres, sac,
 // déplacements, éditions, créations, évolutions, tactile, pauses, save rouverte. Après chaque action, le résultat est
@@ -8,6 +9,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using PKForge.App.Services;
 using PKForge.App.ViewModels;
+using PKForge.App.Views;
 using PKForge.Domain;
 using SkiaSharp;
 
@@ -26,7 +28,8 @@ public static partial class Programme
         private static readonly PadButton[] Croix = [PadButton.Up, PadButton.Down, PadButton.Left, PadButton.Right];
         private static readonly Dictionary<string, (int Fois, int Echecs, double Pire)> Actions = [];
         private static BoxBrowserViewModel s_modele = null!;
-        private static int s_gestes, s_gels, s_echecs, s_captures, s_lents;
+        public static Func<bool>? Rouverture; // EpreuveAccueil
+        private static int s_retours, s_gestes, s_gels, s_echecs, s_captures, s_lents;
         private static double s_pire;
         private static string s_ou = "", s_pireOu = "";
         private static bool s_dessine;
@@ -121,7 +124,7 @@ public static partial class Programme
         private static void Minute(int minute, int tours)
         {
             PkProbe.Out.Log($"E4 minute {minute} : {tours} tours, {s_gestes} gestes ; {Mesurer()} ; minimum libre {(s_libreMin == long.MaxValue ? -1 : s_libreMin)} Ko ; " +
-                $"GC {GC.CollectionCount(0)} ramassages ; pire geste {s_pire:F0} ms ({s_pireOu}) ; {s_echecs} echecs, {s_gels} gels, {Garde.Erreurs} erreurs");
+                $"GC {GC.CollectionCount(0)} ramassages ; pire geste {s_pire:F0} ms ({s_pireOu}) ; {s_echecs} echecs, {s_gels} gels, {Garde.Erreurs} erreurs, {s_retours} retours par l'accueil");
             s_pire = 0;
             if (PkProbe.Out.OnMono && minute % 5 == 0) PkProbe.Native.GpuStats(1); // l'essai des objets noyau de hote.cpp
         }
@@ -196,6 +199,14 @@ public static partial class Programme
         {
             for (int essai = 0; essai < 8; essai++)
             {
+                // Un B de trop aux boîtes ramène à l'accueil : le joueur rouvre la save. Ce n'est pas une fenêtre oubliée.
+                if (Rouverture is not null && Devant is HomePage)
+                {
+                    s_retours++;
+                    if (!Rouverture()) return false;
+                    essai = 0;
+                    Calme();
+                }
                 if (s_modele.CarrySource is not null) s_modele.CancelCarry();
                 s_modele.JumpTo(Math.Max(0, s_modele.BoxIndex), 0);
                 Geste(PadButton.Right, 40);
@@ -326,12 +337,12 @@ public static partial class Programme
             Geste(PadButton.A);
             bool evolue = Tourner(() => !s_modele.IsBusy && s_modele.Selected is { IsEmpty: false } p && p.Species != espece, 60_000);
             Calme();
-            if (!evolue || Occupees() != avant + 1) return false;
+            if (!evolue || Occupees() != avant + 1) { PkProbe.Out.Log($"E4 creer : evolue {evolue}, {Occupees()} Pokemon au lieu de {avant + 1}"); return false; }
             // Marqué et déplacé en groupe, quand il reste une autre case libre.
             var ou = vide;
             if (Case(false) is { } libre)
             {
-                if (!s_modele.ToggleMark(vide.Slot)) return false;
+                if (!s_modele.ToggleMark(vide.Slot)) { PkProbe.Out.Log("E4 creer : case pas marquee"); return false; }
                 var deplace = s_modele.BulkMoveAsync(new SlotRef(libre.Box, libre.Slot));
                 if (!Tourner(() => deplace.IsCompleted, 60_000)) return false;
                 Calme();
@@ -409,12 +420,39 @@ public static partial class Programme
         private static bool Rouvrir()
         {
             int avant = Occupees();
-            s_modele.OpenSaveCommand.Execute(null);
-            bool fait = Fini() && s_modele.Save is not null;
+            bool fait = true;
+            if (Rouverture is { } parAccueil) fait = parAccueil(); else s_modele.OpenSaveCommand.Execute(null);
+            fait = Fini() && fait && s_modele.Save is not null;
             Calme();
             return fait && Occupees() == avant;
         }
 
         private static string Empreinte(string chemin) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(chemin)))[..16];
+    }
+    /// <summary>« --accueil --epreuve 60 » : la même heure en passant par l'accueil, dont les pages restent en mémoire. Joue la
+    /// plus grosse save de l'étagère ; « rouvrir » revient à l'accueil et la rouvre.</summary>
+    private static int EpreuveAccueil(IServiceProvider services, SavePickerViewModel etagere, double minutes)
+    {
+        for (int i = 0; i < 20 && etagere.ShowWizard; i++) { Jouer("bienvenue", 1, i == 0 ? PadButton.A : PadButton.B); Calmer("bienvenue", 5_000); }
+        Pages();
+        var save = etagere.Saves.Where(s => !Coffre.EstSortie(s.DocumentId)).MaxBy(s => new FileInfo(s.DocumentId).Length);
+        if (save is null) { PkProbe.Out.Log("E4: ECHEC, aucune save sur l'etagere"); return 1; }
+        PkProbe.Out.Log($"E4 save {save.FileName}, ouverte depuis l'accueil");
+        File.Delete(Coffre.Sortie(save.DocumentId)); // une copie de travail d'un essai d'avant
+        bool Ouvrir()
+        {
+            var ouvrir = (Task)typeof(HomePage).GetMethod("OpenSaveAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(DetectedSave)])!.Invoke(Devant, [save])!;
+            for (int i = 0; i < 12 && !Attendre(() => Devant is BoxBrowserPage || ouvrir.IsCompleted, 5_000); i++) { if (ALaManette is not HomePage) Jouer("repondre A", 1, PadButton.A); }
+            Calmer("boites", 30_000);
+            return Devant is BoxBrowserPage;
+        }
+        if (!Ouvrir()) { PkProbe.Out.Log($"E4: ECHEC, save pas ouverte ({etagere.Status})"); return 1; }
+        Explorateur.Chemin = save.DocumentId;
+        Epreuve4.Rouverture = () =>
+        {
+            for (int i = 0; i < 12 && Devant is not HomePage; i++) { Jouer("retour", 1, PadButton.B); Calmer("retour", 3_000); }
+            return Devant is HomePage && Ouvrir();
+        };
+        return Epreuve4.Jouer(services.GetRequiredService<BoxBrowserViewModel>(), minutes) ? 0 : 1;
     }
 }
