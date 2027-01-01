@@ -1,5 +1,26 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : le Poképark allégé (branche `dn2cpp-accueil`)
+
+- **Rien sur console.** PC et `qemu-arm` seulement.
+- **Ce qui pesait à l'ouverture :** quatre copies du décor de 5,5 Mo (le sol et les objets, sans et avec la lumière du jour), une cinquième faite par Skia en dessinant une image encore modifiable, et `Showdown/icons.png` (7,9 Mo). C'est le même code que la v1. Sous Mono la planche d'icônes n'est retenue que tant qu'on s'en sert ; sous dn2cpp elle ne partait jamais.
+- **Corrigé dans `pkforge-parc.patch` :**
+  - le décor n'a qu'une centaine de couleurs : il est gardé en un octet par pixel, et la lumière ne teinte que ses couleurs ;
+  - les trois couches sont lues l'une après l'autre, sans copie ; plus de limite franchissable en silence : au-delà de 256 couleurs, une erreur ;
+  - la planche d'icônes est rendue en entrant au parc, et relue au besoin (elle réapparaît alors avec un léger retard) ;
+  - l'image d'un sprite évincé du cache est lâchée. dn2cpp garde les valeurs d'une `ConditionalWeakTable` après la mort de la clé : signalé au fil du fork.
+- **À l'écran :** objets identiques au pixel dans dix lumières ; sol à 1/255 près dans les ombres. 344 tests du parc passent.
+- **Mémoire, parcours `--accueil --banque` :** malloc 37 à 40 Mo au plus (64 avant), dont 6 de surfaces d'écran qui n'existent pas sur la Vita ; tas du GC 78 Mo (89 avant) à 110 Mo de budget, 73 à 84, sans bloc refusé.
+- **Scénario des boîtes :** il attend l'évolution avant de la juger. `R1: OK` sous .NET et sous `qemu-arm`.
+- **Saves :** 5 saves (générations 7 et 8) rejouées, identiques à .NET.
+- **Reste à l'écran de test :** une fois sur deux sous `qemu-arm`, `GameIdentityArt.Paint` échoue au premier dessin ; vu avant ce changement, propre à la bibliothèque Skia de Linux ARM.
+
+```
+[  80450.2] ACCUEIL: OK
+malloc : 36613 Ko utilises au plus, 37788 Ko pris
+[  69032.9] R1: OK
+```
+
 ## 01/01/2027 — dn2cpp : épreuve de durée préparée sur PC (branche `dn2cpp-endurance`)
 
 - **Fait :** scénario automatique d'une heure (`docs/dn2cpp/app/Epreuve4.cs`), joué sous `qemu-arm` avec 110 Mo, sur l'app d'avant l'accueil. Rien sur la Vita.

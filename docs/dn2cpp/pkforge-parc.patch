@@ -1,0 +1,422 @@
+diff --git a/src/PKForge.App/Services/SpriteImages.cs b/src/PKForge.App/Services/SpriteImages.cs
+index a7238a9..9eecb23 100644
+--- a/src/PKForge.App/Services/SpriteImages.cs
++++ b/src/PKForge.App/Services/SpriteImages.cs
+@@ -12,14 +12,27 @@ namespace PKForge.App.Services;
+ /// </summary>
+ internal static class SpriteImages
+ {
+-    private static readonly ConditionalWeakTable<SKBitmap, SKImage> Images = new();
++    // The table keeps a holder and not the image itself: compiled by dn2cpp, it holds on to its
++    // values after their keys are gone, and the image owns the pixels.
++    private sealed class Holder { public SKImage? Image; }
++
++    private static readonly ConditionalWeakTable<SKBitmap, Holder> Images = new();
+ 
+     /// <summary>The image of <paramref name="bitmap"/>. It belongs to the cache: never dispose it.</summary>
+-    public static SKImage Of(SKBitmap bitmap) => Images.GetValue(bitmap, static source =>
++    public static SKImage Of(SKBitmap bitmap)
+     {
++        var holder = Images.GetValue(bitmap, static _ => new Holder());
++        if (holder.Image is { } made) return made;
+         // Nobody writes to a decoded sprite again: once immutable, the image shares its pixels
+         // instead of copying them (eight megabytes saved for the icon sheet alone).
+-        source.SetImmutable();
+-        return SKImage.FromBitmap(source);
+-    });
++        bitmap.SetImmutable();
++        return holder.Image = SKImage.FromBitmap(bitmap);
++    }
++
++    /// <summary>Lets go of a bitmap's image when the bitmap leaves its cache. Whoever still draws
++    /// it keeps it alive.</summary>
++    public static void Forget(SKBitmap bitmap)
++    {
++        if (Images.TryGetValue(bitmap, out var holder)) holder.Image = null;
++    }
+ }
+diff --git a/src/PKForge.App/Services/SpriteService.cs b/src/PKForge.App/Services/SpriteService.cs
+index 611be88..4940c27 100644
+--- a/src/PKForge.App/Services/SpriteService.cs
++++ b/src/PKForge.App/Services/SpriteService.cs
+@@ -83,6 +83,10 @@ public interface ISpriteService
+     /// </summary>
+     bool TryGetShowdownIcon(SpriteLook look, Action onLoaded, out SKBitmap? sheet, out SKRectI cell);
+ 
++    /// <summary>Lets go of Showdown's icon sheet, eight megabytes decoded; the next icon asked for
++    /// loads it again. Whoever still draws from it keeps it alive.</summary>
++    void ReleaseIconSheet();
++
+     /// <summary>Forgets which looks had no add-on icon, after an add-on was downloaded.</summary>
+     void ForgetAddOnLookups();
+ 
+@@ -397,7 +401,11 @@ public sealed class SpriteService : ISpriteService
+     /// the UI thread: disposing there, between paints, can never pull pixels out from under a
+     /// draw in progress (disposing on this background thread could).
+     /// </summary>
+-    private static void DisposeAfterPaint(SKBitmap bitmap) => MainThread.BeginInvokeOnMainThread(bitmap.Dispose);
++    private static void DisposeAfterPaint(SKBitmap bitmap) => MainThread.BeginInvokeOnMainThread(() =>
++    {
++        SpriteImages.Forget(bitmap);
++        bitmap.Dispose();
++    });
+ 
+     // Which add-on file a look resolves to (null: none), found once per look: a box repaints
+     // every frame while it animates, and probing the disk each time would be wasteful.
+@@ -520,6 +528,15 @@ public sealed class SpriteService : ISpriteService
+     private bool _iconSheetLoading, _iconSheetMissing;
+     private readonly List<Action> _iconSheetWaiters = [];
+ 
++    public void ReleaseIconSheet()
++    {
++        lock (_gate)
++        {
++            if (_iconSheet is not null) SpriteImages.Forget(_iconSheet);
++            _iconSheet = null;
++        }
++    }
++
+     public bool TryGetShowdownIcon(SpriteLook look, Action onLoaded, out SKBitmap? sheet, out SKRectI cell)
+     {
+         sheet = null;
+@@ -551,6 +568,7 @@ public sealed class SpriteService : ISpriteService
+             lock (_gate)
+             {
+                 _iconSheet = bitmap;
++                _iconSheetLoading = false;
+                 _iconSheetMissing = bitmap is null; // unreadable: PKHeX's icons from then on
+                 waiting = [.. _iconSheetWaiters.Distinct()];
+                 _iconSheetWaiters.Clear();
+diff --git a/src/PKForge.App/Views/PokeparkMapArt.cs b/src/PKForge.App/Views/PokeparkMapArt.cs
+index bb5fefc..1d2a5e7 100644
+--- a/src/PKForge.App/Views/PokeparkMapArt.cs
++++ b/src/PKForge.App/Views/PokeparkMapArt.cs
+@@ -7,13 +7,7 @@ namespace PKForge.App.Views;
+ /// <summary>Loads a park map's layers from the app package: ground, objects and the objects' depth.</summary>
+ public static class PokeparkMapArt
+ {
+-    public static async Task<ParkArt> LoadAsync(ParkMap map)
+-    {
+-        var ground = await DecodeAsync(map, "ground.png").ConfigureAwait(false);
+-        var objects = await DecodeAsync(map, "objects.png").ConfigureAwait(false);
+-        var depth = await DecodeAsync(map, "depth.png").ConfigureAwait(false);
+-        return await Task.Run(() => ParkArt.Cut(ground, objects, depth)).ConfigureAwait(false);
+-    }
++    public static Task<ParkArt> LoadAsync(ParkMap map) => Task.Run(() => ParkArt.LoadAsync(file => DecodeAsync(map, file)));
+ 
+     private static async Task<SKBitmap> DecodeAsync(ParkMap map, string file)
+     {
+@@ -21,9 +15,11 @@ public static class PokeparkMapArt
+         await using var stream = await FileSystem.OpenAppPackageFileAsync(path).ConfigureAwait(false);
+         await using var buffer = new MemoryStream();
+         await stream.CopyToAsync(buffer).ConfigureAwait(false);
+-        var bitmap = SKBitmap.Decode(buffer.ToArray()) ?? throw new InvalidDataException($"Invalid Poképark art: {path}");
+-        if (bitmap.Width == map.Width && bitmap.Height == map.Height) return bitmap;
+-        bitmap.Dispose();
+-        throw new InvalidDataException($"{path} does not match the {map.Width}×{map.Height} map.");
++        var bytes = buffer.ToArray();
++        var size = SKBitmap.DecodeBounds(bytes);
++        if (size.Width != map.Width || size.Height != map.Height) throw new InvalidDataException($"{path} does not match the {map.Width}×{map.Height} map.");
++        // In the order ParkArt reads, so nothing converts a second copy.
++        return SKBitmap.Decode(bytes, new SKImageInfo(map.Width, map.Height, SKColorType.Rgba8888, SKAlphaType.Premul))
++            ?? throw new InvalidDataException($"Invalid Poképark art: {path}");
+     }
+ }
+diff --git a/src/PKForge.App/Views/PokeparkScene.cs b/src/PKForge.App/Views/PokeparkScene.cs
+index 7eeae4b..769fb8e 100644
+--- a/src/PKForge.App/Views/PokeparkScene.cs
++++ b/src/PKForge.App/Views/PokeparkScene.cs
+@@ -112,6 +112,8 @@ public sealed class PokeparkScene(ISpriteService sprites, PokeparkSpriteService
+             if (_art is not null) return;
+             load = _artLoad ??= new Lazy<Task>(async () =>
+             {
++                // The park is the heaviest screen and draws nothing from the box icons' sheet.
++                sprites.ReleaseIconSheet();
+                 // The ways across the park for walkers and swimmers are worked out here, off the
+                 // screen's thread, not on the first frame.
+                 var routes = Task.Run(() =>
+diff --git a/src/PKForge.Chrome/ParkPaint.cs b/src/PKForge.Chrome/ParkPaint.cs
+index b9d130c..18868b6 100644
+--- a/src/PKForge.Chrome/ParkPaint.cs
++++ b/src/PKForge.Chrome/ParkPaint.cs
+@@ -16,77 +16,131 @@ public sealed class ParkArt
+         public int Height => Source.Height;
+     }
+ 
+-    public required SKBitmap Ground { get; init; }
+-    public required IReadOnlyList<Piece> Pieces { get; init; }
++    /// <summary>A layer as one byte per pixel and its colours: the art is pixel art, with a hundred
++    /// colours or so, and takes a quarter of a bitmap's memory.</summary>
++    private sealed class Layer(int width, int height)
++    {
++        public readonly byte[] Pixels = new byte[width * height];
++        private readonly Dictionary<int, byte> _places = new() { [0] = 0 };
++        private readonly List<int> _colours = [0];
++        private int _last;
++        private byte _lastPlace;
++
++        /// <summary>The colour's number. The maps' art must stay within 256 colours a layer.</summary>
++        public byte Number(int colour)
++        {
++            if (colour == _last) return _lastPlace;
++            if (!_places.TryGetValue(colour, out var place))
++            {
++                if (_colours.Count == 256) throw new InvalidDataException("A park layer has more than 256 colours.");
++                _places[colour] = place = (byte)_colours.Count;
++                _colours.Add(colour);
++            }
++            _last = colour;
++            return _lastPlace = place;
++        }
++
++        /// <summary>The layer in the day's light. Only its colours are tinted, by Skia.</summary>
++        public SKBitmap Lit(SKColor light)
++        {
++            var colours = new int[256];
++            _colours.CopyTo(colours);
++            if (light != SKColors.White)
++            {
++                using var plain = new SKBitmap(new SKImageInfo(256, 1, SKColorType.Rgba8888, SKAlphaType.Premul));
++                using var tinted = new SKBitmap(plain.Info);
++                Marshal.Copy(colours, 0, plain.GetPixels(), 256);
++                plain.SetImmutable();
++                using var filter = SKColorFilter.CreateBlendMode(light, SKBlendMode.Modulate);
++                using var paint = new SKPaint { IsAntialias = false, ColorFilter = filter };
++                using (var canvas = new SKCanvas(tinted))
++                {
++                    canvas.Clear(SKColors.Transparent);
++                    canvas.DrawBitmap(plain, 0, 0, paint);
++                }
++                Marshal.Copy(tinted.GetPixels(), colours, 0, 256);
++            }
++            var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
++            var line = new int[width];
++            var target = bitmap.GetPixels();
++            for (var y = 0; y < height; y++)
++            {
++                var row = Pixels.AsSpan(y * width, width);
++                for (var x = 0; x < line.Length; x++) line[x] = colours[row[x]];
++                Marshal.Copy(line, 0, target + y * bitmap.RowBytes, width);
++            }
++            // Drawing a bitmap that can still change copies all of it first: 5.5 MB a frame for the ground.
++            bitmap.NotifyPixelsChanged();
++            bitmap.SetImmutable();
++            return bitmap;
++        }
++    }
+ 
++    private readonly Layer _ground, _sheet;
++    private readonly (SKRectI Source, int Left, int Top, int Base)[] _pieces;
+     private (SKColor Light, SKBitmap Ground, Piece[] Pieces)? _lit;
+ 
++    private ParkArt(Layer ground, Layer sheet, (SKRectI, int, int, int)[] pieces) => (_ground, _sheet, _pieces) = (ground, sheet, pieces);
++
+     /// <summary>The art in the day's light, drawn once per light: the ground with its shadows, and
+     /// every piece, already tinted, so a frame only copies pixels.</summary>
+     public (SKBitmap Ground, IReadOnlyList<Piece> Pieces) LitBy(SKColor light)
+     {
+-        // Plain daylight changes nothing: the art itself, not a second copy of the whole map.
+-        if (light == SKColors.White) return (Ground, Pieces);
+         if (_lit is { } cached && cached.Light == light) return (cached.Ground, cached.Pieces);
+-        using var filter = SKColorFilter.CreateBlendMode(light, SKBlendMode.Modulate);
+-        using var paint = new SKPaint { IsAntialias = false, ColorFilter = filter };
+-        SKBitmap Tint(SKBitmap source)
+-        {
+-            var bitmap = new SKBitmap(new SKImageInfo(source.Width, source.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+-            using var canvas = new SKCanvas(bitmap);
+-            canvas.Clear(SKColors.Transparent);
+-            canvas.DrawBitmap(source, 0, 0, paint);
+-            bitmap.SetImmutable();
+-            return bitmap;
+-        }
+-        var ground = Tint(Ground);
+-        var sheet = Pieces.Count > 0 ? Tint(Pieces[0].Bitmap) : null;
+-        var pieces = Pieces.Select(p => p with { Bitmap = sheet! }).ToArray();
+         if (_lit is { } old)
+         {
++            // Before the new ones: the map is never in memory twice.
++            _lit = null;
+             old.Ground.Dispose();
+             if (old.Pieces.Length > 0) old.Pieces[0].Bitmap.Dispose();
+         }
++        var ground = _ground.Lit(light);
++        var sheet = _pieces.Length > 0 ? _sheet.Lit(light) : null;
++        var pieces = _pieces.Select(p => new Piece(sheet!, p.Source, p.Left, p.Top, p.Base)).ToArray();
+         _lit = (light, ground, pieces);
+         return (ground, pieces);
+     }
+ 
+-    /// <summary>Takes ownership of the layers, which must have the same size. depth holds every
+-    /// solid pixel's base (red: high byte, green: low byte); without it each touching group of
+-    /// solid pixels is one piece.</summary>
+-    public static ParkArt Cut(SKBitmap ground, SKBitmap objects, SKBitmap? depth = null)
++    /// <summary>Reads the layers one by one, 5.5 MB each once decoded, and lets each go before the
++    /// next where it can. They must have the same size and be Rgba8888, premultiplied. depth holds every
++    /// solid pixel's base (red: high byte, green: low byte).</summary>
++    public static async Task<ParkArt> LoadAsync(Func<string, Task<SKBitmap>> decode)
+     {
+-        if (ground.Width != objects.Width || ground.Height != objects.Height)
+-            throw new ArgumentException("The ground and objects layers differ in size.", nameof(objects));
+-        if (depth is not null && (depth.Width != ground.Width || depth.Height != ground.Height))
+-            throw new ArgumentException("The depth map differs in size from the ground.", nameof(depth));
+-        // The layers are 5.5 MB each: read in place and let go one by one, so opening the park
+-        // never holds several copies of the map at once.
+-        int width = objects.Width, height = objects.Height;
+-        int[]? bases = null;
+-        if (depth is not null)
++        ushort[] bases;
++        using (var depth = await decode("depth.png").ConfigureAwait(false)) bases = Bases(depth);
++        using var objects = await decode("objects.png").ConfigureAwait(false);
++        var (sheet, pieces) = Cut(objects, bases);
++        using var ground = await decode("ground.png").ConfigureAwait(false);
++        return new(Shaded(ground, objects), sheet, pieces);
++    }
++
++    private static ushort[] Bases(SKBitmap depth)
++    {
++        int width = depth.Width, height = depth.Height;
++        var bases = new ushort[width * height];
++        var pixels = depth.GetPixelSpan();
++        for (var y = 0; y < height; y++)
+         {
+-            depth = AsRgba(depth);
+-            bases = new int[width * height];
+-            var d = depth.GetPixelSpan();
+-            var depthStride = depth.RowBytes;
+-            for (var y = 0; y < height; y++)
+-            {
+-                var row = d.Slice(y * depthStride, width * 4);
+-                var into = bases.AsSpan(y * width, width);
+-                for (var x = 0; x < into.Length; x++) into[x] = row[x * 4] << 8 | row[x * 4 + 1];
+-            }
+-            depth.Dispose();
++            var row = pixels.Slice(y * depth.RowBytes, width * 4);
++            var into = bases.AsSpan(y * width, width);
++            for (var x = 0; x < into.Length; x++) into[x] = (ushort)(row[x * 4] << 8 | row[x * 4 + 1]);
+         }
+-        objects = AsRgba(objects);
+-        var stride = objects.RowBytes;
++        return bases;
++    }
++
++    // Takes the solid pixels out of the objects layer: what is left there is the shadows.
++    private static (Layer Sheet, (SKRectI, int, int, int)[] Pieces) Cut(SKBitmap objects, ushort[] bases)
++    {
++        int width = objects.Width, height = objects.Height;
++        if (bases.Length != width * height) throw new ArgumentException("The objects and depth layers differ in size.", nameof(bases));
+         var alpha = new byte[width * height];
+-        var solid = objects.GetPixelSpan();
++        var line = new int[width];
++        var source = objects.GetPixels();
+         for (var y = 0; y < height; y++)
+         {
+-            var row = solid.Slice(y * stride, width * 4);
++            Marshal.Copy(source + y * objects.RowBytes, line, 0, width);
+             var into = alpha.AsSpan(y * width, width);
+-            for (var x = 0; x < into.Length; x++) into[x] = row[x * 4 + 3];
++            for (var x = 0; x < into.Length; x++) into[x] = (byte)(line[x] >>> 24);
+         }
+ 
+         // One sheet for every piece, in rows of falling height: hundreds of small bitmaps would be
+@@ -101,55 +155,42 @@ public sealed class ParkArt
+             left0 += cut[k].Width + 1; // an empty pixel between neighbours
+             tallest = Math.Max(tallest, cut[k].Height);
+         }
+-        var sheetHeight = Math.Max(1, top0 + tallest);
+-        var pixels = new byte[sheetWidth * sheetHeight * 4];
++        var sheet = new Layer(sheetWidth, Math.Max(1, top0 + tallest));
+         var from = MemoryMarshal.Cast<byte, int>(objects.GetPixelSpan());
+-        var into32 = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
++        var stride = objects.RowBytes / 4;
+         for (var k = 0; k < cut.Count; k++)
+             foreach (var i in cut[k].Pixels)
+             {
+                 int y = i / width, x = i - y * width;
+-                into32[(places[k].Y + y - cut[k].Top) * sheetWidth + places[k].X + x - cut[k].Left] = from[y * (stride / 4) + x];
++                sheet.Pixels[(places[k].Y + y - cut[k].Top) * sheetWidth + places[k].X + x - cut[k].Left] = sheet.Number(from[y * stride + x]);
+             }
+-        var sheet = Bitmap(sheetWidth, sheetHeight, objects.AlphaType, pixels);
+-        var pieces = cut.Select((p, k) => new Piece(sheet, SKRectI.Create(places[k].X, places[k].Y, p.Width, p.Height), p.Left, p.Top, p.Base)).ToArray();
+-
+-        // What is left once the solid pixels are out is the shadows, painted onto the ground.
+-        var left = objects.GetPixels();
+-        var line = new int[width];
+         for (var y = 0; y < height; y++)
+         {
+-            Marshal.Copy(left + y * stride, line, 0, width);
++            Marshal.Copy(source + y * objects.RowBytes, line, 0, width);
+             var solids = alpha.AsSpan(y * width, width);
+             for (var x = 0; x < line.Length; x++) if (solids[x] == 255) line[x] = 0;
+-            Marshal.Copy(line, 0, left + y * stride, width);
++            Marshal.Copy(line, 0, source + y * objects.RowBytes, width);
+         }
+         objects.NotifyPixelsChanged();
+-        ground = AsRgba(ground);
+-        using (var canvas = new SKCanvas(ground))
+-            canvas.DrawBitmap(objects, 0, 0);
+-        objects.Dispose();
+-        // Drawing a bitmap that can still change copies all of it first: 5.5 MB a frame for the ground.
+-        ground.SetImmutable();
+-        return new() { Ground = ground, Pieces = pieces };
+-    }
+-
+-    // Four bytes per pixel with alpha last, whatever the decoder chose. Takes ownership of the bitmap.
+-    private static SKBitmap AsRgba(SKBitmap bitmap)
+-    {
+-        if (bitmap.ColorType == SKColorType.Rgba8888) return bitmap;
+-        using (bitmap) return bitmap.Copy(SKColorType.Rgba8888);
++        objects.SetImmutable(); // or drawing it would copy it
++        return (sheet, cut.Select((p, k) => (SKRectI.Create(places[k].X, places[k].Y, p.Width, p.Height), p.Left, p.Top, p.Base)).ToArray());
+     }
+ 
+-    private static SKBitmap Bitmap(int width, int height, SKAlphaType alphaType, byte[] pixels)
++    // The ground with the objects' soft shadows painted flat on it.
++    private static Layer Shaded(SKBitmap ground, SKBitmap shadows)
+     {
+-        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, alphaType));
+-        var target = bitmap.GetPixels();
++        int width = ground.Width, height = ground.Height;
++        if (width != shadows.Width || height != shadows.Height) throw new ArgumentException("The ground and objects layers differ in size.", nameof(shadows));
++        using (var canvas = new SKCanvas(ground)) canvas.DrawBitmap(shadows, 0, 0);
++        var layer = new Layer(width, height);
++        var line = new int[width];
+         for (var y = 0; y < height; y++)
+-            Marshal.Copy(pixels, y * width * 4, target + y * bitmap.RowBytes, width * 4);
+-        bitmap.NotifyPixelsChanged();
+-        bitmap.SetImmutable();
+-        return bitmap;
++        {
++            Marshal.Copy(ground.GetPixels() + y * ground.RowBytes, line, 0, width);
++            var into = layer.Pixels.AsSpan(y * width, width);
++            for (var x = 0; x < into.Length; x++) into[x] = layer.Number(line[x]);
++        }
++        return layer;
+     }
+ }
+ 
+diff --git a/src/PKForge.Domain/ParkLayerCut.cs b/src/PKForge.Domain/ParkLayerCut.cs
+index 9fea8e4..fa783fc 100644
+--- a/src/PKForge.Domain/ParkLayerCut.cs
++++ b/src/PKForge.Domain/ParkLayerCut.cs
+@@ -11,7 +11,7 @@ public static class ParkLayerCut
+     /// drawing of many trees still sorts tree by tree; without, a piece is the touching pixels
+     /// and its base the row below its lowest one. Soft pixels (the artist's shadows) belong to no
+     /// piece: they are painted flat on the ground.</summary>
+-    public static IReadOnlyList<ParkPiece> Split(ReadOnlySpan<byte> alpha, int width, int height, ReadOnlySpan<int> bases = default)
++    public static IReadOnlyList<ParkPiece> Split(ReadOnlySpan<byte> alpha, int width, int height, ReadOnlySpan<ushort> bases = default)
+     {
+         if (width <= 0 || height <= 0 || alpha.Length != width * height)
+             throw new ArgumentException("The alpha mask does not match the layer size.", nameof(alpha));
+diff --git a/tests/PKForge.Domain.Tests/ParkMapTests.cs b/tests/PKForge.Domain.Tests/ParkMapTests.cs
+index 3b2df5c..c95913a 100644
+--- a/tests/PKForge.Domain.Tests/ParkMapTests.cs
++++ b/tests/PKForge.Domain.Tests/ParkMapTests.cs
+@@ -114,7 +114,7 @@ public sealed class ParkMapTests
+         // A tree crown (base 3) touching a fence in front of it (base 4): two pieces, not one.
+         const int w = 4, h = 4;
+         var alpha = new byte[w * h];
+-        var bases = new int[w * h];
++        var bases = new ushort[w * h];
+         for (var x = 0; x < 3; x++) { alpha[x] = 255; bases[x] = 3; alpha[w + x] = 255; bases[w + x] = 3; }
+         for (var x = 0; x < 4; x++) { alpha[2 * w + x] = 255; bases[2 * w + x] = 4; }
+         var pieces = ParkLayerCut.Split(alpha, w, h, bases);
