@@ -521,10 +521,10 @@ static void* app(void*) {
   // La couche de Radical compile le GC avec ALL_INTERIOR_POINTERS : tout mot du tas qui tombe au milieu d'un objet le
   // garde en vie. Avec des saves de plusieurs Mo, elles restent toutes (onzième essai). dn2cpp n'en a pas besoin.
   GC_set_all_interior_pointers(0);
-  // Au plafond, le GC ramasse avant de grandir : sinon une save Écarlate prend toute la mémoire en une heure, avec
-  // 45 Mo vivants dans un tas de 107. PKDN_TAS_MO=0 dans app.txt : pas de plafond.
+  // PKDN_TAS_MO=100 dans app.txt : plafond du tas, pour les mesures. Aucun par défaut : il est dur, et l'app partie de
+  // l'accueil avec une save Écarlate s'y arrête sur OutOfMemory à 100 comme à 110 Mo (qemu-arm, 70 Mo vivants).
   const char* plafond = getenv("PKDN_TAS_MO");
-  unsigned mo = plafond ? atoi(plafond) : 110;
+  unsigned mo = plafond ? atoi(plafond) : 0;
   if (mo) GC_set_max_heap_size((size_t)mo << 20);
   probe_log("tas du GC : plafond de %u Mo (0 : aucun)", mo);
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
