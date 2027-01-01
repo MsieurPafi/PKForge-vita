@@ -5,6 +5,7 @@
 - **Rien sur console.** `qemu-arm`, app reconvertie et recompilée en entier. Les correctifs des minuteurs et des sémaphores sont maintenant des commits du fork (47949e9 et a3a29bc) : plus aucun patch d'outil à part. Hôte d'avant la fusion de `gros_malloc.cpp`.
 - **Résultats :** `ACCUEIL: OK` à 110 et 84 Mo de budget, décor du parc et premier succès présents, `R1: OK`, 17 saves (générations 1 à 9) identiques à .NET. Mémoire inchangée : malloc 36 à 40 Mo au plus, tas du GC 78 et 74 Mo.
 - **Épreuve 4 :** 8 minutes `OK`. En 2 minutes, un `OK` et deux `ECHEC, memoire instable (4 Mo perdus)`. Le GC prend la mémoire par blocs de 4 Mo et un seul, pris après le repère, suffit à échouer. Sur 8 minutes la mémoire libre ne bouge plus dès la troisième, et le vivant ne gagne que 0,7 Mo. Une épreuve de 2 minutes est donc trop courte pour juger la mémoire.
+- **Pas encore rejoué :** le correctif 4adc5da (une page de boîtes fermée ne garde plus la save), fusionné après ces essais. Les patchs s'appliquent et l'app se construit sous .NET ; il reste à reconvertir.
 - **À surveiller :** malloc monte lentement, de 21,9 à 23,9 Mo en 7 minutes. Non expliqué ; la même pente se voyait sur 2 minutes avant ce commit.
 
 ```
