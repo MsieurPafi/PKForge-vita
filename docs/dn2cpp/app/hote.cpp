@@ -64,9 +64,9 @@ void pkh_keyboard_close(void);
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
 // Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
-// VitaSDK réserve toute cette taille dès le démarrage. L'app en utilise 23 Mo au plus aux mesures (essais 6 à 13) ;
-// probe_mem_log donne le vrai maximum.
-unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
+// VitaSDK réserve toute cette taille dès le démarrage. Les demandes de 1 Mo et plus n'y sont pas (gros_malloc.cpp) :
+// l'essai 14 en prenait 26,5 Mo au plus, polices comprises. probe_mem_log donne le vrai maximum.
+unsigned int _newlib_heap_size_user = 48 * 1024 * 1024;
 // Le pilote graphique : 64 Mo au plus, pris au fur et à mesure (D49, validé au run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
@@ -77,6 +77,7 @@ size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
 void GC_set_abort_func(void (*)(const char*));
 void GC_set_all_interior_pointers(int);
+void GC_set_max_heap_size(size_t);
 void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
@@ -90,6 +91,7 @@ void veille_finir();
 static SceUID g_log = -1;
 static uint64_t g_t0;
 static double ms() { return (sceKernelGetProcessTimeWide() - g_t0) / 1000.0; }
+extern "C" double now_ms(void) { return sceKernelGetProcessTimeWide() / 1000.0; }  // host/gpu.c
 
 // sceIoWrite, une ligne à la fois : rien n'est perdu si l'app plante.
 extern "C" void probe_log(const char* fmt, ...) {
@@ -110,6 +112,7 @@ extern "C" void probe_log(const char* fmt, ...) {
 // Ce que malloc prend au tas newlib : le maximum, et le premier refus.
 struct _reent;
 static uint32_t g_malloc_pris, g_malloc_max;
+extern "C" uint32_t pk_gros_malloc, pk_gros_malloc_max;  // gros_malloc.cpp
 extern "C" void* __real__sbrk_r(struct _reent*, ptrdiff_t);
 extern "C" void* __wrap__sbrk_r(struct _reent* r, ptrdiff_t n) {  // sous le verrou de malloc
   void* p = __real__sbrk_r(r, n);
@@ -144,9 +147,10 @@ extern "C" void probe_mem_log(const char* step) {
   m.size = sizeof m;
   sceKernelGetFreeMemorySize(&m);
   struct mallinfo mi = mallinfo();
-  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u (%s)",
+  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u, et %.1f en gros blocs, %.1f au plus (%s)",
             m.size_user / 1048576.0, m.size_cdram / 1048576.0, m.size_phycont / 1048576.0, GC_get_heap_size() / 1048576.0,
-            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20, step);
+            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20,
+            pk_gros_malloc / 1048576.0, pk_gros_malloc_max / 1048576.0, step);
 }
 
 #define EXPORT static
@@ -217,7 +221,7 @@ EXPORT void Log(const char16_t* s, int32_t n) {
 
 #ifdef __vita__
 EXPORT int32_t Hote() { return 1; }
-EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + GC_get_heap_size(); }
+EXPORT int64_t SystemMemoryUsed() { return (int64_t)mallinfo().uordblks + pk_gros_malloc + GC_get_heap_size(); }
 static void lister_modules(const char* quand) {
   SceUID ids[128];
   SceSize n = 128;
@@ -268,7 +272,7 @@ EXPORT void MesurerMemoire(int64_t* v) {
   struct mallinfo mi = mallinfo();
   v[0] = m.size_user >> 10; v[1] = m.size_cdram >> 10; v[2] = m.size_phycont >> 10;
   v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
-  v[5] = mi.uordblks >> 10; v[6] = mi.arena >> 10; v[7] = g_semas; v[8] = g_mutex;
+  v[5] = (mi.uordblks + pk_gros_malloc) >> 10; v[6] = (mi.arena + pk_gros_malloc) >> 10; v[7] = g_semas; v[8] = g_mutex;
 }
 // Ce que fait le pilote pour agrandir un tas, et ce dont sceClibMspaceCreate peut manquer.
 static void essai_tas(const char* quand) {
@@ -517,6 +521,12 @@ static void* app(void*) {
   // La couche de Radical compile le GC avec ALL_INTERIOR_POINTERS : tout mot du tas qui tombe au milieu d'un objet le
   // garde en vie. Avec des saves de plusieurs Mo, elles restent toutes (onzième essai). dn2cpp n'en a pas besoin.
   GC_set_all_interior_pointers(0);
+  // Au plafond, le GC ramasse avant de grandir : sinon une save Écarlate prend toute la mémoire en une heure, avec
+  // 45 Mo vivants dans un tas de 107. PKDN_TAS_MO=0 dans app.txt : pas de plafond.
+  const char* plafond = getenv("PKDN_TAS_MO");
+  unsigned mo = plafond ? atoi(plafond) : 110;
+  if (mo) GC_set_max_heap_size((size_t)mo << 20);
+  probe_log("tas du GC : plafond de %u Mo (0 : aucun)", mo);
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 

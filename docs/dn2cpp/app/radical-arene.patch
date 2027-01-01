@@ -1,0 +1,37 @@
+diff --git a/runtime/dn2cpp/gc/vita_mem_arena.h b/runtime/dn2cpp/gc/vita_mem_arena.h
+index 9b8a8d7..d7fc004 100644
+--- a/runtime/dn2cpp/gc/vita_mem_arena.h
++++ b/runtime/dn2cpp/gc/vita_mem_arena.h
+@@ -18,6 +18,10 @@
+ typedef struct RadicalMemArena {
+     char *next;
+     char *end;
++    /* The largest tail left in an earlier chunk, for requests that still fit there: 64 KiB header
++     * blocks between two 2 MiB heap steps would otherwise lose almost 2 MiB per chunk. */
++    char *spare_next;
++    char *spare_end;
+ } RadicalMemArena;
+ 
+ typedef void *(*RadicalBlockAllocFn)(size_t size, void *ctx);
+@@ -88,6 +92,9 @@ static inline void *radical_arena_alloc(RadicalMemArena *arena, size_t bytes,
+         return NULL;
+     if (rounded >= RADICAL_ARENA_CHUNK) {
+         p = (char *)alloc_block(rounded, ctx);
++    } else if (arena->spare_next && (size_t)(arena->spare_end - arena->spare_next) >= rounded) {
++        p = arena->spare_next;
++        arena->spare_next += rounded;
+     } else if (arena->next && arena->end && arena->end > arena->next &&
+                (size_t)(arena->end - arena->next) >= rounded) {
+         p = arena->next;
+@@ -95,6 +102,11 @@ static inline void *radical_arena_alloc(RadicalMemArena *arena, size_t bytes,
+     } else {
+         char *base = (char *)alloc_block(RADICAL_ARENA_CHUNK, ctx);
+         if (base) {
++            if (arena->next && arena->end > arena->next &&
++                arena->end - arena->next > arena->spare_end - arena->spare_next) {
++                arena->spare_next = arena->next;
++                arena->spare_end = arena->end;
++            }
+             arena->next = base + rounded;
+             arena->end = base + RADICAL_ARENA_CHUNK;
+             p = base;

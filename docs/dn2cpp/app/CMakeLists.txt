@@ -10,6 +10,11 @@ set(RADICAL_MIN_THREAD_STACK_KB 1024 CACHE STRING "")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS ON)
 include("${RADICAL}/runtime/dn2cpp/dn2cpp_vita.cmake")
+# Sans radical-arene.patch, le GC prend une vingtaine de Mo de trop au système.
+file(STRINGS "${RADICAL}/runtime/dn2cpp/gc/vita_mem_arena.h" arene REGEX "spare_next")
+if(NOT arene)
+  message(FATAL_ERROR "Radical : appliquer docs/dn2cpp/app/radical-arene.patch (git apply) dans ${RADICAL}")
+endif()
 
 # Le PAL POSIX de dn2cpp : newlib n'a de dates de fichier qu'à la seconde.
 set(CORE "${DN2CPP_ROOT}/runtime/core")
@@ -20,7 +25,7 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
+add_executable(pkdnapp hote.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
 target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host"
   "${PKPROBE_ROOT}/external/miniaudio" ${RADICAL_DN2CPP_INCLUDES})
@@ -28,8 +33,8 @@ target_compile_definitions(pkdnapp PRIVATE ${RADICAL_DN2CPP_DEFINES})
 target_compile_options(pkdnapp PRIVATE -O2 -g)
 
 # Une fonction de la libc de Sony, jamais appelée : le noyau la précharge alors pour le pilote GLES (GpuInit, hote.cpp).
-# L'objet seul : l'archive entière remplacerait des fonctions de newlib.
-execute_process(COMMAND "${CMAKE_AR}" x "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a" SceLibc_SceLibc_sceLibcGetFD.wo
+# malloc_stats_fast sert au journal de host/gpu.c. Ces objets seuls : l'archive entière remplacerait des fonctions de newlib.
+execute_process(COMMAND "${CMAKE_AR}" x "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a" SceLibc_SceLibc_sceLibcGetFD.wo SceLibc_SceLibc_malloc_stats_fast.wo
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
 
 # Écran : Skia au GPU et PVR_PSP2, comme vita/host.
@@ -56,6 +61,7 @@ target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} 
   ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=sceKernelCreateMutex -Wl,--wrap=sceKernelDeleteMutex
   -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=_sbrk_r
+  -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=free -Wl,--wrap=malloc_usable_size
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
   # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
   # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.
@@ -65,8 +71,10 @@ target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} 
 target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita_runtime dn2cpp_vita_gc vita-shim -Wl,--end-group stdc++ m z
   # pthread en entier : sinon thread_local retombe sur une variable partagée entre les fils.
   -Wl,--whole-archive pthread -Wl,--no-whole-archive ${RADICAL_DN2CPP_SYSTEM_LIBS}
-  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub SceAudio_stub SceRtc_stub
-  "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_sceLibcGetFD.wo")
+  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub SceAudio_stub SceRtc_stub)
+# Une option, pas une bibliothèque : CMake peut répéter une bibliothèque, et ces objets seraient alors définis deux fois.
+target_link_options(pkdnapp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_sceLibcGetFD.wo"
+  "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_malloc_stats_fast.wo")
 set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
 # 7 millions de relocations : 78 Mo dans l'eboot, 13 une fois regroupées.
 include("${RADICAL}/hosts/vita/relpack.cmake")

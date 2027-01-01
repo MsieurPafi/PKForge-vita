@@ -263,6 +263,30 @@ Pour reproduire sur PC, il faut imiter la Vita de près (`examen/memvita.c`) : b
 
 Au treizième essai, l'épreuve repasse avec 17 Mo libres au plus bas (0 au douzième), et l'app avec son écran finit avec 15 Mo libres sur une petite save. VitaSDK réservait 128 Mo pour malloc dès le démarrage ; l'app en prend 27 au plus. Avec 64 Mo réservés, le quatorzième essai finit avec 79 Mo libres pour l'app et 87 pour l'épreuve. Le Mono de la v1, sur la même Vita et les mêmes quatre vraies saves, écrit les mêmes fichiers à l'octet près (`examen/console-mono.sh`), et de même sur PC avec dix saves de test. Ouvrir une vraie Écarlate avec l'écran reste à essayer.
 
+## L'examen, épreuve 4 : la durée, préparée sur PC (01/01/2027)
+
+`docs/dn2cpp/app/Epreuve4.cs` joue seul, avec une graine fixe : parcourir, menus, outils, déplacer, chromatique, dresseur, créer puis évoluer, déplacer et relâcher en groupe, sac, tactile, pauses, save rouverte. À chaque tour, la save écrite est relue par PKHeX et comparée à l'écran. Il s'arrête sur `E4: OK` ou `E4: ECHEC, raisons`.
+
+- **PC :** `VITA_USER_MO=110 examen/duree.sh <PkForgeApp ARM> <donnees> <minutes> <sortie>`. Le thread du portage a mesuré 116 Mo libres après le contexte graphique à l'essai 14 : 110 est un peu plus sévère.
+- **Console :** `--epreuve 60` à la fin de `donnees/app.txt`, `ATTENTE=80 deployer.sh`. Pas encore fait.
+
+| `qemu-arm`, 110 Mo + 20 contigus | Minutes | Échecs / gels | Libre à 10 min | Libre à la fin | Verdict |
+|---|---|---|---|---|---|
+| Petite save (génération 3) | 60 | 0 / 0 | 74,8 Mo | 70,8 Mo | ECHEC : 4 Mo perdus, malloc +5 Mo |
+| Fausse Écarlate, 361 Pokémon | 60 | 0 / 0 | 14,7 Mo | 1,4 Mo | ECHEC : mémoire presque épuisée |
+| Fausse Écarlate, tas du GC plafonné à 100 Mo | 20 | 0 / 0 | 30,3 Mo (7 min) | 30,3 Mo | OK |
+| Fausse Écarlate, tas plafonné à 80 Mo | 2 | arrêt : `OutOfMemoryException` | | | ECHEC |
+
+Ces chiffres sont obtenus avec les deux correctifs ci-dessous. Les saves d'origine sont intactes.
+
+- **Corrigé, déplacer et relâcher en groupe.** dn2cpp refuse `TaskScheduler.FromCurrentSynchronizationContext` : la save était écrite, l'écran pas rafraîchi. Trois appels passés en `await` (`pkforge.patch`). Le troisième, l'aperçu des sets de combat, n'est pas joué par l'épreuve.
+- **Corrigé, l'arène de Radical.** Une demande de 64 Ko entre deux demandes de 2 Mo faisait jeter la fin du bloc de 4 Mo. `app/radical-arene.patch` : 32 Mo pris au lieu de 52,5 pour un tas de 47 Mo. Pas encore vu sur la Vita.
+- **Reste, une fuite dans dn2cpp.** Un moniteur par objet verrouillé, jamais rendu : environ 40 Ko par minute au malloc instrumenté. Skia en garde environ 25 de plus, sans cause trouvée.
+- **Reste, Écarlate.** PKForge recopie la save plusieurs fois à chaque modification (sérialiser, valider, comparer, écrire). .NET passe une minute d'épreuve avec 80 Mo de tas, et n'en finit pas avec 64. Sous dn2cpp, le tas plafonné à 100 Mo suffit, mais avec 25 ramassages de dernier recours en 18 minutes : la marge est mince. Moins de copies dans PKForge serait le vrai remède.
+- **Seuil à trancher.** L'épreuve refuse plus de 2 Mo perdus après la dixième minute, or le GC prend la mémoire par blocs de 4 Mo : un seul bloc suffit à échouer.
+
+`qemu-arm` ne montre ni le GPU, ni la CDRAM, ni les objets noyau, ni le malloc de newlib : rien de ceci ne valide l'épreuve.
+
 ## Refaire l'étude
 
 Les fichiers sont dans `docs/dn2cpp/` : les correctifs de PKHeX, de PKForge et de dn2cpp, le programme MAUI et Skia, les adaptations de PkProbe, le `CMakeLists.txt` et la glu Vita. Aucun script de build du projet ne les utilise.
