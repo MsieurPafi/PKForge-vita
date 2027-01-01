@@ -55,10 +55,15 @@ __attribute__((constructor)) static void piles_sur_signal() {
   sigaction(SIGUSR2, &s, nullptr);
 }
 // Le plus haut de malloc, à comparer à _newlib_heap_size_user (hote.cpp). Exact avec les réglages GLIBC_TUNABLES de
-// examen/duree.sh : un seul tas, qui ne rend rien.
+// examen/duree.sh : un seul tas, qui ne rend rien. Un fil le relève, l'app sort par _exit.
 #include <malloc.h>
-__attribute__((destructor)) static void malloc_a_la_fin() {
-  if (!getenv("PKDN_EXCEPTIONS")) return;
-  struct mallinfo2 m = mallinfo2();
-  fprintf(stderr, "malloc a la fin : %zu Ko utilises, %zu Ko pris au plus haut\n", m.uordblks >> 10, m.usmblks ? m.usmblks >> 10 : m.arena >> 10);
+static void* releve_malloc(void*) {
+  for (size_t haut = 0;; usleep(50000)) {
+    struct mallinfo2 m = mallinfo2();
+    if (m.uordblks > haut + (1 << 20)) fprintf(stderr, "malloc : %zu Ko utilises au plus, %zu Ko pris\n", (haut = m.uordblks) >> 10, m.arena >> 10);
+  }
+}
+__attribute__((constructor)) static void suivre_malloc() {
+  pthread_t t;
+  if (getenv("PKDN_EXCEPTIONS") && pthread_create(&t, nullptr, releve_malloc, nullptr) == 0) pthread_detach(t);
 }
