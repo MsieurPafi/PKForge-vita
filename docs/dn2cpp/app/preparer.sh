@@ -26,7 +26,7 @@ if [ "$(cat "$W/sceau" 2>/dev/null || true)" != "$sceau" ]; then
   "${G[@]}" -C "$P" am -q --keep-cr "$R"/patches/pkforge/*.patch
   "${G[@]}" -C "$X" am -q --keep-cr "$R"/patches/pkhex/*.patch
   log "patchs de dn2cpp"
-  for p in pkforge pkforge-saves pkforge-accueil examen/examen; do "${G[@]}" -C "$P" apply "$D/$p.patch"; done
+  for p in pkforge pkforge-saves pkforge-accueil pkforge-parc examen/examen; do "${G[@]}" -C "$P" apply "$D/$p.patch"; done
   for p in pkhex comparaison/graine; do "${G[@]}" -C "$X" apply "$D/$p.patch"; done
   echo "$sceau" > "$W/sceau"
 fi
