@@ -1,42 +1,5 @@
-diff --git a/src/PKForge.App/Services/SpriteImages.cs b/src/PKForge.App/Services/SpriteImages.cs
-index a7238a9..9eecb23 100644
---- a/src/PKForge.App/Services/SpriteImages.cs
-+++ b/src/PKForge.App/Services/SpriteImages.cs
-@@ -12,14 +12,27 @@ namespace PKForge.App.Services;
- /// </summary>
- internal static class SpriteImages
- {
--    private static readonly ConditionalWeakTable<SKBitmap, SKImage> Images = new();
-+    // The table keeps a holder and not the image itself: compiled by dn2cpp, it holds on to its
-+    // values after their keys are gone, and the image owns the pixels.
-+    private sealed class Holder { public SKImage? Image; }
-+
-+    private static readonly ConditionalWeakTable<SKBitmap, Holder> Images = new();
- 
-     /// <summary>The image of <paramref name="bitmap"/>. It belongs to the cache: never dispose it.</summary>
--    public static SKImage Of(SKBitmap bitmap) => Images.GetValue(bitmap, static source =>
-+    public static SKImage Of(SKBitmap bitmap)
-     {
-+        var holder = Images.GetValue(bitmap, static _ => new Holder());
-+        if (holder.Image is { } made) return made;
-         // Nobody writes to a decoded sprite again: once immutable, the image shares its pixels
-         // instead of copying them (eight megabytes saved for the icon sheet alone).
--        source.SetImmutable();
--        return SKImage.FromBitmap(source);
--    });
-+        bitmap.SetImmutable();
-+        return holder.Image = SKImage.FromBitmap(bitmap);
-+    }
-+
-+    /// <summary>Lets go of a bitmap's image when the bitmap leaves its cache. Whoever still draws
-+    /// it keeps it alive.</summary>
-+    public static void Forget(SKBitmap bitmap)
-+    {
-+        if (Images.TryGetValue(bitmap, out var holder)) holder.Image = null;
-+    }
- }
 diff --git a/src/PKForge.App/Services/SpriteService.cs b/src/PKForge.App/Services/SpriteService.cs
-index 611be88..4940c27 100644
+index 611be88..51fe900 100644
 --- a/src/PKForge.App/Services/SpriteService.cs
 +++ b/src/PKForge.App/Services/SpriteService.cs
 @@ -83,6 +83,10 @@ public interface ISpriteService
@@ -50,36 +13,19 @@ index 611be88..4940c27 100644
      /// <summary>Forgets which looks had no add-on icon, after an add-on was downloaded.</summary>
      void ForgetAddOnLookups();
  
-@@ -397,7 +401,11 @@ public sealed class SpriteService : ISpriteService
-     /// the UI thread: disposing there, between paints, can never pull pixels out from under a
-     /// draw in progress (disposing on this background thread could).
-     /// </summary>
--    private static void DisposeAfterPaint(SKBitmap bitmap) => MainThread.BeginInvokeOnMainThread(bitmap.Dispose);
-+    private static void DisposeAfterPaint(SKBitmap bitmap) => MainThread.BeginInvokeOnMainThread(() =>
-+    {
-+        SpriteImages.Forget(bitmap);
-+        bitmap.Dispose();
-+    });
- 
-     // Which add-on file a look resolves to (null: none), found once per look: a box repaints
-     // every frame while it animates, and probing the disk each time would be wasteful.
-@@ -520,6 +528,15 @@ public sealed class SpriteService : ISpriteService
+@@ -520,6 +524,11 @@ public sealed class SpriteService : ISpriteService
      private bool _iconSheetLoading, _iconSheetMissing;
      private readonly List<Action> _iconSheetWaiters = [];
  
 +    public void ReleaseIconSheet()
 +    {
-+        lock (_gate)
-+        {
-+            if (_iconSheet is not null) SpriteImages.Forget(_iconSheet);
-+            _iconSheet = null;
-+        }
++        lock (_gate) _iconSheet = null;
 +    }
 +
      public bool TryGetShowdownIcon(SpriteLook look, Action onLoaded, out SKBitmap? sheet, out SKRectI cell)
      {
          sheet = null;
-@@ -551,6 +568,7 @@ public sealed class SpriteService : ISpriteService
+@@ -551,6 +560,7 @@ public sealed class SpriteService : ISpriteService
              lock (_gate)
              {
                  _iconSheet = bitmap;

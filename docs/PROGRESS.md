@@ -1,5 +1,19 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : l'app avec le fork au commit ad8e8aac (branche `dn2cpp-accueil`)
+
+- **Rien sur console.** `qemu-arm`, app reconvertie avec tout `dn2cpp` à ce jour, dont 4adc5da (une page de boîtes fermée ne garde plus la save).
+- **Tables faibles :** le fork rend la valeur d'une `ConditionalWeakTable` avec sa clé. Le contournement de `SpriteImages` est retiré de `pkforge-parc.patch` : la planche d'icônes (7,9 Mo) part quand même, environ 6 s après son chargement, avant l'ouverture du parc.
+- **Résultats :** `ACCUEIL: OK` trois fois (110 et 84 Mo de budget), `R1: OK`, 17 saves identiques à .NET. malloc 39 à 40 Mo au plus, tas du GC 82 et 73 Mo. Temps du parcours seul sur la machine : 81 s, contre 79 avec a3a29bc.
+- **Épreuve 4 :** 15 minutes `OK` ; 8 minutes `ECHEC, memoire instable (8 Mo perdus)`. Le tas monte par paliers jusqu'à 51 Mo environ, puis ne bouge plus : mémoire libre constante de la cinquième à la quinzième minute. Le repère d'une épreuve courte tombe avant le dernier palier. Compter 15 minutes au moins.
+- **malloc :** la montée ralentit, 21,8 Mo à la première minute, 24,0 à la huitième, 25,1 à la quinzième.
+
+```
+[  80941.0] ACCUEIL: OK
+[  86996.8] R1: OK
+[ 905254.5] E4: OK
+```
+
 ## 01/01/2027 — dn2cpp : l'app avec le fork au commit a3a29bc (branche `dn2cpp-accueil`)
 
 - **Rien sur console.** `qemu-arm`, app reconvertie et recompilée en entier. Les correctifs des minuteurs et des sémaphores sont maintenant des commits du fork (47949e9 et a3a29bc) : plus aucun patch d'outil à part. Hôte d'avant la fusion de `gros_malloc.cpp`.
