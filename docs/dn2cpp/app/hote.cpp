@@ -15,6 +15,7 @@ void dn2cpp_sched_pump();
 void tas_regler();
 void tas_alerte(const char* message);
 void tas_pouls();
+void tas_reserver();
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
 
 extern "C" {
@@ -314,6 +315,7 @@ EXPORT int32_t GpuInit() {
   // Le GC est démarré : ses erreurs vont au journal (sinon, au descripteur 2, que freopen a pu déplacer).
   GC_set_abort_func([](const char* m) { probe_log("ECHEC : le GC abandonne : %s", m ? m : "(sans message)"); });
   GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); tas_alerte(m); });
+  tas_reserver();
   // Une app « safe » n'a pas accès à vs0: : c'est le noyau qui charge la libc de Sony, avant main, parce que l'eboot
   // en importe une fonction (CMakeLists.txt). Les pilotes GLES en ont besoin.
   const uint32_t* w = (const uint32_t*)((uintptr_t)&sceLibcGetFD & ~3u);
@@ -386,6 +388,7 @@ EXPORT int32_t Hote() {  // premier appel de l'app, GC prêt : les mêmes régla
     fait = true;
     tas_regler();
     GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); tas_alerte(m); });
+    tas_reserver();
   }
   return 0;
 }
