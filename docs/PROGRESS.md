@@ -7,6 +7,8 @@
 - **Bulle** : nom PKForge, icône et page. Même identifiant, même dossier de données.
 - **Pas vu :** l'écran du message, l'installation de ce `.vpk` et l'app construite ici.
 
+- **Après relecture :** le script refait tout depuis les sources et les patchs du commit, et le message en version `PUBLIC=1` dit où trouver le pilote. Paquet à essayer : `1.0-essai2`, commit `d80a449`.
+
 **Run à faire**, avec l'accord de Côme, en installant le `.vpk` puis en copiant tout `pkprobe/` par-dessus (ne pas toucher à `saves/`, `data/`, `cache/`) :
 
 1. Avant le premier lancement, renommer `lib/System.Private.CoreLib.dll`. On doit voir l'écran PKForge qui nomme ce fichier, et un bouton ferme l'app. Remettre le nom.
