@@ -10,6 +10,11 @@ set(RADICAL_MIN_THREAD_STACK_KB 1024 CACHE STRING "")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS ON)
 include("${RADICAL}/runtime/dn2cpp/dn2cpp_vita.cmake")
+# Sans radical-arene.patch, le GC prend une vingtaine de Mo de trop au système.
+file(STRINGS "${RADICAL}/runtime/dn2cpp/gc/vita_mem_arena.h" arene REGEX "spare_next")
+if(NOT arene)
+  message(FATAL_ERROR "Radical : appliquer docs/dn2cpp/app/radical-arene.patch (git apply) dans ${RADICAL}")
+endif()
 
 # Le PAL POSIX de dn2cpp : newlib n'a de dates de fichier qu'à la seconde.
 set(CORE "${DN2CPP_ROOT}/runtime/core")
