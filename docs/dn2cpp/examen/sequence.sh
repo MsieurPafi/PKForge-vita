@@ -13,6 +13,8 @@ cd "$(dirname "$0")"
 IP="${VITA_IP:?adresse de la Vita}"; export VITA_IP
 FTP="ftp://$IP:${VITA_FTP_PORT:-1337}"; CMD="${VITA_CMD_PORT:-1338}"; D=ux0:/data/pkdnapp
 MINUTES="${MINUTES:-60}"; SAVE_DUREE="${SAVE_DUREE:-donnees/etude.sav}"; PAUSE="${PAUSE:-10}"
+# Variables en tête de app.txt. Sans plafond du tas du GC : c'est ce qui laisse le plus de mémoire après une heure.
+REGLAGES="${REGLAGES:-PKDN_TAS_MO=0}"
 R="$PWD/resultats"; mkdir -p "$R"
 log() { printf '[sequence %s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$R/sequence.txt"; }
 commande() { printf '%s\n' "$1" | nc -w "${2:-5}" "$IP" "$CMD"; }
@@ -47,7 +49,7 @@ lancer() {
   while read -r f; do vieux+=(-Q "*DELE $D/$f"); done < "$r/avant.txt"
   curl -sS "$FTP/" "${vieux[@]}" -o /dev/null 2>/dev/null || true
   if curl -sSf "$FTP/$D/log.txt" -o /dev/null 2>/dev/null; then log "$nom : ECHEC, l'ancien journal ne s'efface pas"; return 1; fi
-  printf 'PKPROBE_CPU_MHZ=444 %s' "$2" > "$r/app.txt"; envoyer "$r/app.txt" "$D/app.txt"
+  printf 'PKPROBE_CPU_MHZ=444 %s %s' "$REGLAGES" "$2" > "$r/app.txt"; envoyer "$r/app.txt" "$D/app.txt"
   log "$nom : lancement ($2)"; commande "launch PKDN00002"
   local limite=$((SECONDS + $3 * 60))
   while [ $SECONDS -lt $limite ]; do
