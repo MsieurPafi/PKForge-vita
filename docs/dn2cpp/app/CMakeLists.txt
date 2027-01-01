@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
+add_executable(pkdnapp hote.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
 target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host"
   "${PKPROBE_ROOT}/external/miniaudio" ${RADICAL_DN2CPP_INCLUDES})
@@ -61,6 +61,7 @@ target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} 
   ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=sceKernelCreateMutex -Wl,--wrap=sceKernelDeleteMutex
   -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=_sbrk_r
+  -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=free -Wl,--wrap=malloc_usable_size
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
   # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
   # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.
