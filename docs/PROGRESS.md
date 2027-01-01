@@ -1,5 +1,28 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : l'accueil, la Banque, les Saves et le Poképark de la v1 (branche `dn2cpp-accueil`)
+
+- **Rien sur console.** Tout est joué sur PC : .NET 10 (x64) comme référence, dn2cpp sous `qemu-arm` avec la mémoire de la Vita imitée (`examen/memvita.c`). L'eboot n'a pas été lié ici ; `hote.cpp` compile avec VitaSDK.
+- **Contenu :** la branche réunit `main` (v1, non gelée), `dn2cpp` et `dn2cpp-endurance`. `app/preparer.sh` refait les sources, `app/convertir.sh` la conversion : rien à reprendre à la main tant que les patchs s'appliquent.
+- **Parcours `--accueil --banque` :** `ACCUEIL: OK`, 78 s. Écrans comparés à .NET : accueil, cartouche, boîtes et retour identiques ; les autres ne diffèrent que par l'animation, le texte tiré au hasard ou le nom du dossier. Le Poképark a son décor et ses Pokémon.
+- **Épreuve 2 dans cette app :** 17 saves fabriquées (générations 1 à 9, de Rouge à Z-A, dont une Violet de 4,4 Mo), journaux et saves identiques à .NET, originaux intacts. Les vraies saves ne sont que sur le Mac : pas rejouées.
+- **Épreuve 4 courte (2 minutes) :** `E4: OK`, 234 gestes, 0 échec.
+- **Scénario des boîtes :** `R1: OK` au second lancement, `R1: ECHEC, evolution` au premier. `Calmer` a rendu la main 0 ms après l'appui, avant que l'évolution ne démarre (le son part 0,8 s après le verdict). Défaut du scénario quand l'app est lente, pas corrigé.
+- **Corrigé dans l'app :** ce que les liaisons MAUI lisent par nom (`app/link.xml`), l'heure locale (`TZ` posé par `hote.cpp`), le service du parc et deux types JSON, `Chronometrer` quand `Delegate.Method` est vide.
+- **Corrigé dans dn2cpp, à passer en commits dans le fork :** sans ces deux patchs (`/mnt/project-files/vita/dn2cpp-app/`), les succès ne se calculent pas et le parc reste sans décor.
+  - `minuteur/` : une suite attendue depuis un `Timer` ne reprenait jamais.
+  - `semaphore/` : chaque `SemaphoreSlim.WaitAsync` en attente bloquait un des quatre fils du pool.
+- **Mémoire, à régler avant la console :** le parc est le pire moment.
+  - Tas du GC : 89 Mo au plus, contre 45 pour les boîtes seules. À 84 Mo de budget, le parcours passe encore, avec un refus de bloc de 5,5 Mo.
+  - malloc : 64 Mo au plus, dont 6 pour les surfaces d'écran qui sont en CDRAM sur la Vita. Restent environ 58 Mo, pour 64 réservés (`_newlib_heap_size_user`). Le décor (trois images de 5,5 Mo, en double pendant l'ouverture) et `Showdown/icons.png` (7,9 Mo) en font l'essentiel. Les boîtes seules : 30 Mo ici, 26,5 sur la console.
+  - Estimation : 79 Mo libres à l'essai 14, moins 44 de GC, il en resterait environ 35. Porter malloc à 96 Mo n'en laisserait que 3, sous les 15 à 20 demandés. Il faut donc alléger le décor, pas seulement agrandir malloc.
+
+```
+[  64637.1] ouvrir Pokepark : OK (page PokeparkPage)
+[  78417.6] ACCUEIL: OK
+[ 124299.7] E4: OK
+```
+
 ## 01/01/2027 — dn2cpp : la liste de l'épreuve 2 sous Mono, sur la Vita (branche `dn2cpp`)
 
 - **Console :** deuxième Vita, même accord. App Mono à part (`pkmono1`, PKMX00001, `ux0:data/pkmonox/`), un lancement ; l'app v1 et ses données intactes. Ce n'est pas un essai dn2cpp : il ne compte pas dans les dix.
