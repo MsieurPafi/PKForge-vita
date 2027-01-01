@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using PKForge.App.Services;
 using PKForge.App.ViewModels;
+using PKForge.Domain;
 using SkiaSharp;
 
 namespace PKForge.App.Hote;
@@ -323,11 +324,22 @@ public static partial class Programme
             bool evolue = Tourner(() => !s_modele.IsBusy && s_modele.Selected is { IsEmpty: false } p && p.Species != espece, 60_000);
             Calme();
             if (!evolue || Occupees() != avant + 1) return false;
+            // Marqué et déplacé en groupe, quand il reste une autre case libre.
+            var ou = vide;
+            if (Case(false) is { } libre)
+            {
+                if (!s_modele.ToggleMark(vide.Slot)) return false;
+                var deplace = s_modele.BulkMoveAsync(new SlotRef(libre.Box, libre.Slot));
+                if (!Tourner(() => deplace.IsCompleted, 60_000)) return false;
+                Calme();
+                if (!deplace.GetAwaiter().GetResult() || Occupees() != avant + 1) return false;
+                ou = libre;
+            }
             // Relâché aussitôt : il reste une case libre pour le tour d'après.
-            var relache = s_modele.BulkReleaseAsync([(vide.Box, vide.Slot)]);
-            Tourner(() => relache.IsCompleted, 60_000);
+            var relache = s_modele.BulkReleaseAsync([(ou.Box, ou.Slot)]);
+            if (!Tourner(() => relache.IsCompleted, 60_000)) return false;
             Calme();
-            return relache.IsCompletedSuccessfully && relache.Result && Occupees() == avant;
+            return relache.GetAwaiter().GetResult() && Occupees() == avant;
         }
 
         private static bool Sac()
