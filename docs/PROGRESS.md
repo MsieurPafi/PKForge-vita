@@ -1,5 +1,12 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : 26 saves, un jeu par save, identiques sous Mono, .NET et dn2cpp (branche `dn2cpp`, hors console)
+
+- **Saves :** les 26 fabriquées avec PKHeX pour éprouver la v1, de Rouge à Légendes Z-A. Liste de l'épreuve 2, sur PC, fork au commit 3329dbcb : journaux et saves identiques à l'octet près, zéro échec.
+- **32 bits :** Violet (4,4 Mo) et Z-A, sous `qemu-arm` avec la mémoire de la Vita imitée à 110 Mo : identiques à .NET.
+- **Piège :** la veille de l'hôte Mono arrête l'app après 90 s sans image. Sous l'interpréteur, une création de Z-A dure plus longtemps : `PKPROBE_VEILLE_S=3000` pour une épreuve sans écran.
+- **Rubans :** dn2cpp redécodait les métadonnées de chaque propriété un nombre de fois au carré de leur nombre. 161 ms avant, 35 après sur PC ; gain sur la Vita pas encore mesuré.
+
 ## 01/01/2027 — dn2cpp : la liste de l'épreuve 2 sous Mono, sur la Vita (branche `dn2cpp`)
 
 - **Console :** deuxième Vita, même accord. App Mono à part (`pkmono1`, PKMX00001, `ux0:data/pkmonox/`), un lancement ; l'app v1 et ses données intactes. Ce n'est pas un essai dn2cpp : il ne compte pas dans les dix.
