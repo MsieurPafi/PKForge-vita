@@ -1,5 +1,19 @@
 # Journal
 
+## 01/01/2027 — 26 saves, de Rouge à Z-A, essayées hors console
+
+Aucun run console. Saves fabriquées avec PKHeX (une par jeu ou presque), pas des parties réelles. Rien n'a abîmé une save ni planté l'app.
+
+- **L'app entière sur la machine de dev (`--fiabilite`) :** 25 saves sur 26 passent. Ouvrir, changer de boîte, porter un Pokémon dans l'équipe, enregistrer, relire : juste, original intact.
+- **Le moteur seul :** environ 35 modifications par save, sous .NET, sous Mono et en AOT sous `qemu-arm`. Mêmes octets partout, sauf les fonctions qui tirent au hasard.
+- **Let's Go, refus sans dégât :** l'équipe y vit dans les boîtes, et le contrôle d'écriture de PKForge refuse alors tout changement de l'équipe. Défaut de PKForge, identique sous .NET. Le fichier n'est pas touché.
+- **Colosseum et XD :** la liste « How to get » échoue dans PKHeX (`ArgumentOutOfRangeException`), identique sous .NET. Vu dans le moteur, pas essayé à l'écran.
+- **Écarlate et Violet avec DLC :** 4,4 Mo au lieu de 3,2, jamais essayé sur console. Sous `qemu-arm`, environ 10 Mo de plus gardés et 15 Mo de plus au pire moment. Il restait 27 Mo de mémoire principale au run 78 : ça devrait passer, à vérifier.
+- **Fils de travail au repos :** ils retenaient d'anciennes copies de la save (D63).
+- **`--fiabilite` :** le test supposait 30 cases par boîte ; il lit maintenant le vrai nombre (20 sur Game Boy, 25 dans Let's Go).
+- **Piège de mesure sous `qemu-arm` :** les variables d'environnement sont sur la pile du fil principal, et leurs lettres ressemblent à des adresses du tas. Le GC gardait jusqu'à 60 Mo de trop. Lancer avec `env -i`.
+- **Pas vérifié :** le tas morcelé, qui n'existe que sur la Vita.
+
 ## 31/12/2026 — Hors console : préparer la sortie de la v1
 
 Brouillons dans `docs/v1/` : guide d'installation, notes de version, licences, état du paquet. Aucun code changé, rien de publié, aucun run.

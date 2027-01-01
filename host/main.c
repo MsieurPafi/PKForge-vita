@@ -875,6 +875,9 @@ probe_run (int argc, char **argv)
 	setenv ("MONO_GC_PARAMS", "major=marksweep,no-concurrent-sweep", 0);
 	// D9 : pas de backtrace gdb ni de rapport de crash détaillé.
 	setenv ("MONO_DEBUG", "no-gdb-backtrace", 0);
+	// D63 : un fil de travail au repos peut garder sur sa pile d'anciennes copies
+	// de la save, que le GC croit utiles. Il s'arrête après 1 s au lieu de 20.
+	setenv ("DOTNET_ThreadPool_ThreadTimeoutMs", "1000", 0);
 
 	char *tpa = build_tpa ("lib", app_dll);
 	char pinvoke_ptr[32];

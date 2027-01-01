@@ -539,3 +539,11 @@
 - **Options :** un tas plus grand (sans effet au run 70b) ; réserver une zone pour les saves, à gérer nous-mêmes ; demander chaque gros bloc au noyau, qui assemble des pages de 4 Ko prises n'importe où.
 - **Choix :** le noyau (`patches/runtime/0035`), pour les objets du GC d'au moins 256 Ko. 12 Mo restent aux bibliothèques de Sony ; au-delà, on revient au tas, puis au noyau avec une marge de 4 Mo. Le tas passe de 200 à 184 Mo pour leur laisser la place.
 - **Vérifié hors console :** cette partie du code avec un faux noyau, sous AddressSanitizer (marge, table pleine, tas plein, tout rendu). Le vrai comportement se voit au prochain run, tas morcelé exprès.
+
+## D63 — Les fils de travail au repos s'arrêtent après une seconde
+
+- **Contexte :** après un enregistrement, des fils de travail de .NET restent en attente 20 s. Leur pile garde d'anciennes références, que le GC doit croire : vu au débogueur, l'une d'elles retenait une copie entière de la save.
+- **Options :** lancer chaque contrôle de save sur un fil à part, donc toucher PKForge à plusieurs endroits ; vider la pile des fils au repos (essayé, sans effet net) ; raccourcir leur attente, un réglage prévu par .NET.
+- **Choix :** l'attente passe de 20 s à 1 s (`DOTNET_ThreadPool_ThreadTimeoutMs`, `host/main.c`).
+- **Vérifié hors console :** save Violet avec DLC (4,4 Mo), mémoire gardée par le GC après un enregistrement. Machine de dev : 50 à 54 Mo au lieu de 61 à 108. `qemu-arm` : 58 à 62 Mo au lieu de 58 à 88. Mêmes saves écrites.
+- **À voir sur la console :** le gain réel, et que recréer des fils plus souvent ne coûte rien de visible.
