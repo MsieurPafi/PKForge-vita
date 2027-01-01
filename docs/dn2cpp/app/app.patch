@@ -139,3 +139,15 @@ diff -ru a/managed/PkForgeApp/Sons.cs b/managed/PkForgeApp/Sons.cs
              if (_son < 0)
                  throw new IOException($"{Path.GetFileName(_chemin)}: " + _son switch
                  {
+diff -ru a/managed/PkForgeApp/Dossiers.cs b/managed/PkForgeApp/Dossiers.cs
+--- a/managed/PkForgeApp/Dossiers.cs	2027-01-01 01:52:10.900024811 +0000
++++ b/managed/PkForgeApp/Dossiers.cs	2027-01-01 01:52:10.901883522 +0000
+@@ -74,7 +74,7 @@
+         public ValueTask WriteAtomicallyAsync(string documentId, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
+         {
+             var sortie = Coffre.Sortie(documentId);
+-            File.WriteAllBytes(sortie + ".part", bytes.ToArray());
++            File.WriteAllBytes(sortie + ".part", bytes.Span);
+             Coffre.Garder(documentId, sortie);
+             File.Move(sortie + ".part", sortie, overwrite: true);
+             PkProbe.Out.Log($"save ecrite dans {Path.GetFileName(sortie)} ({bytes.Length} octets), original intact");

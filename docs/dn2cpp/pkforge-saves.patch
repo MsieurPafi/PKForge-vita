@@ -25,3 +25,125 @@
          if (IsPokemonBoundlessBlack2(data)) return SaveFormat.BoundlessBlack2;
          if (IsPokemonOriginHeartGold(data)) return SaveFormat.OriginHeartGold;
          if (IsPokemonUnbound(data)) return SaveFormat.Unbound;
+diff --git a/src/PKForge.Engine/SaveEngineSession.cs b/src/PKForge.Engine/SaveEngineSession.cs
+index 3a31286..48f3340 100644
+--- a/src/PKForge.Engine/SaveEngineSession.cs
++++ b/src/PKForge.Engine/SaveEngineSession.cs
+@@ -3049,6 +3049,11 @@ public sealed class SaveEngineSession : ISaveEngineSession
+     public ReadOnlyMemory<byte> Serialize()
+     {
+         ThrowIfDisposed();
++        // The Switch block saves (3 to 4 MB) are encrypted into a new array: nobody else holds it, so it is
++        // handed over as it is, when nothing was dropped at open that would have to come back.
++        if (_save is ISCBlockArray && _save.Write() is var fresh && fresh.Length >= _originalBytes.Length
++            && !RetroArchSaveContainer.IsCompressed(_originalBytes))
++            return fresh;
+         var written = _save.Write().ToArray();
+         if (_save is SAV3)
+             KeepUntouchedExtraSectorFooters(written, _originalBytes);
+diff --git a/src/PKForge.Engine/WriteSafety.cs b/src/PKForge.Engine/WriteSafety.cs
+index 44b8d3b..5fbb196 100644
+--- a/src/PKForge.Engine/WriteSafety.cs
++++ b/src/PKForge.Engine/WriteSafety.cs
+@@ -361,11 +361,13 @@ internal static class WriteSafety
+         if (scope is { Unrestricted: true })
+             return null;
+ 
+-        Parsed? before, after;
++        // Each side is read into its slots and let go before the other one: two parsed Switch saves and their
++        // scratch copies at once are 13 MB a small device does not have.
++        (string Route, Func<IReadOnlyList<SlotImage>> Images, bool ListBoxes)? before, after;
+         try
+         {
+-            before = Parse(original);
+-            after = Parse(candidate);
++            before = ReadSlots(original);
++            after = ReadSlots(candidate);
+         }
+         catch (InvalidDataException error)
+         {
+@@ -375,14 +377,14 @@ internal static class WriteSafety
+             return null; // nothing to compare against (not an engine-readable baseline)
+         if (after is null)
+             return "the new bytes are no longer a readable save.";
+-        if (before.Route != after.Route)
+-            return $"the write would turn a {before.Route} save into a {after.Route} one.";
++        if (before.Value.Route != after.Value.Route)
++            return $"the write would turn a {before.Value.Route} save into a {after.Value.Route} one.";
+ 
+         IReadOnlyList<SlotImage> a, b;
+         try
+         {
+-            a = before.Images();
+-            b = after.Images();
++            a = before.Value.Images();
++            b = after.Value.Images();
+         }
+         catch (Exception error) when (error is not OutOfMemoryException)
+         {
+@@ -395,7 +397,7 @@ internal static class WriteSafety
+         // The Game Boy games keep a box as a list without gaps: taking a Pokémon out of the
+         // middle moves every one after it up a slot. In a box the edit targets, slots may
+         // therefore shift; what the box held outside the targeted slots must still be in it.
+-        var listBoxes = scope is not null && after.Stock is SAV1 or SAV2
++        var listBoxes = scope is not null && after.Value.ListBoxes
+             ? scope.Slots.Where(s => s.Box >= 0).Select(s => s.Box).ToHashSet()
+             : [];
+         for (var i = 0; i < a.Count; i++)
+@@ -423,6 +425,25 @@ internal static class WriteSafety
+         return null;
+     }
+ 
++    /// <summary>The slots of a stock save over 2 MB are read at once, so that the save itself is not kept;
++    /// the others are read later, as before. A slot that cannot be read is reported by the caller.</summary>
++    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
++    private static (string Route, Func<IReadOnlyList<SlotImage>> Images, bool ListBoxes)? ReadSlots(ReadOnlyMemory<byte> bytes)
++    {
++        if (Parse(bytes) is not { } parsed) return null;
++        var listBoxes = parsed.Stock is SAV1 or SAV2;
++        if (bytes.Length <= 2 * 1024 * 1024) return (parsed.Route, parsed.Images, listBoxes);
++        try
++        {
++            var images = parsed.Images();
++            return (parsed.Route, () => images, listBoxes);
++        }
++        catch (Exception error) when (error is not OutOfMemoryException)
++        {
++            return (parsed.Route, () => throw error, listBoxes);
++        }
++    }
++
+     private static string Label(SlotRef slot) =>
+         slot.Box == -1 ? $"Party slot {slot.Slot + 1}" : $"Box {slot.Box + 1}, slot {slot.Slot + 1}";
+ }
+diff --git a/src/PKForge.Infrastructure/FileBackupService.cs b/src/PKForge.Infrastructure/FileBackupService.cs
+index 0742d73..0424254 100644
+--- a/src/PKForge.Infrastructure/FileBackupService.cs
++++ b/src/PKForge.Infrastructure/FileBackupService.cs
+@@ -24,9 +24,9 @@ public sealed class FileBackupService(string rootDirectory, int maxVersions = 20
+ 
+         var createdUtc = DateTimeOffset.UtcNow;
+         var id = $"{createdUtc:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}";
+-        var bytes = source.OriginalBytes.ToArray();
+-        var sha = Convert.ToHexString(SHA256.HashData(bytes));
+-        var info = new BackupInfo(id, createdUtc, sha, source.DisplayName, source.Format, source.Generation, bytes.LongLength, changeDescription, documentId);
++        var bytes = source.OriginalBytes;
++        var sha = Convert.ToHexString(SHA256.HashData(bytes.Span));
++        var info = new BackupInfo(id, createdUtc, sha, source.DisplayName, source.Format, source.Generation, bytes.Length, changeDescription, documentId);
+ 
+         // Bytes first, sidecar last: a backup without a sidecar is ignored, never half-trusted.
+         await AtomicFile.WriteAsync(BytesPath(id), bytes, cancellationToken).ConfigureAwait(false);
+diff --git a/src/PKForge.Infrastructure/SafeSaveWriter.cs b/src/PKForge.Infrastructure/SafeSaveWriter.cs
+index d7fc968..7ded2c8 100644
+--- a/src/PKForge.Infrastructure/SafeSaveWriter.cs
++++ b/src/PKForge.Infrastructure/SafeSaveWriter.cs
+@@ -73,6 +73,9 @@ public sealed class SafeSaveWriter(
+ 
+     private LayoutRisk? LayoutRisk(string documentId, ReadOnlyMemory<byte> bytes)
+     {
++        // Only GBA and DS files, 1 MB at most, can carry a risky layout: a Switch save is not read again
++        // for that answer, nor kept beside the verdict.
++        if (bytes.Length > 2 * 1024 * 1024) return null;
+         lock (_gate)
+         {
+             if (_layoutVerdicts.TryGetValue(documentId, out var cached) && bytes.Span.SequenceEqual(cached.Bytes))
