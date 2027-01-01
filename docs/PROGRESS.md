@@ -22,6 +22,7 @@
 [  78417.6] ACCUEIL: OK
 [ 124299.7] E4: OK
 ```
+
 ## 01/01/2027 — dn2cpp : 26 saves, un jeu par save, identiques sous Mono, .NET et dn2cpp (branche `dn2cpp`, hors console)
 
 - **Saves :** les 26 fabriquées avec PKHeX pour éprouver la v1, de Rouge à Légendes Z-A. Liste de l'épreuve 2, sur PC, fork au commit 3329dbcb : journaux et saves identiques à l'octet près, zéro échec.
