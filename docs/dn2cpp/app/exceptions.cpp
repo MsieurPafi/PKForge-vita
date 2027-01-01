@@ -54,3 +54,11 @@ __attribute__((constructor)) static void piles_sur_signal() {
   s.sa_flags = SA_SIGINFO | SA_RESTART;
   sigaction(SIGUSR2, &s, nullptr);
 }
+// Le plus haut de malloc, à comparer à _newlib_heap_size_user (hote.cpp). Exact avec les réglages GLIBC_TUNABLES de
+// examen/duree.sh : un seul tas, qui ne rend rien.
+#include <malloc.h>
+__attribute__((destructor)) static void malloc_a_la_fin() {
+  if (!getenv("PKDN_EXCEPTIONS")) return;
+  struct mallinfo2 m = mallinfo2();
+  fprintf(stderr, "malloc a la fin : %zu Ko utilises, %zu Ko pris au plus haut\n", m.uordblks >> 10, m.usmblks ? m.usmblks >> 10 : m.arena >> 10);
+}

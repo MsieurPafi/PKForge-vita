@@ -36,7 +36,7 @@ rm -rf "$W/projet.neuf"; mkdir -p "$W/projet.neuf/managed/Common"
 cp -r "$R/managed/PkForgeApp" "$W/projet.neuf/managed/"
 patch -s -p1 -d "$W/projet.neuf" < "$D/app/app.patch"
 cp "$D/app/Natif.cs" "$D/app/Out.cs" "$W/projet.neuf/managed/Common/"
-cp "$D/app/AppJson.cs" "$D/app/EssaiBanque.cs" "$D/examen/Examen.cs" "$W/projet.neuf/managed/PkForgeApp/"
+cp "$D/app/AppJson.cs" "$D/app/EssaiBanque.cs" "$D/app/Epreuve4.cs" "$D/examen/Examen.cs" "$W/projet.neuf/managed/PkForgeApp/"
 # Deux Main (l'app et l'examen), et la SkiaSharp de Linux pour l'app sous .NET, qui sert de référence.
 sed 's#</Project>##' "$R/managed/Directory.Build.props" > "$W/projet.neuf/managed/Directory.Build.props"
 cat >> "$W/projet.neuf/managed/Directory.Build.props" <<'X'

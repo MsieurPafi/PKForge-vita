@@ -55,7 +55,7 @@ target_compile_definitions(dn2cpp_vita_gc PRIVATE GC_LARGE_REGIONS=262144 GC_LAR
 target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=abort -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
   ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=sceKernelCreateMutex -Wl,--wrap=sceKernelDeleteMutex
-  -Wl,--wrap=mmap -Wl,--wrap=munmap
+  -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=_sbrk_r
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii
   # lld et les options de Radical (hosts/vita/vita.clang.toolchain.cmake) : le ld de GNU ne finit pas en 7 minutes sur
   # 340 000 fonctions, lld met 20 secondes. --target2=rel : sans lui, la première exception C++ plante.

@@ -24,6 +24,13 @@ public static unsafe class Native
     [DllImport(H)]
     public static extern long SystemMemoryUsed();
 
+    /// <summary>
+    /// Neuf mesures (épreuve 4), en Ko, -1 si inconnues : libre principale, CDRAM, PHYCONT ; tas GC, dont libre ;
+    /// malloc utilisé, malloc pris au système ; puis le nombre de sémaphores et de mutex vivants.
+    /// </summary>
+    [DllImport(H)]
+    public static extern void MesurerMemoire(long* mesures);
+
     /// <summary>Millisecondes depuis le démarrage de l'hôte.</summary>
     [DllImport(H)]
     public static extern double UptimeMs();

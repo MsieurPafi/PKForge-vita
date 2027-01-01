@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <malloc.h>
 
 void dn2cpp_sched_pump();
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
@@ -63,7 +64,9 @@ void pkh_keyboard_close(void);
 #define DIR "ux0:data/pkdnapp"
 extern "C" {
 // Tas newlib : malloc de Skia et de dn2cpp. Le tas du GC est pris à part, au système (gc/vita_platform.inc).
-unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
+// VitaSDK réserve toute cette taille dès le démarrage. L'app en utilise 23 Mo au plus aux mesures (essais 6 à 13) ;
+// probe_mem_log donne le vrai maximum.
+unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
 // Le pilote graphique : 64 Mo au plus, pris au fur et à mesure (D49, validé au run 62).
 unsigned int sceLibcHeapSize = 64 * 1024 * 1024;
 unsigned int sceLibcHeapInitialSize = 8 * 1024 * 1024;
@@ -104,6 +107,28 @@ extern "C" void probe_log(const char* fmt, ...) {
   sceClibPrintf("[pkdn %s\n", b + 1);
 }
 
+// Ce que malloc prend au tas newlib : le maximum, et le premier refus.
+struct _reent;
+static uint32_t g_malloc_pris, g_malloc_max;
+extern "C" void* __real__sbrk_r(struct _reent*, ptrdiff_t);
+extern "C" void* __wrap__sbrk_r(struct _reent* r, ptrdiff_t n) {  // sous le verrou de malloc
+  void* p = __real__sbrk_r(r, n);
+  if (p != (void*)-1) {
+    g_malloc_pris += (uint32_t)n;
+    if (g_malloc_pris > g_malloc_max) g_malloc_max = g_malloc_pris;
+    return p;
+  }
+  static bool dit;
+  if (n > 0 && !dit) {  // sans probe_log : son %f peut appeler malloc
+    dit = true;
+    char b[120];
+    int l = sceClibSnprintf(b, sizeof b, "ERREUR : tas newlib plein, %u Ko demandes, %u Ko pris sur %u\n", (unsigned)(n >> 10),
+                            (unsigned)(g_malloc_pris >> 10), _newlib_heap_size_user >> 10);
+    if (g_log >= 0 && l > 0) sceIoWrite(g_log, b, l);
+  }
+  return p;
+}
+
 extern "C" void probe_mem_log(const char* step) {
   static bool budget;
   if (!budget) {
@@ -119,9 +144,9 @@ extern "C" void probe_mem_log(const char* step) {
   m.size = sizeof m;
   sceKernelGetFreeMemorySize(&m);
   struct mallinfo mi = mallinfo();
-  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo (%s)",
+  probe_log("memoire : libre principale %.1f Mo, CDRAM %.1f Mo, PHYCONT %.1f Mo ; tas GC %.1f Mo dont %.1f libres ; malloc %.1f Mo, %.1f au plus sur %u (%s)",
             m.size_user / 1048576.0, m.size_cdram / 1048576.0, m.size_phycont / 1048576.0, GC_get_heap_size() / 1048576.0,
-            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, step);
+            GC_get_free_bytes() / 1048576.0, mi.uordblks / 1048576.0, g_malloc_max / 1048576.0, _newlib_heap_size_user >> 20, step);
 }
 
 #define EXPORT static
@@ -236,6 +261,15 @@ int __wrap_sceKernelDeleteMutex(SceUID id) {
   return rv;
 }
 }
+EXPORT void MesurerMemoire(int64_t* v) {
+  SceKernelFreeMemorySizeInfo m = {};
+  m.size = sizeof m;
+  sceKernelGetFreeMemorySize(&m);
+  struct mallinfo mi = mallinfo();
+  v[0] = m.size_user >> 10; v[1] = m.size_cdram >> 10; v[2] = m.size_phycont >> 10;
+  v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
+  v[5] = mi.uordblks >> 10; v[6] = mi.arena >> 10; v[7] = g_semas; v[8] = g_mutex;
+}
 // Ce que fait le pilote pour agrandir un tas, et ce dont sceClibMspaceCreate peut manquer.
 static void essai_tas(const char* quand) {
   SceKernelLwMutexWork verrou;
@@ -340,6 +374,15 @@ EXPORT double Present(void* pixels, int32_t w, int32_t h, int32_t pas) {
 #else
 EXPORT int32_t Hote() { return 0; }
 EXPORT int64_t SystemMemoryUsed() { return absent("SystemMemoryUsed"); }
+extern "C" size_t GC_get_heap_size(void);
+extern "C" size_t GC_get_free_bytes(void);
+extern "C" int64_t memvita_libre(void) __attribute__((weak));  // examen/memvita.c : le budget de la Vita imité
+EXPORT void MesurerMemoire(int64_t* v) {
+  struct mallinfo2 mi = mallinfo2();
+  if (memvita_libre) v[0] = memvita_libre() >> 10;
+  v[3] = GC_get_heap_size() >> 10; v[4] = GC_get_free_bytes() >> 10;
+  v[5] = (mi.uordblks + mi.hblkhd) >> 10; v[6] = (mi.arena + mi.hblkhd) >> 10;
+}
 EXPORT int32_t GpuInit() { return absent("GpuInit"); }
 EXPORT double GpuSwap() { return absent("GpuSwap"); }
 EXPORT void GpuStats(int32_t) { absent("GpuStats"); }
@@ -355,7 +398,7 @@ EXPORT void KeyboardClose() {}
 
 #define E(nom, fn) {nom, (void*)&fn}
 static const PinvokeEntry g_pkhote[] = {
-    E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("UptimeMs", UptimeMs),
+    E("Hote", Hote), E("Pomper", Pomper), E("Log", Log), E("SystemMemoryUsed", SystemMemoryUsed), E("MesurerMemoire", MesurerMemoire), E("UptimeMs", UptimeMs),
     E("Present", Present), E("GpuInit", GpuInit), E("GpuSwap", GpuSwap), E("GpuStats", GpuStats), E("Record", Record),
     E("GpuCopyScreen", GpuCopyScreen), E("InputNext", InputNext), E("KeyboardOpen", KeyboardOpen), E("KeyboardPoll", KeyboardPoll),
     E("KeyboardText", KeyboardText), E("KeyboardClose", KeyboardClose), E("Pouls", Pouls), E("Morceler", Morceler),
