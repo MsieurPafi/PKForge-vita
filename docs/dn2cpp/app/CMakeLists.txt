@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
+add_executable(pkdnapp hote.cpp tas.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
 target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host"
   "${PKPROBE_ROOT}/external/miniaudio" ${RADICAL_DN2CPP_INCLUDES})

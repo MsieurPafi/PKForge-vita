@@ -4,6 +4,7 @@
 # Usage : duree.sh <PkForgeApp ARM> <dossier de données : etude.sav, box1.pk3, assets.pak, fonts/> <minutes> <dossier de sortie>
 #   VITA_USER_MO  mémoire principale laissée au GC, en plus de 20 Mo contigus (110 : ce que l’essai 14 lui laissait avec l’écran)
 #   SAVE          « etude.sav --pk3 box1.pk3 » par défaut ; QEMU : options de plus, par exemple « -E GC_PRINT_STATS=1 »
+#                 SAVE=--accueil : depuis l’accueil, avec la plus grosse save de <donnees>/saves/. QEMU="-E GC_FREE_SPACE_DIVISOR=6" règle le ramassage
 set -euo pipefail
 app="$(realpath "${1:?app}")"; donnees="$(realpath "${2:?donnees}")"; minutes="${3:?minutes}"; mkdir -p "${4:?sortie}"; cd "$4"
 cp -r "$donnees"/. .

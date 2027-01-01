@@ -12,6 +12,8 @@
 #include <malloc.h>
 
 void dn2cpp_sched_pump();
+void tas_regler();
+void tas_alerte(const char* message);
 [[noreturn]] void dn2cpp_throw_entry_point_not_found(const char* name);
 
 extern "C" {
@@ -77,7 +79,6 @@ size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
 void GC_set_abort_func(void (*)(const char*));
 void GC_set_all_interior_pointers(int);
-void GC_set_max_heap_size(size_t);
 void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
@@ -310,7 +311,7 @@ extern "C" IMG_UINT32 __wrap_PVRSRVCreateVirtualAppHint(PVRSRV_PSP2_APPHINT* h) 
 EXPORT int32_t GpuInit() {
   // Le GC est démarré : ses erreurs vont au journal (sinon, au descripteur 2, que freopen a pu déplacer).
   GC_set_abort_func([](const char* m) { probe_log("ECHEC : le GC abandonne : %s", m ? m : "(sans message)"); });
-  GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); });
+  GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); tas_alerte(m); });
   // Une app « safe » n'a pas accès à vs0: : c'est le noyau qui charge la libc de Sony, avant main, parce que l'eboot
   // en importe une fonction (CMakeLists.txt). Les pilotes GLES en ont besoin.
   const uint32_t* w = (const uint32_t*)((uintptr_t)&sceLibcGetFD & ~3u);
@@ -376,7 +377,16 @@ EXPORT double Present(void* pixels, int32_t w, int32_t h, int32_t pas) {
 #define KeyboardText pkh_keyboard_text
 #define KeyboardClose pkh_keyboard_close
 #else
-EXPORT int32_t Hote() { return 0; }
+extern "C" void GC_set_warn_proc(void (*)(char*, uintptr_t));
+EXPORT int32_t Hote() {  // premier appel de l'app, GC prêt : les mêmes réglages du tas que sur la Vita
+  static bool fait;
+  if (!fait) {
+    fait = true;
+    tas_regler();
+    GC_set_warn_proc([](char* f, uintptr_t a) { char m[300]; snprintf(m, sizeof m, f, a); probe_log("gc : %s", m); tas_alerte(m); });
+  }
+  return 0;
+}
 EXPORT int64_t SystemMemoryUsed() { return absent("SystemMemoryUsed"); }
 extern "C" size_t GC_get_heap_size(void);
 extern "C" size_t GC_get_free_bytes(void);
@@ -521,12 +531,7 @@ static void* app(void*) {
   // La couche de Radical compile le GC avec ALL_INTERIOR_POINTERS : tout mot du tas qui tombe au milieu d'un objet le
   // garde en vie. Avec des saves de plusieurs Mo, elles restent toutes (onzième essai). dn2cpp n'en a pas besoin.
   GC_set_all_interior_pointers(0);
-  // PKDN_TAS_MO=100 dans app.txt : plafond du tas, pour les mesures. Aucun par défaut : il est dur, et l'app partie de
-  // l'accueil avec une save Écarlate s'y arrête sur OutOfMemory à 100 comme à 110 Mo (qemu-arm, 70 Mo vivants).
-  const char* plafond = getenv("PKDN_TAS_MO");
-  unsigned mo = plafond ? atoi(plafond) : 0;
-  if (mo) GC_set_max_heap_size((size_t)mo << 20);
-  probe_log("tas du GC : plafond de %u Mo (0 : aucun)", mo);
+  tas_regler();  // tas.cpp : PKDN_TAS_MO et PKDN_TAS_DIVISEUR dans app.txt
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 
