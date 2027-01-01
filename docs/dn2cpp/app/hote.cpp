@@ -77,6 +77,7 @@ size_t GC_get_heap_size(void);
 size_t GC_get_free_bytes(void);
 void GC_set_abort_func(void (*)(const char*));
 void GC_set_all_interior_pointers(int);
+void GC_set_max_heap_size(size_t);
 void GC_set_warn_proc(void (*)(char*, uintptr_t));
 }
 extern "C" int sceLibcGetFD(void*);  // jamais appelée, voir GpuInit
@@ -90,6 +91,7 @@ void veille_finir();
 static SceUID g_log = -1;
 static uint64_t g_t0;
 static double ms() { return (sceKernelGetProcessTimeWide() - g_t0) / 1000.0; }
+extern "C" double now_ms(void) { return sceKernelGetProcessTimeWide() / 1000.0; }  // host/gpu.c
 
 // sceIoWrite, une ligne à la fois : rien n'est perdu si l'app plante.
 extern "C" void probe_log(const char* fmt, ...) {
@@ -519,6 +521,12 @@ static void* app(void*) {
   // La couche de Radical compile le GC avec ALL_INTERIOR_POINTERS : tout mot du tas qui tombe au milieu d'un objet le
   // garde en vie. Avec des saves de plusieurs Mo, elles restent toutes (onzième essai). dn2cpp n'en a pas besoin.
   GC_set_all_interior_pointers(0);
+  // Au plafond, le GC ramasse avant de grandir : sinon une save Écarlate prend toute la mémoire en une heure, avec
+  // 45 Mo vivants dans un tas de 107. PKDN_TAS_MO=0 dans app.txt : pas de plafond.
+  const char* plafond = getenv("PKDN_TAS_MO");
+  unsigned mo = plafond ? atoi(plafond) : 110;
+  if (mo) GC_set_max_heap_size((size_t)mo << 20);
+  probe_log("tas du GC : plafond de %u Mo (0 : aucun)", mo);
   return (void*)(intptr_t)dn2cpp_app_main(g_argc, g_argv);
 }
 

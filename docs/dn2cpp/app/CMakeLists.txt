@@ -33,8 +33,8 @@ target_compile_definitions(pkdnapp PRIVATE ${RADICAL_DN2CPP_DEFINES})
 target_compile_options(pkdnapp PRIVATE -O2 -g)
 
 # Une fonction de la libc de Sony, jamais appelée : le noyau la précharge alors pour le pilote GLES (GpuInit, hote.cpp).
-# L'objet seul : l'archive entière remplacerait des fonctions de newlib.
-execute_process(COMMAND "${CMAKE_AR}" x "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a" SceLibc_SceLibc_sceLibcGetFD.wo
+# malloc_stats_fast sert au journal de host/gpu.c. Ces objets seuls : l'archive entière remplacerait des fonctions de newlib.
+execute_process(COMMAND "${CMAKE_AR}" x "$ENV{VITASDK}/arm-vita-eabi/lib/libSceLibc_stub_weak.a" SceLibc_SceLibc_sceLibcGetFD.wo SceLibc_SceLibc_malloc_stats_fast.wo
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
 
 # Écran : Skia au GPU et PVR_PSP2, comme vita/host.
@@ -71,8 +71,10 @@ target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} 
 target_link_libraries(pkdnapp PRIVATE -Wl,--start-group "${APP_LIB}" dn2cpp_vita_runtime dn2cpp_vita_gc vita-shim -Wl,--end-group stdc++ m z
   # pthread en entier : sinon thread_local retombe sur une variable partagée entre les fils.
   -Wl,--whole-archive pthread -Wl,--no-whole-archive ${RADICAL_DN2CPP_SYSTEM_LIBS}
-  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub SceAudio_stub SceRtc_stub
-  "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_sceLibcGetFD.wo")
+  SceSysmodule_stub SceAppUtil_stub ScePower_stub SceCtrl_stub SceTouch_stub SceIme_stub SceDisplay_stub SceAudio_stub SceRtc_stub)
+# Une option, pas une bibliothèque : CMake peut répéter une bibliothèque, et ces objets seraient alors définis deux fois.
+target_link_options(pkdnapp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_sceLibcGetFD.wo"
+  "${CMAKE_CURRENT_BINARY_DIR}/SceLibc_SceLibc_malloc_stats_fast.wo")
 set_target_properties(pkdnapp PROPERTIES LINK_DEPENDS "${APP_LIB}")
 # 7 millions de relocations : 78 Mo dans l'eboot, 13 une fois regroupées.
 include("${RADICAL}/hosts/vita/relpack.cmake")
