@@ -11,7 +11,7 @@ diff -ru a/managed/PkForgeApp/Hote/Accueil.cs b/managed/PkForgeApp/Hote/Accueil.
          void Montrer()
 diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Programme.cs
 --- a/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 00:36:13.238450487 +0000
-+++ b/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 00:36:18.726839586 +0000
++++ b/managed/PkForgeApp/Hote/Programme.cs	2027-01-01 01:39:57.639435374 +0000
 @@ -36,8 +36,9 @@
  
      public static int Main(string[] args)
@@ -80,7 +80,16 @@ diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Progra
          PkProbe.Out.Log($"creation : {(cree ? "faite" : "ECHEC")} ({modele.Status})");
          Jouer("menu du Pokemon cree", 1, PadButton.Start);
          Calmer("menu", 30_000);
-@@ -232,6 +235,10 @@
+@@ -210,6 +213,8 @@
+         Ecran.Capturer("ui-15-evolution.png");
+         int avant = modele.Selected?.Species ?? 0;
+         Jouer("evolution", 1, PadButton.A);
++        // L'evolution demarre en fond : sans ce signe, une app lente parait calme avant meme qu'elle ait commence.
++        Attendre(() => modele.Selected is { } s && s.Species != avant, 60_000);
+         Calmer("evolution", 120_000);
+         bool evolue = modele.Selected is { } fini && fini.Species != avant;
+         PkProbe.Out.Log($"evolution : {(evolue ? "faite" : "ECHEC")} ({modele.Status})");
+@@ -232,6 +237,10 @@
          PkProbe.Out.Log(Ecran.EcranNoir ? "R1: ECHEC, ecran noir" : !posee ? "R1: ECHEC, Pokemon non pose" : !saisie ? "R1: ECHEC, saisie non fermee" : Garde.Erreurs > 0 ? "R1: ECHEC, erreurs d'ecran" : !cree ? "R1: ECHEC, creation" : !evolue ? "R1: ECHEC, evolution" : change ? "R1: OK" : "R1: ECHEC, dresseur non modifie");
          PkProbe.Out.Log($"peintures au CPU (calques) : {Ecran.AuCpu}");
  
@@ -91,7 +100,7 @@ diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Progra
          Rejouer(args);
          if (longue >= 0) Endurance(modele, int.Parse(args[longue + 1]));
          if (args.Contains("--libre")) Libre();
-@@ -372,6 +379,7 @@
+@@ -372,6 +381,7 @@
      /// Joue des boutons et mesure, pour chacun, le temps du bouton à l'écran (code de PKForge et
      /// première image), puis les images qui suivent (animations) pendant 250 ms au plus.
      /// </summary>
@@ -99,7 +108,7 @@ diff -ru a/managed/PkForgeApp/Hote/Programme.cs b/managed/PkForgeApp/Hote/Progra
      private static void Jouer(string nom, int fois, params PadButton[] boutons)
      {
          var action = new List<double>();
-@@ -402,6 +410,7 @@
+@@ -402,6 +412,7 @@
              }
          }
          Ecran.SurToile = null;
