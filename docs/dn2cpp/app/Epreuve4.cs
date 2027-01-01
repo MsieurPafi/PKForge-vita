@@ -19,6 +19,7 @@ public static partial class Programme
         private const double Gel = 10_000;      // ms : un geste plus long compte comme un gel
         private const long LibreVoulu = 20 * 1024; // Ko libres à la fin (examen)
         private const long Derive = 2 * 1024;   // Ko perdus au plus entre la dixième minute et la fin
+        private const long DeriveMalloc = 4 * 1024; // le plus haut de malloc après la dixième minute, comparé à celui d'avant : les caches d'images montent et descendent de quelques Mo
 
         private static readonly Random Hasard = new(4);
         private static readonly PadButton[] Croix = [PadButton.Up, PadButton.Down, PadButton.Left, PadButton.Right];
@@ -28,7 +29,7 @@ public static partial class Programme
         private static double s_pire;
         private static string s_ou = "", s_pireOu = "";
         private static bool s_dessine;
-        private static long s_libreMin = long.MaxValue;
+        private static long s_libreMin = long.MaxValue, s_mallocMax;
 
         private struct Memo
         {
@@ -43,6 +44,7 @@ public static partial class Programme
             for (int i = 0; i < 9; i++) v[i] = -1;
             PkProbe.Native.MesurerMemoire(v);
             var m = new Memo { Libre = v[0], Cdram = v[1], Phycont = v[2], Tas = v[3], TasLibre = v[4], Malloc = v[5], MallocPris = v[6], Semaphores = v[7], Mutex = v[8] };
+            s_mallocMax = Math.Max(s_mallocMax, m.Malloc);
             if (m.Libre >= 0) s_libreMin = Math.Min(s_libreMin, m.Libre);
             return m;
         }
@@ -63,7 +65,7 @@ public static partial class Programme
             long debut = Stopwatch.GetTimestamp();
             double duree = minutes * 60_000, prochaine = 60_000, repere = Math.Min(600_000, duree / 3);
             Memo reference = default, fin;
-            long vivantAvant = 0;
+            long vivantAvant = 0, mallocAvant = 0;
             int tours = 0;
             PkProbe.Out.Log($"E4 debut : {minutes} minutes, {modele.BoxCount} boites, {Occupees()} Pokemon, save {empreinte} ; {Mesurer()}");
 
@@ -87,7 +89,7 @@ public static partial class Programme
                         Minute((int)(ms / 60_000), tours);
                         prochaine = (Math.Floor(ms / 60_000) + 1) * 60_000;
                     }
-                    if (reference.Tas == 0 && ms >= repere) { reference = Vivant("repere"); vivantAvant = GC.GetTotalMemory(false); }
+                    if (reference.Tas == 0 && ms >= repere) { reference = Vivant("repere"); vivantAvant = GC.GetTotalMemory(false); mallocAvant = s_mallocMax; s_mallocMax = 0; }
                     if (ms >= duree) break;
                 }
                 Action("verifier", Verifier);
@@ -98,7 +100,7 @@ public static partial class Programme
             long vivantFin = GC.GetTotalMemory(false);
             foreach (var (nom, a) in Actions.OrderBy(a => a.Key)) PkProbe.Out.Log($"E4 action {nom} : {a.Fois} fois, {a.Echecs} echecs, pire geste {a.Pire:F0} ms");
             Minute((int)(Vite.Ms(debut) / 60_000), tours);
-            PkProbe.Out.Log($"E4 derive depuis le repere : libre {fin.Libre - reference.Libre} Ko, tas GC {fin.Tas - reference.Tas} Ko, CDRAM {fin.Cdram - reference.Cdram} Ko, vivant {(vivantFin - vivantAvant) / 1024} Ko, malloc {fin.Malloc - reference.Malloc} Ko, semaphores {fin.Semaphores - reference.Semaphores}");
+            PkProbe.Out.Log($"E4 derive depuis le repere : libre {fin.Libre - reference.Libre} Ko, tas GC {fin.Tas - reference.Tas} Ko, CDRAM {fin.Cdram - reference.Cdram} Ko, vivant {(vivantFin - vivantAvant) / 1024} Ko, plus haut de malloc {s_mallocMax - mallocAvant} Ko (pris au systeme {fin.MallocPris - reference.MallocPris} Ko), semaphores {fin.Semaphores - reference.Semaphores}");
 
             var raisons = new List<string>();
             if (s_echecs > 0) raisons.Add($"{s_echecs} actions ratees");
@@ -108,7 +110,7 @@ public static partial class Programme
             if (Empreinte(original) != empreinte) raisons.Add("save d'origine modifiee");
             if (fin.Libre >= 0 && fin.Libre < LibreVoulu) raisons.Add($"{fin.Libre / 1024} Mo libres a la fin");
             if (fin.Libre >= 0 && reference.Libre - fin.Libre > Derive) raisons.Add($"memoire instable ({(reference.Libre - fin.Libre) / 1024} Mo perdus)");
-            if (fin.Malloc >= 0 && fin.Malloc - reference.Malloc > Derive) raisons.Add($"malloc instable (+{(fin.Malloc - reference.Malloc) / 1024} Mo)");
+            if (s_mallocMax - mallocAvant > DeriveMalloc) raisons.Add($"malloc instable (+{(s_mallocMax - mallocAvant) / 1024} Mo)");
             if (fin.Cdram >= 0 && reference.Cdram - fin.Cdram > Derive) raisons.Add($"CDRAM instable ({(reference.Cdram - fin.Cdram) / 1024} Mo perdus)");
             if (fin.Semaphores - reference.Semaphores > 4) raisons.Add("semaphores qui s'accumulent");
             PkProbe.Out.Log(raisons.Count == 0 ? "E4: OK" : $"E4: ECHEC, {string.Join(" ; ", raisons)}");
