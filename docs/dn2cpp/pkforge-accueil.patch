@@ -1,3 +1,16 @@
+diff --git a/src/PKForge.App/MauiProgram.cs b/src/PKForge.App/MauiProgram.cs
+index 34acd38..359a35b 100644
+--- a/src/PKForge.App/MauiProgram.cs
++++ b/src/PKForge.App/MauiProgram.cs
+@@ -115,7 +115,7 @@ public static class MauiProgram
+         builder.Services.AddSingleton<PokeparkWeatherService>();
+         builder.Services.AddSingleton<CryService>();
+         builder.Services.AddSingleton<IParkOfflineStateStore, PokeparkOfflinePreferencesStore>();
+-        builder.Services.AddSingleton<ParkOfflineJournalService>();
++        builder.Services.AddSingleton(sp => new ParkOfflineJournalService(sp.GetRequiredService<IParkOfflineStateStore>()));
+         builder.Services.AddTransient<PokeparkPage>();
+         builder.Services.AddSingleton<ThemeService>();
+         builder.Services.AddSingleton<GamepadRouter>();
 diff --git a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs b/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
 index 3cab783..5d4d8f3 100644
 --- a/src/PKForge.App/Platforms/Android/AndroidEmulatorScanner.cs
@@ -41,3 +54,16 @@ index 3cab783..5d4d8f3 100644
                      && file.Version == Version && file.Install == InstallEpoch)
                      _entries = file.Entries;
              }
+diff --git a/src/PKForge.App/Services/AppDataTransfer.cs b/src/PKForge.App/Services/AppDataTransfer.cs
+index d1d6364..5b5a15b 100644
+--- a/src/PKForge.App/Services/AppDataTransfer.cs
++++ b/src/PKForge.App/Services/AppDataTransfer.cs
+@@ -99,7 +99,7 @@ public static class AppDataTransfer
+     public static void SetToRelink(IReadOnlyList<WatchedRoot> roots)
+     {
+         if (roots.Count == 0) Preferences.Default.Remove(DataTransfer.RelinkKey);
+-        else Preferences.Default.Set(DataTransfer.RelinkKey, System.Text.Json.JsonSerializer.Serialize(roots.ToList()));
++        else Preferences.Default.Set(DataTransfer.RelinkKey, PKForge.JsonSerializer.Serialize(roots.ToList()));
+     }
+ 
+     /// <summary>Opens a picked archive: copied first, since a zip needs a stream it can seek.</summary>

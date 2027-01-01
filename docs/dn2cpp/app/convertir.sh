@@ -9,4 +9,4 @@ refs=(-r "${CORELIB:?}"); for f in "$1"/*.dll; do [ "$(basename "$f")" = PkForge
 opts=(); while read -r m; do opts+=(--cut "$m"); done < "$ici/coupures.txt"
 while read -r t; do opts+=(--reflection-root "$t"); done < <(cat "$ici/../comparaison/racines.txt" "$ici/racines.txt")
 dotnet "${DN2CPP:?}/src/Dn2Cpp.Cli/bin/Release/net11.0/dn2cpp.dll" "$1/PkForgeApp.dll" "${refs[@]}" --auto-ref --no-shared-generics \
-  "${opts[@]}" --link-xml "$ici/../comparaison/link.xml" --reflection-root System.Enum -o "$2"
+  "${opts[@]}" --link-xml "$ici/../comparaison/link.xml" --link-xml "$ici/link.xml" --reflection-root System.Enum -o "$2"

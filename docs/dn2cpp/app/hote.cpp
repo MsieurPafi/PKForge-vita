@@ -522,6 +522,12 @@ int main() {
     snprintf(texte, sizeof texte, "%d", (int)(((long long)local.tick - (long long)utc.tick) / 60000000));
     setenv("PKPROBE_DECALAGE_MIN", texte, 0);
     probe_log("heure : locale = UTC %s minutes", texte);
+    // DateTime.Now de dn2cpp lit l'heure par newlib, pas par TimeZoneInfo : TZ aussi (signe inverse, règle POSIX).
+    int m = atoi(getenv("PKPROBE_DECALAGE_MIN"));
+    char tz[24];
+    snprintf(tz, sizeof tz, "VITA%c%02d:%02d", m < 0 ? '+' : '-', abs(m) / 60, abs(m) % 60);
+    setenv("TZ", tz, 1);
+    tzset();
   } else {
     probe_log("heure : ERREUR, decalage illisible (0x%x), l'app reste en UTC", (unsigned)rtc);
   }
