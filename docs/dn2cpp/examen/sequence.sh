@@ -76,11 +76,12 @@ for e in "${etapes[@]}"; do
     if ./console.sh --console --sans-installer > "$R/examen.txt" 2>&1; then ok=1; log "examen : OK"; else log "examen : ECHEC"; tail -5 "$R/examen.txt"; fi
     ;;
   duree)
-    envoyer "$SAVE_DUREE" "$D/epreuve.sav"
-    # box1.pk3 remplit les boîtes de la save fabriquée (3e génération) ; une vraie save a déjà ses Pokémon.
-    pk3="--pk3 box1.pk3 "; [ "$SAVE_DUREE" = donnees/etude.sav ] || pk3=""
-    lancer duree "epreuve.sav $pk3--epreuve $MINUTES" $((MINUTES + 20)) 'E4: OK' && ok=1 || true;;
+    # Partie de l'accueil, comme un joueur : l'app ouvre la plus grosse save de saves/.
+    envoyer "$SAVE_DUREE" "$D/saves/epreuve.sav"
+    lancer duree "--accueil --epreuve $MINUTES" $((MINUTES + 20)) 'E4: OK' && ok=1 || true;;
   accueil)
+    # Sur la petite save : les copies de l'heure de gestes ne doivent pas s'ouvrir à sa place.
+    curl -sS "$FTP/" -Q "*DELE $D/saves/epreuve.sav" -Q "*DELE $D/saves/epreuve.out.sav" -o /dev/null 2>/dev/null || true
     envoyer donnees/etude.sav "$D/saves/etude.sav"
     lancer accueil "--accueil --banque" 15 'ACCUEIL: OK' && ok=1 || true;;
   esac
