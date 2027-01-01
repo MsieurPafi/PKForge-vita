@@ -1,5 +1,32 @@
 # Journal
 
+## 01/01/2027 — dn2cpp : la liste de l'épreuve 2 sous Mono, sur la Vita (branche `dn2cpp`)
+
+- **Console :** deuxième Vita, même accord. App Mono à part (`pkmono1`, PKMX00001, `ux0:data/pkmonox/`), un lancement ; l'app v1 et ses données intactes. Ce n'est pas un essai dn2cpp : il ne compte pas dans les dix.
+- **Résultat :** quatre vraies saves, 164 actions, journal et saves identiques à .NET et au quatorzième essai dn2cpp, octet pour octet. Code 0, originaux intacts.
+- **Temps :** 249,8 s sous Mono (JIT, sans AOT, 10 566 méthodes compilées), 195,4 s sous dn2cpp. Une fois le code compilé, Mono est au niveau de dn2cpp, et plus rapide sur les rubans : 0,9 à 2,5 s contre 4,7 à 6,7. À regarder avant l'épreuve 5.
+- **Ligne `ERREUR : veille` à 60,8 s :** fausse alerte, l'épreuve n'affiche rien.
+
+```
+[ 249745.7] logcat[4/DOTNET] EXAMEN : 4 saves, 0 echecs, 4 actions refusees
+[ 249758.1] memoire : libre principale 109.0 Mo, CDRAM 112.0 Mo, PHYCONT 26.0 Mo (fin de Main)
+[ 249761.6] fin : code 0
+```
+
+## 01/01/2027 — dn2cpp : quatorzième essai console, 79 Mo libres (branche `dn2cpp`)
+
+- **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour son absence. Paquet `pkdnapp15` : fork au commit 6ab5907a, et tas newlib de 64 Mo au lieu de 128 (VitaSDK réserve tout ce tas au démarrage).
+- **App avec écran :** `R1: OK`, code 0, 80,7 s, aucune erreur. 166 Mo libres au départ (102 avant), 79 à la fin (15 avant). malloc : 26,5 Mo au plus sur 64. Curseur 45 ms en moyenne.
+- **Épreuve 2 :** OK, 195,4 s, quatre saves identiques à .NET, 87 Mo libres à la fin, originaux intacts.
+- **Mono, sur PC :** le Mono de la v1 (G0, x64) donne les mêmes journaux et les mêmes saves que .NET et dn2cpp sur 10 saves de test, avec les sources de PKForge de l'étude comme avec celles de la v1. Les 10 saves obtenues, rejouées une seconde fois par chacun, restent identiques.
+- **Reste :** la même liste sous Mono avec les vraies saves (`examen/console-mono.sh`, app à part PKMX00001). Sept essais comptés sur dix.
+
+```
+[     14.2] memoire : libre principale 166.0 Mo, CDRAM 112.0 Mo, PHYCONT 26.0 Mo ; tas GC 0.0 Mo dont 0.0 libres ; malloc 0.0 Mo, 0.0 au plus sur 64 (demarrage)
+[  80655.9] memoire : libre principale 79.0 Mo, CDRAM 57.0 Mo, PHYCONT 6.0 Mo ; tas GC 45.6 Mo dont 18.8 libres ; malloc 22.4 Mo, 26.5 au plus sur 64 (a la fin)
+[ 195422.8] memoire : libre principale 87.0 Mo, CDRAM 112.0 Mo, PHYCONT 6.0 Mo ; tas GC 69.3 Mo dont 37.1 libres ; malloc 1.0 Mo, 4.1 au plus sur 64 (a la fin)
+```
+
 ## 31/12/2026 — dn2cpp : treizième essai console, l'app et l'épreuve 2 avec le nouveau ménage (branche `dn2cpp`)
 
 - **Console :** deuxième Vita (PCH-2000, 3.60), accord de Côme pour la soirée. Paquet `pkdnapp14`, deux lancements.
