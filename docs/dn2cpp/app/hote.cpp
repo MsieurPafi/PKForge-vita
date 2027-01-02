@@ -568,7 +568,8 @@ int main() {
   probe_mem_log("demarrage");
   essai_fichiers();
   lire_arguments();
-  if (chdir(DIR) != 0 || dn2cpp_pal_chdir(DIR) != 0) { probe_log("ECHEC : chdir %s", DIR); sceKernelExitProcess(2); }
+  // Le même « / » en tête que getcwd (vita/shim/fs.c) : sans lui, Path.GetFullPath tient le chemin pour relatif.
+  if (chdir(DIR) != 0 || dn2cpp_pal_chdir("/ux0:/data/pkdnapp") != 0) { probe_log("ECHEC : chdir %s", DIR); sceKernelExitProcess(2); }
   if (const char* mhz = getenv("PKPROBE_CPU_MHZ")) {
     int rv = scePowerSetArmClockFrequency(atoi(mhz));
     scePowerSetBusClockFrequency(222);

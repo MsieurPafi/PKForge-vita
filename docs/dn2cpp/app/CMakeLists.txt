@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${pal}" DEPENDS "${CORE}/platform/posix/dn2cpp_system
     "${CORE}/platform/posix/dn2cpp_system_native.cpp" > "${pal}")
 set_source_files_properties("${pal}" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/compat/avant.h;-w")
 
-add_executable(pkdnapp hote.cpp tas.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
+add_executable(pkdnapp hote.cpp chemins.cpp tas.cpp gros_malloc.cpp veille.cpp systeme.cpp entrees.c son.c "${pal}"
   "${CORE}/intrinsics/dn2cpp_openssl_crypto_digest.cpp" "${RADICAL}/runtime/dn2cpp/dn2cpp_openssl_aes.cpp")
 target_include_directories(pkdnapp PRIVATE compat "${PKPROBE_ROOT}/vita/native/compat" "${PKPROBE_ROOT}/host"
   "${PKPROBE_ROOT}/external/miniaudio" ${RADICAL_DN2CPP_INCLUDES})
@@ -60,6 +60,8 @@ target_compile_definitions(dn2cpp_vita_gc PRIVATE GC_LARGE_REGIONS=262144 GC_LAR
 target_link_options(pkdnapp PRIVATE ${RADICAL_DN2CPP_LINK_OPTIONS} ${shim_wrap} -Wl,--wrap=abort -Wl,--wrap=_exit -Wl,--wrap=eglGetProcAddress
   ${suivi} -Wl,--wrap=sceKernelStartThread -Wl,--wrap=sceClibPrintf -Wl,--wrap=PVRSRVCreateVirtualAppHint
   -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=sceKernelCreateMutex -Wl,--wrap=sceKernelDeleteMutex
+  -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoRemove -Wl,--wrap=sceIoRename -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoChstat
+  -Wl,--wrap=sceIoMkdir -Wl,--wrap=sceIoRmdir -Wl,--wrap=sceIoDopen
   -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=_sbrk_r
   -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=free -Wl,--wrap=malloc_usable_size
   -Wl,--wrap=_Z24dn2cpp_pal_console_writeiPKcj -Wl,--wrap=_Z22dn2cpp_pinvoke_resolvePKcS0_S0_ii

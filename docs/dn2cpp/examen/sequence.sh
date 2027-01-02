@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Un essai console complet de l'app dn2cpp (PKDN00002), en quatre lancements, sans personne devant la Vita :
+#   accueil   accueil, Banque, Saves, Poképark           ACCUEIL: OK (en premier : un défaut du départ se voit tout de suite)
 #   boites    scénario des boîtes sur etude.sav          R1: OK
 #   examen    épreuve 2, mêmes saves que .NET            console.sh
 #   duree     épreuve 4, une heure de gestes             E4: OK
-#   accueil   accueil, Banque, Saves, Poképark           ACCUEIL: OK (en dernier : le plus gourmand en mémoire)
 # N'écrit que dans ux0:data/pkdnapp-pkg/ et ux0:data/pkdnapp/. Les saves données sont seulement lues, l'app travaille sur
 # des copies. Une connexion FTP à la fois. Un échec n'arrête pas la suite, sauf si la Vita ne répond plus.
 # Usage, depuis le dossier du paquet, après « console.sh --preparer <save>… » :
@@ -27,7 +27,7 @@ repond() {
   return 1
 }
 installer=1; if [ "${1:-}" = --sans-installer ]; then installer=0; shift; fi
-etapes=("$@"); [ $# -gt 0 ] || etapes=(boites examen duree accueil)
+etapes=("$@"); [ $# -gt 0 ] || etapes=(accueil boites examen duree)
 for e in "${etapes[@]}"; do case "$e" in boites|examen|duree|accueil) ;; *) log "étape inconnue : $e"; exit 2;; esac; done
 [ -s "$SAVE_DUREE" ] || { log "ECHEC : $SAVE_DUREE absente"; exit 2; }
 (shasum -a 256 -c SHA256 2>/dev/null || sha256sum -c SHA256) > /dev/null || { log "ECHEC : paquet abîmé"; exit 1; }

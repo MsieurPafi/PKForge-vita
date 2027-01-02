@@ -1,5 +1,21 @@
 # Journal
 
+## 02/01/2027 — dn2cpp : quinzième essai console (paquet pkdnapp16), deux étapes sur quatre (branche `dn2cpp`)
+
+Deuxième Vita, quatre lancements par `examen/sequence.sh`. Huit essais de l'examen utilisés sur dix.
+
+- **Boîtes :** `R1: OK`, 77,8 s. Mémoire libre : 178 Mo au démarrage, 44 à la fin (le tas du GC prend 93 Mo d'avance, dont 64 libres à la fin). malloc 8,9 Mo au plus, et 18,4 en gros blocs.
+- **Épreuve 2 :** journal et 4 vraies saves identiques à .NET, 121 s (195 au quatorzième essai, 250 sous Mono), 121 Mo libres à la fin.
+- **Heure de gestes et accueil :** arrêt à 3,2 s, avant le premier écran. Rien de mesuré.
+- **Cause (lue dans le code) :** le PAL de Radical donne les chemins tels quels à `sceIoOpen`, sans la normalisation de `vita/shim/fs.c`. L'accueil est le premier à écrire les préférences (`File.WriteAllText`) ; le chemin commençait par « /ux0:/ ». De plus, `Path.GetFullPath` utilisait un dossier courant sans « / » en tête et collait le chemin deux fois. `qemu-arm` ne peut pas montrer ce défaut.
+- **Correctif, pas encore essayé sur console :** `app/chemins.cpp` enveloppe les appels `sceIo` à chemin, et les deux dossiers courants sont les mêmes. La séquence commence maintenant par l'accueil.
+
+```
+[  3181.2] [systeme] MkDir(/ux0:/data/pkdnapp/ux0:data/pkdnapp/saves) : errno 17
+[  3195.7] ECHEC : System.IO.IOException: I/O error occurred.
+[ 75896.2] R1: OK
+```
+
 ## 01/01/2027 — dn2cpp : une heure sur une fausse Écarlate (branche `dn2cpp-endurance`)
 
 - **Rien sur console.** PC et `qemu-arm` seulement, 110 Mo.
