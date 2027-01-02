@@ -92,6 +92,8 @@ public sealed partial class Noeud
         return surface.Snapshot();
     }
 
+    internal bool TientUneToile => _toile is not null || _toileImage is not null || _toilePeinture is not null;
+
     private void LacherToile()
     {
         _toileImage?.Dispose();

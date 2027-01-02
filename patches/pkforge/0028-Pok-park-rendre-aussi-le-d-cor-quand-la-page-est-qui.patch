@@ -1,0 +1,59 @@
+From ece433a70afb5f850a6032267fb781277f1093b4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 18:33:52 +0000
+Subject: [PATCH] =?UTF-8?q?Pok=C3=A9park=20:=20rendre=20aussi=20le=20d?=
+ =?UTF-8?q?=C3=A9cor=20quand=20la=20page=20est=20quitt=C3=A9e=20pendant=20?=
+ =?UTF-8?q?son=20chargement?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/PKForge.App/Views/PokeparkPage.cs | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/src/PKForge.App/Views/PokeparkPage.cs b/src/PKForge.App/Views/PokeparkPage.cs
+index 14e9f89..6ecd49d 100644
+--- a/src/PKForge.App/Views/PokeparkPage.cs
++++ b/src/PKForge.App/Views/PokeparkPage.cs
+@@ -420,7 +420,7 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+ 
+     protected override void OnAppearing()
+     {
+-        base.OnAppearing(); _active = true;
++        base.OnAppearing(); _active = true; _artUnwanted = false;
+         _secondClaim ??= IPlatformApplication.Current?.Services.GetService<SecondScreenState>()?.Routes.CreateClaim(SecondScreenOwner.Pokepark);
+         _secondClaim?.Activate();
+         IPlatformApplication.Current?.Services.GetService<PokeparkJournalState>()?.Open();
+@@ -556,9 +556,14 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+     /// <summary>A save is about to open: small devices need the memory more than a quick second visit.</summary>
+     internal void ReleaseArt()
+     {
+-        if (!_active && !_loading) _scene.ReleaseArt();
++        if (_active) return;
++        // Left while the art was still loading: it is let go as soon as it is there.
++        if (_loading) _artUnwanted = true;
++        else _scene.ReleaseArt();
+     }
+ 
++    private bool _artUnwanted;
++
+     private async Task LoadParkAsync()
+     {
+         if (_loading) return;
+@@ -567,7 +572,11 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+         {
+             var needsInitialization = _scene.Residents.Count == 0;
+             await _scene.LoadArtAsync().ConfigureAwait(true);
+-            if (!_active) return;
++            if (!_active)
++            {
++                if (_artUnwanted) _scene.ReleaseArt();
++                return;
++            }
+             _canvas.InvalidateSurface();
+             if (needsInitialization)
+             {
+-- 
+2.43.0
+

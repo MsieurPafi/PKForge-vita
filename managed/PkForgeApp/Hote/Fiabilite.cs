@@ -29,7 +29,9 @@ public static partial class Programme
         {
             // Comme un joueur qui passe par le Poképark avant d'ouvrir sa save : le décor du parc
             // (plus de 20 Mo) doit être rendu à l'ouverture (D64).
-            if (!VisiterLeParc()) return false;
+            // Tour 3 : seulement avant la 9e génération, pour que le décor soit encore à charger.
+        bool dernier = quoi == "tour 3";
+        if (!(dernier && save.Generation < 9) && !VisiterLeParc(!dernier)) return false;
             if (PkProbe.Out.OnMono && save == essais[0])
             {
                 PkProbe.Native.Morceler(0);
@@ -51,21 +53,47 @@ public static partial class Programme
         return bon;
     }
 
-    private static bool VisiterLeParc()
+    private static PokeparkPage? s_parc;
+    private static object? Champ(object o, string nom) => o.GetType().GetField(nom, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(o);
+    private static object? DecorDuParc() => Champ(Champ(s_parc!, "_scene")!, "_art");
+
+    private static int ToilesDuParc() => s_parc!.GetVisualTreeDescendants().OfType<IView>().Count(v => v.Handler is Noeud { TientUneToile: true });
+
+    /// <summary>Le parc, quitté dézoomé une fois prêt ; ou quitté pendant qu'il charge encore.</summary>
+    private static bool VisiterLeParc(bool attendre)
     {
         _ = (Task)typeof(HomePage).GetMethod("PushParkAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Devant, null)!;
         Attendre(() => Devant is PokeparkPage, 30_000);
-        if (Devant is not PokeparkPage) { PkProbe.Out.Log("  ERREUR : le parc ne s'ouvre pas"); return false; }
-        var scene = typeof(PokeparkPage).GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Devant)!;
-        var decor = typeof(PokeparkScene).GetField("_art", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        long t = Stopwatch.GetTimestamp();
-        Attendre(() => decor.GetValue(scene) is not null, 30_000);
-        PkProbe.Out.Log($"parc : decor {(decor.GetValue(scene) is null ? "ABSENT" : "pret")} en {Vite.Ms(t):F0} ms");
-        bool bon = decor.GetValue(scene) is not null;
-        Memoire("le parc");
+        if (Devant is not PokeparkPage parc) { PkProbe.Out.Log("  ERREUR : le parc ne s'ouvre pas"); return false; }
+        s_parc = parc;
+        bool bon = true;
+        if (attendre)
+        {
+            long t = Stopwatch.GetTimestamp();
+            Attendre(() => DecorDuParc() is not null, 30_000);
+            bon = DecorDuParc() is not null;
+            PkProbe.Out.Log($"parc : decor {(bon ? "pret" : "ABSENT")} en {Vite.Ms(t):F0} ms");
+            // La vue large dessine droit dans la carte, sans la petite image intermédiaire.
+            Cadence("parc, dezoome", 1);
+            int toiles = ToilesDuParc();
+            PkProbe.Out.Log($"parc : {toiles} dessin(s) a l'ecran");
+            bon &= toiles > 0;
+            Memoire("le parc");
+        }
+        else PkProbe.Out.Log($"parc : quitte sans attendre, decor {(DecorDuParc() is null ? "pas encore la" : "deja la")}");
         for (int i = 0; i < 12 && Devant is not HomePage; i++) { Jouer("quitter le parc", 1, PadButton.B); Attendre(() => Devant is HomePage, 2_000); }
-        Calmer("retour du parc", 3_000);
+        if (attendre) Calmer("retour du parc", 3_000);
         return bon && Devant is HomePage;
+    }
+
+    /// <summary>Après l'ouverture d'une save de 9e génération : ni décor, ni dessin du parc qui le retiendrait (D64).</summary>
+    private static bool ParcRendu()
+    {
+        Attendre(() => Champ(s_parc!, "_loading") is false, 30_000);
+        bool decor = DecorDuParc() is not null;
+        int toiles = ToilesDuParc();
+        PkProbe.Out.Log($"parc : decor {(decor ? "ENCORE LA" : "rendu")}, {toiles} dessin(s) garde(s)");
+        return !decor && toiles == 0;
     }
 
     private static readonly List<(string Nom, WeakReference Session)> s_ouvertes = [];
@@ -115,6 +143,7 @@ public static partial class Programme
         if (Devant is not BoxBrowserPage) { PkProbe.Out.Log($"  pas ouverte : {services.GetRequiredService<SavePickerViewModel>().Status}"); return false; }
         PkProbe.Out.Log($"  ouverte en {Vite.Ms(t):F0} ms, {boites.BoxCount} boites");
         Calmer("boites", 15_000);
+        if (save.Generation >= 9 && !ParcRendu()) return false;
         Memoire($"{save.FileName}, ouverte");
         Ecran.Capturer($"fiabilite-{save.FileName}-1.png");
 

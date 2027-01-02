@@ -561,6 +561,6 @@
 
 - **Contexte :** PKForge garde la page du parc toute la session, avec sa carte : le sol (5,5 Mo), la planche des objets, et une copie teintée des deux hors du plein jour. Au run 79, il restait 13 Mo avec Violet, sans être passé par le parc.
 - **Options :** tout rendre en quittant le parc, mais le décor manque alors 2 s à chaque visite ; ne pas garder l'image d'origine à côté de la teintée, mais il faudrait relire la carte quand la lumière change ; rendre le décor seulement quand la place manque.
-- **Choix :** le rendre juste avant d'ouvrir une save de 9e génération (3 à 4,4 Mo, et une modification en tient plusieurs copies). Avec les autres saves, rien ne change (`patches/pkforge/0026`).
+- **Choix :** le rendre juste avant d'ouvrir une save de 9e génération (3 à 4,4 Mo, et une modification en tient plusieurs copies). Avec les autres saves, rien ne change (`patches/pkforge/0026`, et `0028` si on quitte le parc pendant qu'il charge).
 - **Vérifié hors console :** machine de dev, un tour par le parc avant chaque save : Émeraude et Violet passent sur trois tours, et la mémoire ne grandit pas d'un tour à l'autre.
 - **À voir sur la console :** `--fiabilite` passe maintenant par le parc avant chaque save. Le moment le plus serré est la relecture du décor avec Violet encore ouverte.
