@@ -1,5 +1,17 @@
 # Journal
 
+## 02/01/2027 — Run console 79 : le paquet complet s'installe et marche (PR 18 et 19)
+
+Paquet `1.0-essai3` (`d3eb731`, les PR 18 et 19 réunies), cinq lancements sur la deuxième Vita, par-dessus le run 78. Aucun plantage, toutes les saves au même sha256.
+
+- **Fichier manquant :** l'écran nomme `lib/System.Private.CoreLib.dll`. Vu aussi par Côme.
+- **Mauvaise version :** l'écran donne les deux, `1.0-essai3` et `0.9-autre` (lu dans le log).
+- **Premier lancement :** `installe.txt` apparaît, l'accueil est prêt à 18,7 s, puis 16,7 s au lancement suivant. L'écart vient surtout de la liste de méthodes (ci-dessous). La première image arrive à 11,2 s dans les deux cas : le contrôle des fichiers ne se voit pas.
+- **Bulle :** Côme a ouvert l'app et trouve ça « pas mal du tout ». L'installation s'est faite par « promote », pas par VitaShell.
+- **`FIABILITE: OK` en 376 s**, quatre saves sur trois tours. Violet avec DLC s'ouvre en 2,1 s et s'enregistre en 8,5 à 9,6 s. À la fin, 12 Mo de mémoire principale libres et plus grand bloc 28,4 Mo (27 et 38,7 au run 78, sans Violet). Au plus bas, 13 Mo, et 5 au tour morcelé. Rien ne grandit d'un tour à l'autre.
+- **Liste de méthodes livrée refusée :** `chauffe : liste d'un autre build, ignoree`. Les .dll contiennent le numéro de commit, donc la clé change à chaque commit. À corriger dans la prochaine PR.
+- **Partie de Côme sur la version 78 :** 107 s, « quelques freezes mais rien de méchant ». Poképark 2,6 s à la première ouverture, boîtes 1 à 1,5 s, thème 1 à 1,2 s, menus 0,35 s. La mémoire est montée de 124 à 170 Mo : à regarder avant de figer la v1.
+
 ## 01/01/2027 — 26 saves, de Rouge à Z-A, essayées hors console
 
 Aucun run console. Saves fabriquées avec PKHeX (une par jeu ou presque), pas des parties réelles. Rien n'a abîmé une save ni planté l'app.
@@ -8,11 +20,29 @@ Aucun run console. Saves fabriquées avec PKHeX (une par jeu ou presque), pas de
 - **Le moteur seul :** environ 35 modifications par save, sous .NET, sous Mono et en AOT sous `qemu-arm`. Mêmes octets partout, sauf les fonctions qui tirent au hasard.
 - **Let's Go, refus sans dégât :** l'équipe y vit dans les boîtes, et le contrôle d'écriture de PKForge refuse alors tout changement de l'équipe. Défaut de PKForge, identique sous .NET. Le fichier n'est pas touché.
 - **Colosseum et XD :** la liste « How to get » échoue dans PKHeX (`ArgumentOutOfRangeException`), identique sous .NET. Vu dans le moteur, pas essayé à l'écran.
-- **Écarlate et Violet avec DLC :** 4,4 Mo au lieu de 3,2, jamais essayé sur console. Sous `qemu-arm`, environ 10 Mo de plus gardés et 15 Mo de plus au pire moment. Il restait 27 Mo de mémoire principale au run 78 : ça devrait passer, à vérifier.
+- **Écarlate et Violet avec DLC :** 4,4 Mo au lieu de 3,2, pas encore essayé sur console ce jour-là. Sous `qemu-arm`, environ 10 Mo de plus gardés et 15 Mo de plus au pire moment. Il restait 27 Mo de mémoire principale au run 78 : ça devrait passer, et c'est passé au run 79.
 - **Fils de travail au repos :** ils retenaient d'anciennes copies de la save (D63).
 - **`--fiabilite` :** le test supposait 30 cases par boîte ; il lit maintenant le vrai nombre (20 sur Game Boy, 25 dans Let's Go).
 - **Piège de mesure sous `qemu-arm` :** les variables d'environnement sont sur la pile du fil principal, et leurs lettres ressemblent à des adresses du tas. Le GC gardait jusqu'à 60 Mo de trop. Lancer avec `env -i`.
-- **Pas vérifié :** le tas morcelé, qui n'existe que sur la Vita.
+- **Pas vérifié ici :** le tas morcelé, qui n'existe que sur la Vita (5 Mo libres au plus bas au run 79).
+
+## 31/12/2026 — Hors console : un paquet complet, et un message s'il est mal copié (D62)
+
+- **`tools/build-release.sh`** : tout reconstruit d'un coup dans le cloud (Mono, Skia, AOT). 220 fichiers et 194 Mo dans `pkprobe/`, `.vpk` de 33 Mo, 191 Mo zippés. Mêmes fichiers que l'installation complète du run 61, plus `cris.pak`, `pmd.pak` et `version.txt`.
+- **`host/complet.c`**, essayé sur la machine de dev : dossier vide, autre version, fichier absent ou coupé, paquet complet. Le paquet dézippé passe le contrôle.
+- **Bulle** : nom PKForge, icône et page. Même identifiant, même dossier de données.
+- **Pas vu :** l'écran du message, l'installation de ce `.vpk` et l'app construite ici.
+
+- **Après relecture :** le script refait tout depuis les sources et les patchs du commit, et le message en version `PUBLIC=1` dit où trouver le pilote. Paquet à essayer : `1.0-essai2`, commit `d80a449`.
+
+**Run à faire**, avec l'accord de Côme, en installant le `.vpk` puis en copiant tout `pkprobe/` par-dessus (ne pas toucher à `saves/`, `data/`, `cache/`) :
+
+1. Avant le premier lancement, renommer `lib/System.Private.CoreLib.dll`. On doit voir l'écran PKForge qui nomme ce fichier, et un bouton ferme l'app. Remettre le nom.
+2. Changer `version.txt`. On doit voir les deux versions. Remettre le bon.
+3. Lancer normalement. `installe.txt` apparaît, l'accueil arrive avec les saves et réglages d'avant. Noter la durée de ce premier contrôle, puis relancer pour comparer.
+4. Regarder la bulle et sa page.
+
+**Échec :** `.vpk` refusé (image de la bulle), écran noir à l'étape 1 ou 2, dump, ou message alors que tout est copié.
 
 ## 31/12/2026 — Hors console : préparer la sortie de la v1
 

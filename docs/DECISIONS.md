@@ -540,10 +540,19 @@
 - **Choix :** le noyau (`patches/runtime/0035`), pour les objets du GC d'au moins 256 Ko. 12 Mo restent aux bibliothèques de Sony ; au-delà, on revient au tas, puis au noyau avec une marge de 4 Mo. Le tas passe de 200 à 184 Mo pour leur laisser la place.
 - **Vérifié hors console :** cette partie du code avec un faux noyau, sous AddressSanitizer (marge, table pleine, tas plein, tout rendu). Le vrai comportement se voit au prochain run, tas morcelé exprès.
 
+## D62 — Une première installation contrôlée au lancement
+
+- **Contexte :** l'app s'installe en deux temps, un `.vpk` puis un dossier de plus de 200 fichiers à copier dans `ux0:data/`. S'il manque, l'app se fermait sans un mot. Et un eboot avec des .dll d'une autre version ne marche pas (D26).
+- **Options :** tout mettre dans le `.vpk`, donc séparer les fichiers lus des fichiers écrits partout dans l'hôte et l'app ; contrôler chaque fichier à chaque lancement, des secondes en plus ; ou les contrôler une fois par version.
+- **Choix :** la troisième (`host/complet.c`). `tools/build-release.sh` met dans le `.vpk` la version et la taille de chaque fichier. Le premier lancement d'une version vérifie tout et l'écrit dans `installe.txt`. Les suivants ne regardent que la version et deux fichiers indispensables. S'il manque quelque chose, un écran en anglais, comme l'app, dit quoi refaire.
+- **Limites :** la taille est comparée, pas le contenu. Un fichier effacé après le premier lancement n'est plus vu.
+- **La bulle** s'appelle PKForge, avec son logo. L'identifiant reste `PKFP00001` et le dossier `ux0:data/pkprobe` : les saves et les réglages déjà là servent toujours. Réinstaller le `.vpk` suffit.
+- **État :** contrôle essayé hors console, écran et bulle pas encore vus sur la Vita.
+
 ## D63 — Les fils de travail au repos s'arrêtent après une seconde
 
 - **Contexte :** après un enregistrement, des fils de travail de .NET restent en attente 20 s. Leur pile garde d'anciennes références, que le GC doit croire : vu au débogueur, l'une d'elles retenait une copie entière de la save.
 - **Options :** lancer chaque contrôle de save sur un fil à part, donc toucher PKForge à plusieurs endroits ; vider la pile des fils au repos (essayé, sans effet net) ; raccourcir leur attente, un réglage prévu par .NET.
 - **Choix :** l'attente passe de 20 s à 1 s (`DOTNET_ThreadPool_ThreadTimeoutMs`, `host/main.c`).
 - **Vérifié hors console :** save Violet avec DLC (4,4 Mo), mémoire gardée par le GC après un enregistrement. Machine de dev : 50 à 54 Mo au lieu de 61 à 108. `qemu-arm` : 58 à 62 Mo au lieu de 58 à 88. Mêmes saves écrites.
-- **À voir sur la console :** le gain réel, et que recréer des fils plus souvent ne coûte rien de visible.
+- **Console (run 79) :** Violet avec DLC passe sur trois tours, et la mémoire ne grandit pas d'un tour à l'autre. Le gain lui-même n'y est pas mesuré, et personne n'a encore joué longtemps avec ce réglage.

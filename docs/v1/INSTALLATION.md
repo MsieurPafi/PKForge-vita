@@ -1,6 +1,6 @@
 # Installer PKForge sur PS Vita (brouillon)
 
-> **Brouillon, rien n'est publié.** Ce guide décrit le paquet de la version `bacac61` (run 78). Le nom de l'archive et de la bulle peuvent encore changer : voir [`PREPARATION.md`](PREPARATION.md).
+> **Brouillon, rien n'est publié.** Ce guide décrit le paquet que fait `tools/build-release.sh`, pas encore essayé sur console : voir [`PREPARATION.md`](PREPARATION.md).
 
 ## Ce qu'il faut
 
@@ -13,14 +13,14 @@ Aucun plugin n'est demandé, ni connexion à internet.
 
 ## Première installation
 
-1. Sur l'ordinateur, décompresse l'archive. Elle contient `pkprobe.vpk` et un dossier `pkprobe`.
+1. Sur l'ordinateur, décompresse l'archive. Elle contient `PKForge.vpk`, un dossier `pkprobe` et un dossier `LICENCES`.
 2. Dans VitaShell, appuie sur SELECT pour ouvrir la connexion USB ou FTP.
 3. Copie le dossier `pkprobe` dans `ux0:data/`. Tu dois obtenir `ux0:data/pkprobe/app.txt`, et pas `ux0:data/pkprobe/pkprobe/app.txt`.
-4. Copie `pkprobe.vpk` où tu veux sur `ux0:`, puis ouvre-le dans VitaShell pour l'installer. Accepte la demande de permissions étendues.
-5. Lance la bulle « PKProbe ». L'écran reste noir une dizaine de secondes, et l'app répond au bout d'une quinzaine.
+4. Copie `PKForge.vpk` où tu veux sur `ux0:`, puis ouvre-le dans VitaShell pour l'installer. Accepte la demande de permissions étendues.
+5. Lance la bulle « PKForge ». L'écran reste noir une dizaine de secondes, et l'app répond au bout d'une quinzaine.
 6. Au premier lancement, le professeur se présente, puis l'app crée `ux0:data/pkprobe/saves/`.
 
-**L'app se ferme aussitôt ?** Le dossier de l'étape 3 manque ou n'est pas au bon endroit.
+**Un message en anglais s'affiche ?** Des fichiers manquent, sont incomplets ou viennent d'une autre version. L'écran dit quoi recopier. Tes saves ne sont pas touchées.
 
 ## Ouvrir une save
 
@@ -61,7 +61,7 @@ L'écran tactile marche aussi. **START et SELECT ensemble quittent l'app** ; app
 ## Mettre à jour
 
 1. Quitte l'app.
-2. Remplace **tous** les fichiers fournis dans `ux0:data/pkprobe/`, et installe le nouveau `.vpk`. Les deux vont ensemble : un mélange de versions peut empêcher l'app de démarrer.
+2. Remplace **tous** les fichiers fournis dans `ux0:data/pkprobe/`, et installe le nouveau `.vpk`. Les deux vont ensemble : sinon, l'app affiche un message au lieu de démarrer.
 3. Ne touche pas à `data/`, `cache/` et `saves/`. Ils contiennent ta Bank, tes réglages et tes saves.
 
 ## Désinstaller

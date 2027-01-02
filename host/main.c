@@ -43,6 +43,7 @@
 #include "jitnote.h"
 #include "dllpreload.h"
 #include "son.h"
+#include "complet.h"
 #include "echantillons.h"
 #include <fcntl.h>
 #include <pthread.h>
@@ -1201,6 +1202,17 @@ main (void)
 	g_t0 = now_ms ();
 	vita_fs_lent = acces_lent;
 	mkdir (VITA_APP_DIR, 0777);
+	char message[2048];
+	if (!complet_verifier ("app0:fichiers.txt", VITA_APP_DIR, message, sizeof (message))) {
+		sceClibPrintf ("[pkprobe] installation incomplete : %s\n", message);
+		FILE *f = fopen (VITA_APP_DIR "/log.txt", "w");
+		if (f) {
+			fprintf (f, "ERREUR : installation incomplete\n%s\n", message);
+			fclose (f);
+		}
+		complet_montrer (message);
+		sceKernelExitProcess (3);
+	}
 	run.argc = vita_read_app (line, sizeof (line), argv, 32);
 	run.argv = argv;
 	run.rv = -1;
