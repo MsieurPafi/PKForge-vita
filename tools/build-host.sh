@@ -55,9 +55,11 @@ cp "$PACK/native/System.Private.CoreLib.dll" "$OUT/app/lib/"
 (cd "$OUT/app/lib" && ls -- *.dll) > "$OUT/app/lib.txt"   # évite à l'hôte de lister lib/ (D28)
 for app in "${APPS[@]}"; do
   log "app managée : managed/$app"
-  # Sans le numéro de commit dans les .dll : les mêmes sources donnent alors les mêmes .dll, et la
-  # liste de méthodes apprise sur la console (chauffe.txt) reste bonne au commit suivant.
-  dotnet build "$ROOT/managed/$app" -c Release -nologo -v q -p:IncludeSourceRevisionInInformationalVersion=false > "$OUT/$app-build.log" 2>&1 \
+  # Ni numéro de commit ni date dans les .dll (PKHeX met l'heure du build) : les mêmes sources
+  # donnent alors les mêmes .dll, et la liste de méthodes apprise sur la console (chauffe.txt)
+  # reste bonne au commit suivant.
+  REPRO=(-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false -p:SourceRevisionId=)
+  dotnet build "$ROOT/managed/$app" -c Release -nologo -v q "${REPRO[@]}" > "$OUT/$app-build.log" 2>&1 \
     || { tail -20 "$OUT/$app-build.log"; exit 1; }
   cp "$ROOT/managed/$app/bin/Release/net10.0/"*.dll "$OUT/app/"
   for d in "$ROOT/managed/$app/"*.pk3; do

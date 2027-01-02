@@ -8,7 +8,7 @@ Parti de la partie de Côme au run 79 (124 à 170 Mo en 107 s). Mesuré sur la m
 - **Thème de couleurs :** les anciens accueils partent bien. Chaque thème neuf garde 1 à 4 Mo d'images.
 - **Bank et Saves :** 3 et 10 Mo à la première ouverture, rien de plus ensuite.
 - **Message d'état du parc :** quitter le parc dans les cinq secondes levait une exception, rattrapée par l'hôte pendant une partie, mais comptée comme un échec par `--fiabilite` (`patches/pkforge/0027`).
-- **Liste de méthodes :** les .dll ne contiennent plus le numéro de commit, et `tools/build-release.sh` n'embarque `chauffe.txt` que si elle vient du même build. Après le prochain run, prendre celle de la console pour le paquet final.
+- **Liste de méthodes :** les .dll ne contiennent plus ni numéro de commit ni heure de build. Reconstruites de zéro à un autre commit, elles sont identiques. `tools/build-release.sh` n'embarque `chauffe.txt` que si elle vient du même build. Après le prochain run, prendre celle de la console pour le paquet final.
 - **`--fiabilite` passe par le parc avant chaque save**, et `--boutons Theme` change de thème et compte les accueils encore en mémoire.
 
 ## 02/01/2027 — Run console 79 : le paquet complet s'installe et marche (PR 18 et 19)
