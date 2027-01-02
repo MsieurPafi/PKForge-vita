@@ -62,8 +62,12 @@ mkdir -p "$OUT/LICENCES"
 cp -R "$APP" "$OUT/pkprobe"
 cp "$VPK" "$OUT/PKForge.vpk"
 # Appris par une console : ces deux fichiers, facultatifs, raccourcissent les premiers lancements.
-if [ -d "$ROOT/build/vita/appris" ]; then cp "$ROOT"/build/vita/appris/{shaders.bin,chauffe.txt} "$OUT/pkprobe/"
-else log "ATTENTION : pas de build/vita/appris (shaders.bin et chauffe.txt d'une console), premier lancement plus long"; fi
+appris="$ROOT/build/vita/appris"
+if [ -f "$appris/shaders.bin" ]; then cp "$appris/shaders.bin" "$OUT/pkprobe/"
+else log "ATTENTION : pas de build/vita/appris/shaders.bin, premier lancement plus long"; fi
+# L'app refuse la liste d'un autre build (première ligne : la clé de l'AOT).
+if [ "$(head -1 "$appris/chauffe.txt" 2>/dev/null || true)" = "$(cat "$ROOT/build/vita/aot/.stamp")" ]; then cp "$appris/chauffe.txt" "$OUT/pkprobe/"
+else log "ATTENTION : build/vita/appris/chauffe.txt absent ou d'un autre build, premier lancement plus long (en prendre un sur la console)"; fi
 
 log "licences"
 PKF="$ROOT/external/PKForge"

@@ -519,6 +519,8 @@ public static partial class Programme
             if (nom[0] == 'T' && nom.Split('x') is [var tx, var ty]) { var ou = new SKPoint(int.Parse(tx[1..]), int.Parse(ty)); Glisser($"toucher {ou}", ou, ou); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (nom == "Lance") { Lancer(); Calmer(nom, 3_000); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
             if (nom == "Doigt") { s_capturerDefilement = true; Defilement("fiche au doigt", new(760, 430)); Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png"); continue; }
+            // « Theme » : les couleurs suivantes, l'accueil refait, et les accueils d'avant qui devraient être partis.
+            if (nom == "Theme") { ChangerTheme(); continue; }
             if (Noeud.Verifier > 0) PkProbe.Out.Log($"{Noeud.Verifs} mises en page verifiees");
             Jouer($"bouton {nom}", 1, Enum.Parse<PadButton>(nom));
             Calmer(nom, s_profil ? 1_500 : 10_000);
@@ -526,6 +528,23 @@ public static partial class Programme
             Ecran.Capturer($"bouton-{++rang:D2}-{nom}.png");
             Memoire(nom);
         }
+    }
+
+    private static readonly List<WeakReference> s_accueils = [];
+
+    private static void ChangerTheme()
+    {
+        s_accueils.Add(new WeakReference(s_pile.RootPage));
+        var themes = PKForge.Chrome.ColorThemes.All;
+        int rang = themes.ToList().FindIndex(t => t.Id == PKForge.Chrome.ColorTheme.Current.Id);
+        ColorThemeSetting.Set(themes[(rang + 1) % themes.Count]);
+        _ = ((App)Application.Current!).ReloadForThemeAsync();
+        Calmer("theme", 10_000);
+        Memoire($"theme {PKForge.Chrome.ColorTheme.Current.Id}");
+        var vivants = s_accueils.Where(a => a.IsAlive).ToArray();
+        PkProbe.Out.Log($"  accueils d'avant encore en memoire : {vivants.Length} sur {s_accueils.Count}");
+        if (vivants.Length > 0 && Environment.GetEnvironmentVariable("PKPROBE_FUITES") == "1")
+            PkProbe.Out.Log($"    retenu par :\n      {(vivants[0].Target is { } o ? Fuites.Chemin(o) : null) ?? "aucun champ statique (pile, code natif)"}");
     }
 
     private static int Jit() => PkProbe.Out.OnMono ? PkProbe.Native.JitCount() : 0;
