@@ -1,5 +1,17 @@
 # Journal
 
+## 02/01/2027 — Run console 79 : le paquet complet s'installe et marche (PR 18 et 19)
+
+Paquet `1.0-essai3` (`d3eb731`, les PR 18 et 19 réunies), cinq lancements sur la deuxième Vita, par-dessus le run 78. Aucun plantage, toutes les saves au même sha256.
+
+- **Fichier manquant :** l'écran nomme `lib/System.Private.CoreLib.dll`. Vu aussi par Côme.
+- **Mauvaise version :** l'écran donne les deux, `1.0-essai3` et `0.9-autre` (lu dans le log).
+- **Premier lancement :** `installe.txt` apparaît, l'accueil est prêt à 18,7 s, puis 16,7 s au lancement suivant. L'écart vient surtout de la liste de méthodes (ci-dessous). La première image arrive à 11,2 s dans les deux cas : le contrôle des fichiers ne se voit pas.
+- **Bulle :** Côme a ouvert l'app et trouve ça « pas mal du tout ». L'installation s'est faite par « promote », pas par VitaShell.
+- **`FIABILITE: OK` en 376 s**, quatre saves sur trois tours. Violet avec DLC s'ouvre en 2,1 s et s'enregistre en 8,5 à 9,6 s. À la fin, 12 Mo de mémoire principale libres et plus grand bloc 28,4 Mo (27 et 38,7 au run 78, sans Violet). Au plus bas, 13 Mo, et 5 au tour morcelé. Rien ne grandit d'un tour à l'autre.
+- **Liste de méthodes livrée refusée :** `chauffe : liste d'un autre build, ignoree`. Les .dll contiennent le numéro de commit, donc la clé change à chaque commit. À corriger dans la prochaine PR.
+- **Partie de Côme sur la version 78 :** 107 s, « quelques freezes mais rien de méchant ». Poképark 2,6 s à la première ouverture, boîtes 1 à 1,5 s, thème 1 à 1,2 s, menus 0,35 s. La mémoire est montée de 124 à 170 Mo : à regarder avant de figer la v1.
+
 ## 31/12/2026 — Hors console : un paquet complet, et un message s'il est mal copié (D62)
 
 - **`tools/build-release.sh`** : tout reconstruit d'un coup dans le cloud (Mono, Skia, AOT). 220 fichiers et 194 Mo dans `pkprobe/`, `.vpk` de 33 Mo, 191 Mo zippés. Mêmes fichiers que l'installation complète du run 61, plus `cris.pak`, `pmd.pak` et `version.txt`.
