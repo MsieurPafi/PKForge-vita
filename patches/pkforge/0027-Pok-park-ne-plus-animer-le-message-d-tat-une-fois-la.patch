@@ -1,0 +1,34 @@
+From 8eb898f8b86892401825f9bd141c6de38e01c7cc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 18:00:23 +0000
+Subject: [PATCH 27/27] =?UTF-8?q?Pok=C3=A9park=20:=20ne=20plus=20animer=20?=
+ =?UTF-8?q?le=20message=20d'=C3=A9tat=20une=20fois=20la=20page=20quitt?=
+ =?UTF-8?q?=C3=A9e?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Quitter le parc dans les cinq secondes levait une exception sur la Vita.
+---
+ src/PKForge.App/Views/PokeparkPage.cs | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/PKForge.App/Views/PokeparkPage.cs b/src/PKForge.App/Views/PokeparkPage.cs
+index 446f923..14e9f89 100644
+--- a/src/PKForge.App/Views/PokeparkPage.cs
++++ b/src/PKForge.App/Views/PokeparkPage.cs
+@@ -411,7 +411,10 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+         _statusPill.Opacity = 1;
+         Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(5), () =>
+         {
+-            if (shown == _statusShown) _ = _statusPill.FadeToAsync(0, 600);
++            if (shown != _statusShown) return;
++            // Left in the meantime: a page off screen has nothing to animate with.
++            if (_active) _ = _statusPill.FadeToAsync(0, 600);
++            else _statusPill.Opacity = 0;
+         });
+     }
+ 
+-- 
+2.43.0
+

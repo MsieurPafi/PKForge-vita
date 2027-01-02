@@ -547,7 +547,7 @@
 - **Choix :** la troisième (`host/complet.c`). `tools/build-release.sh` met dans le `.vpk` la version et la taille de chaque fichier. Le premier lancement d'une version vérifie tout et l'écrit dans `installe.txt`. Les suivants ne regardent que la version et deux fichiers indispensables. S'il manque quelque chose, un écran en anglais, comme l'app, dit quoi refaire.
 - **Limites :** la taille est comparée, pas le contenu. Un fichier effacé après le premier lancement n'est plus vu.
 - **La bulle** s'appelle PKForge, avec son logo. L'identifiant reste `PKFP00001` et le dossier `ux0:data/pkprobe` : les saves et les réglages déjà là servent toujours. Réinstaller le `.vpk` suffit.
-- **État :** contrôle essayé hors console, écran et bulle pas encore vus sur la Vita.
+- **État :** validé au run 79. L'installation par VitaShell reste à voir : le run a utilisé « promote ».
 
 ## D63 — Les fils de travail au repos s'arrêtent après une seconde
 
@@ -556,3 +556,11 @@
 - **Choix :** l'attente passe de 20 s à 1 s (`DOTNET_ThreadPool_ThreadTimeoutMs`, `host/main.c`).
 - **Vérifié hors console :** save Violet avec DLC (4,4 Mo), mémoire gardée par le GC après un enregistrement. Machine de dev : 50 à 54 Mo au lieu de 61 à 108. `qemu-arm` : 58 à 62 Mo au lieu de 58 à 88. Mêmes saves écrites.
 - **Console (run 79) :** Violet avec DLC passe sur trois tours, et la mémoire ne grandit pas d'un tour à l'autre. Le gain lui-même n'y est pas mesuré, et personne n'a encore joué longtemps avec ce réglage.
+
+## D64 — Le décor du Poképark est rendu avant d'ouvrir une save de 9e génération
+
+- **Contexte :** PKForge garde la page du parc toute la session, avec sa carte : le sol (5,5 Mo), la planche des objets, et une copie teintée des deux hors du plein jour. Au run 79, il restait 13 Mo avec Violet, sans être passé par le parc.
+- **Options :** tout rendre en quittant le parc, mais le décor manque alors 2 s à chaque visite ; ne pas garder l'image d'origine à côté de la teintée, mais il faudrait relire la carte quand la lumière change ; rendre le décor seulement quand la place manque.
+- **Choix :** le rendre juste avant d'ouvrir une save de 9e génération (3 à 4,4 Mo, et une modification en tient plusieurs copies). Avec les autres saves, rien ne change (`patches/pkforge/0026`).
+- **Vérifié hors console :** machine de dev, un tour par le parc avant chaque save : Émeraude et Violet passent sur trois tours, et la mémoire ne grandit pas d'un tour à l'autre.
+- **À voir sur la console :** `--fiabilite` passe maintenant par le parc avant chaque save. Le moment le plus serré est la relecture du décor avec Violet encore ouverte.

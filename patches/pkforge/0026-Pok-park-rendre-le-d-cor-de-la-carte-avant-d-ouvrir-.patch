@@ -1,0 +1,107 @@
+From 653ad0c5cacdce14c2985ef08fdce46ee7473a01 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 17:56:55 +0000
+Subject: [PATCH 26/27] =?UTF-8?q?Pok=C3=A9park=20:=20rendre=20le=20d=C3=A9?=
+ =?UTF-8?q?cor=20de=20la=20carte=20avant=20d'ouvrir=20une=20save=20de=209e?=
+ =?UTF-8?q?=20g=C3=A9n=C3=A9ration?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La page du parc est gardée pour toute la session, avec sa carte : deux images de
+5,5 Mo et leur copie teintée le soir. Sur la Vita, cette place manque à une
+save de 3 à 4,4 Mo. Le décor est relu à la visite suivante ; avec les autres
+saves, rien ne change.
+---
+ src/PKForge.App/Views/HomePage.cs      |  1 +
+ src/PKForge.App/Views/PokeparkPage.cs  |  6 ++++++
+ src/PKForge.App/Views/PokeparkScene.cs | 13 +++++++++++++
+ src/PKForge.Chrome/ParkPaint.cs        | 12 +++++++++++-
+ 4 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/src/PKForge.App/Views/HomePage.cs b/src/PKForge.App/Views/HomePage.cs
+index b414672..abb2613 100644
+--- a/src/PKForge.App/Views/HomePage.cs
++++ b/src/PKForge.App/Views/HomePage.cs
+@@ -1668,6 +1668,7 @@ public sealed partial class HomePage : ContentPage, IPadHandler
+         PerfTrace.Mark("open");
+         PerfTrace.Mark("open.settle");
+         PerfTrace.Mark("open.total");
++        if (save.Generation >= 9) _parkPage?.ReleaseArt(); // 3 to 4.4 MB a copy, and an edit holds several
+         await _viewModel.OpenAsync(save);
+         PerfTrace.Since("open.total", "open.session", close: false);
+         if (_viewModel.OpenedSave)
+diff --git a/src/PKForge.App/Views/PokeparkPage.cs b/src/PKForge.App/Views/PokeparkPage.cs
+index c9254e8..446f923 100644
+--- a/src/PKForge.App/Views/PokeparkPage.cs
++++ b/src/PKForge.App/Views/PokeparkPage.cs
+@@ -550,6 +550,12 @@ public sealed class PokeparkPage : ContentPage, IPadHandler, IPadStickHandler
+         return parties;
+     }
+ 
++    /// <summary>A save is about to open: small devices need the memory more than a quick second visit.</summary>
++    internal void ReleaseArt()
++    {
++        if (!_active && !_loading) _scene.ReleaseArt();
++    }
++
+     private async Task LoadParkAsync()
+     {
+         if (_loading) return;
+diff --git a/src/PKForge.App/Views/PokeparkScene.cs b/src/PKForge.App/Views/PokeparkScene.cs
+index 7eeae4b..fb24e2f 100644
+--- a/src/PKForge.App/Views/PokeparkScene.cs
++++ b/src/PKForge.App/Views/PokeparkScene.cs
+@@ -133,6 +133,19 @@ public sealed class PokeparkScene(ISpriteService sprites, PokeparkSpriteService
+         }
+     }
+ 
++    /// <summary>Lets go of the map's art, over 20 MB with its evening tint: the next <see cref="LoadArtAsync"/>
++    /// reads it again. Only while the park is not on screen.</summary>
++    public void ReleaseArt()
++    {
++        ParkArt? art;
++        lock (_artGate)
++        {
++            if (_art is null) return; // never loaded, or still loading
++            (art, _art, _artLoad) = (_art, null, null);
++        }
++        art.Dispose();
++    }
++
+     private static readonly SKColor Background = SKColor.Parse("#233a39");
+     private readonly ParkLowRes _lowRes = new(), _lowResAmbient = new();
+ 
+diff --git a/src/PKForge.Chrome/ParkPaint.cs b/src/PKForge.Chrome/ParkPaint.cs
+index b9d130c..3b95041 100644
+--- a/src/PKForge.Chrome/ParkPaint.cs
++++ b/src/PKForge.Chrome/ParkPaint.cs
+@@ -6,7 +6,7 @@ namespace PKForge.Chrome;
+ 
+ /// <summary>A park map's art ready for depth sorting: the ground, with the objects' soft shadows
+ /// painted flat on it, and the solid objects cut into pieces by depth.</summary>
+-public sealed class ParkArt
++public sealed class ParkArt : IDisposable
+ {
+     /// <summary>All pieces share one bitmap: Source is where this one lies in it, Left and Top
+     /// where it goes on the map.</summary>
+@@ -51,6 +51,16 @@ public sealed class ParkArt
+         return (ground, pieces);
+     }
+ 
++    public void Dispose()
++    {
++        Ground.Dispose();
++        if (Pieces.Count > 0) Pieces[0].Bitmap.Dispose();
++        if (_lit is not { } lit) return;
++        lit.Ground.Dispose();
++        if (lit.Pieces.Length > 0) lit.Pieces[0].Bitmap.Dispose();
++        _lit = null;
++    }
++
+     /// <summary>Takes ownership of the layers, which must have the same size. depth holds every
+     /// solid pixel's base (red: high byte, green: low byte); without it each touching group of
+     /// solid pixels is one piece.</summary>
+-- 
+2.43.0
+

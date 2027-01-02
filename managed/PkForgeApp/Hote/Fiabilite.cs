@@ -27,6 +27,9 @@ public static partial class Programme
         foreach (var (quoi, trous) in tours)
         foreach (var save in essais)
         {
+            // Comme un joueur qui passe par le Poképark avant d'ouvrir sa save : le décor du parc
+            // (plus de 20 Mo) doit être rendu à l'ouverture (D64).
+            if (!VisiterLeParc()) return false;
             if (PkProbe.Out.OnMono && save == essais[0])
             {
                 PkProbe.Native.Morceler(0);
@@ -46,6 +49,23 @@ public static partial class Programme
         // En dernier, pour ne rien changer à la mémoire des essais : où passe le temps d'une grosse save.
         if (essais.FirstOrDefault(s => new FileInfo(s.DocumentId).Length > 2_000_000) is { } grosse) MesureSv(grosse.DocumentId);
         return bon;
+    }
+
+    private static bool VisiterLeParc()
+    {
+        _ = (Task)typeof(HomePage).GetMethod("PushParkAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Devant, null)!;
+        Attendre(() => Devant is PokeparkPage, 30_000);
+        if (Devant is not PokeparkPage) { PkProbe.Out.Log("  ERREUR : le parc ne s'ouvre pas"); return false; }
+        var scene = typeof(PokeparkPage).GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Devant)!;
+        var decor = typeof(PokeparkScene).GetField("_art", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        long t = Stopwatch.GetTimestamp();
+        Attendre(() => decor.GetValue(scene) is not null, 30_000);
+        PkProbe.Out.Log($"parc : decor {(decor.GetValue(scene) is null ? "ABSENT" : "pret")} en {Vite.Ms(t):F0} ms");
+        bool bon = decor.GetValue(scene) is not null;
+        Memoire("le parc");
+        for (int i = 0; i < 12 && Devant is not HomePage; i++) { Jouer("quitter le parc", 1, PadButton.B); Attendre(() => Devant is HomePage, 2_000); }
+        Calmer("retour du parc", 3_000);
+        return bon && Devant is HomePage;
     }
 
     private static readonly List<(string Nom, WeakReference Session)> s_ouvertes = [];

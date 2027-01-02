@@ -55,7 +55,9 @@ cp "$PACK/native/System.Private.CoreLib.dll" "$OUT/app/lib/"
 (cd "$OUT/app/lib" && ls -- *.dll) > "$OUT/app/lib.txt"   # évite à l'hôte de lister lib/ (D28)
 for app in "${APPS[@]}"; do
   log "app managée : managed/$app"
-  dotnet build "$ROOT/managed/$app" -c Release -nologo -v q > "$OUT/$app-build.log" 2>&1 \
+  # Sans le numéro de commit dans les .dll : les mêmes sources donnent alors les mêmes .dll, et la
+  # liste de méthodes apprise sur la console (chauffe.txt) reste bonne au commit suivant.
+  dotnet build "$ROOT/managed/$app" -c Release -nologo -v q -p:IncludeSourceRevisionInInformationalVersion=false > "$OUT/$app-build.log" 2>&1 \
     || { tail -20 "$OUT/$app-build.log"; exit 1; }
   cp "$ROOT/managed/$app/bin/Release/net10.0/"*.dll "$OUT/app/"
   for d in "$ROOT/managed/$app/"*.pk3; do
