@@ -1,5 +1,21 @@
 # Journal
 
+## 02/01/2027 — dn2cpp : seizième essai console (pkdnapp16, chemins corrigés), l'accueil bute sur File.Copy (branche `dn2cpp`)
+
+Deuxième Vita, neuvième essai sur les dix de l'examen. Eboot 758460cb, `REGLAGES=PKDN_TAS_MO=96`.
+
+- **Accueil : échec à 4,7 s.** `chemins.cpp` a bien corrigé l'arrêt du quinzième essai (aucune ligne `[chemins]`), puis :
+  `[4665.9] [systeme] CopyFile() : errno 22`, et `IOException: Invalid argument`. Sans doute la copie de l'index de la
+  Banque en `.bak` (`FileBankService.SaveIndex`), juste après la création de `data/bank`.
+- **Boîtes : `R1: OK`**, 83,4 s, 45 Mo libres à la fin, curseur à 45,5 ms en moyenne.
+- **Épreuve 2 : OK**, 4 saves identiques à .NET, 123,3 s, 121 Mo libres.
+- **Une heure sur Écarlate** : lancée depuis les boîtes (`epreuve.sav --epreuve 60`, sans l'accueil). Résultat à venir.
+
+Cause la plus probable : le `CopyFile` de dn2cpp finit par `fchmod`, et un échec y est fatal. Mono fait le même appel et
+passe, mais son eboot est « unsafe », le nôtre « safe » : hypothèse, pas vérifiée. Corrigé dans `systeme.cpp` : le contenu
+seul décide du résultat, les dates sont copiées si possible, et un refus est logué. `utimensat`, qui répondait ENOSYS,
+passe par `utimes` : l'étape `saves gardees` de l'accueil s'en sert. **Pas encore vu sur la console.** Nouvel eboot : 0ceac13f.
+
 ## 02/01/2027 — dn2cpp : quinzième essai console (paquet pkdnapp16), deux étapes sur quatre (branche `dn2cpp`)
 
 Deuxième Vita, quatre lancements par `examen/sequence.sh`. Huit essais de l'examen utilisés sur dix.

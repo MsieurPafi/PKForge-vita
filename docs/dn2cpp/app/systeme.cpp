@@ -11,6 +11,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -28,7 +29,6 @@ static int manque(const char* nom, bool& dit) {
 }
 #define STUB(type, nom, args) extern "C" type nom args { static bool dit; return (type)manque(#nom, dit); }
 STUB(int, fstatfs, (int, struct statfs*))
-STUB(int, utimensat, (int, const char*, const struct timespec*, int))
 STUB(int, flock, (int, int))  // Le PAL le prend comme « verrous non pris en charge », comme sous Mono (D21).
 STUB(intptr_t, SystemNative_INotifyInit, ())
 STUB(intptr_t, SystemNative_INotifyAddWatch, (intptr_t, const char*, uint32_t))
@@ -58,6 +58,19 @@ extern "C" void syslog(int, const char* fmt, ...) {
   vsnprintf(b, sizeof b, fmt, ap);
   va_end(ap);
   probe_log("[syslog] %s", b);
+}
+
+// newlib n'a que utimes. vita/shim/fs.c y ramène le chemin à « ux0: ».
+extern "C" int utimensat(int, const char* chemin, const struct timespec* t, int) {
+  struct timeval v[2] = {{t[0].tv_sec, t[0].tv_nsec / 1000}, {t[1].tv_sec, t[1].tv_nsec / 1000}};
+  int r = utimes(chemin, v);
+  if (r < 0) {
+    static int dits;
+    int e = errno;
+    if (dits++ < 5) probe_log("[systeme] utimes(%s) : errno %d", chemin, e);
+    errno = e;
+  }
+  return r;
 }
 
 // Des fichiers ordinaires seulement : une boucle vaut l'appel unique.
@@ -160,7 +173,22 @@ SUIVI(int32_t, FTruncate, (intptr_t f, int64_t n), (f, n), nullptr)
 SUIVI(int32_t, Write, (intptr_t f, const void* b, int32_t n), (f, b, n), nullptr)
 SUIVI(int32_t, PWrite, (intptr_t f, const void* b, int32_t n, int64_t p), (f, b, n, p), nullptr)
 SUIVI(int32_t, PRead, (intptr_t f, void* b, int32_t n, int64_t p), (f, b, n, p), nullptr)
-SUIVI(int32_t, CopyFile, (intptr_t a, intptr_t b, int64_t n), (a, b, n), nullptr)
+
+// File.Copy : le contenu seul décide du résultat. Le PAL de dn2cpp finit par fchmod, que la console refuse (EINVAL) : la
+// banque ne s'ouvrait pas. Les droits ne servent à rien sur ux0: ; les dates sont copiées si possible.
+extern "C" int32_t __wrap_SystemNative_CopyFile(intptr_t source, intptr_t dest, int64_t) {
+  int in = (int)source, out = (int)dest;
+  ssize_t r;
+  while ((r = sendfile(out, in, nullptr, 64 * 1024)) > 0) {}
+  if (r < 0) { echec("CopyFile", nullptr, r); return -1; }
+  struct stat st;
+  struct timespec t[2];
+  bool date = fstat(in, &st) == 0;
+  if (date) { t[0] = {st.st_atime, 0}; t[1] = {st.st_mtime, 0}; date = futimens(out, t) == 0; }
+  static bool dit;
+  if (!date && !dit) { dit = true; probe_log("[systeme] CopyFile : contenu copie, dates refusees (errno %d)", errno); }
+  return 0;
+}
 
 // fsync refusé : on demande la même chose pour tout ux0:. Si c'est refusé aussi, EINVAL dit à .NET que le système ne sait
 // pas le faire ; il continue. Le fichier est écrit, mais rien ne le garantit en cas de coupure de courant.
