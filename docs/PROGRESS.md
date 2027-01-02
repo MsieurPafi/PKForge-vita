@@ -12,6 +12,20 @@ Paquet `1.0-essai3` (`d3eb731`, les PR 18 et 19 réunies), cinq lancements sur l
 - **Liste de méthodes livrée refusée :** `chauffe : liste d'un autre build, ignoree`. Les .dll contiennent le numéro de commit, donc la clé change à chaque commit. À corriger dans la prochaine PR.
 - **Partie de Côme sur la version 78 :** 107 s, « quelques freezes mais rien de méchant ». Poképark 2,6 s à la première ouverture, boîtes 1 à 1,5 s, thème 1 à 1,2 s, menus 0,35 s. La mémoire est montée de 124 à 170 Mo : à regarder avant de figer la v1.
 
+## 01/01/2027 — 26 saves, de Rouge à Z-A, essayées hors console
+
+Aucun run console. Saves fabriquées avec PKHeX (une par jeu ou presque), pas des parties réelles. Rien n'a abîmé une save ni planté l'app.
+
+- **L'app entière sur la machine de dev (`--fiabilite`) :** 25 saves sur 26 passent. Ouvrir, changer de boîte, porter un Pokémon dans l'équipe, enregistrer, relire : juste, original intact.
+- **Le moteur seul :** environ 35 modifications par save, sous .NET, sous Mono et en AOT sous `qemu-arm`. Mêmes octets partout, sauf les fonctions qui tirent au hasard.
+- **Let's Go, refus sans dégât :** l'équipe y vit dans les boîtes, et le contrôle d'écriture de PKForge refuse alors tout changement de l'équipe. Défaut de PKForge, identique sous .NET. Le fichier n'est pas touché.
+- **Colosseum et XD :** la liste « How to get » échoue dans PKHeX (`ArgumentOutOfRangeException`), identique sous .NET. Vu dans le moteur, pas essayé à l'écran.
+- **Écarlate et Violet avec DLC :** 4,4 Mo au lieu de 3,2, pas encore essayé sur console ce jour-là. Sous `qemu-arm`, environ 10 Mo de plus gardés et 15 Mo de plus au pire moment. Il restait 27 Mo de mémoire principale au run 78 : ça devrait passer, et c'est passé au run 79.
+- **Fils de travail au repos :** ils retenaient d'anciennes copies de la save (D63).
+- **`--fiabilite` :** le test supposait 30 cases par boîte ; il lit maintenant le vrai nombre (20 sur Game Boy, 25 dans Let's Go).
+- **Piège de mesure sous `qemu-arm` :** les variables d'environnement sont sur la pile du fil principal, et leurs lettres ressemblent à des adresses du tas. Le GC gardait jusqu'à 60 Mo de trop. Lancer avec `env -i`.
+- **Pas vérifié ici :** le tas morcelé, qui n'existe que sur la Vita (5 Mo libres au plus bas au run 79).
+
 ## 31/12/2026 — Hors console : un paquet complet, et un message s'il est mal copié (D62)
 
 - **`tools/build-release.sh`** : tout reconstruit d'un coup dans le cloud (Mono, Skia, AOT). 220 fichiers et 194 Mo dans `pkprobe/`, `.vpk` de 33 Mo, 191 Mo zippés. Mêmes fichiers que l'installation complète du run 61, plus `cris.pak`, `pmd.pak` et `version.txt`.

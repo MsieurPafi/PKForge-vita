@@ -35,6 +35,8 @@ static SceUID g_ecran;
 
 // Le noyau ne donne pas la liste des fils à une app : on note ceux que notre
 // code démarre (--wrap=sceKernelStartThread). Ceux du pilote PVR n'y sont pas.
+// Les 48 premiers (écran, GC, son…) gardent leur place, les suivants tournent :
+// les fils de travail sont recréés souvent (D63).
 static SceUID g_fils [96];
 static uint32_t g_nfils;
 
@@ -43,7 +45,8 @@ int __real_sceKernelStartThread (SceUID, SceSize, void *);
 int
 __wrap_sceKernelStartThread (SceUID id, SceSize n, void *arg)
 {
-	g_fils [__atomic_fetch_add (&g_nfils, 1, __ATOMIC_RELAXED) % 96] = id;
+	uint32_t rang = __atomic_fetch_add (&g_nfils, 1, __ATOMIC_RELAXED);
+	g_fils [rang < 48 ? rang : 48 + rang % 48] = id;
 	return __real_sceKernelStartThread (id, n, arg);
 }
 

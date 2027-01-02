@@ -548,3 +548,11 @@
 - **Limites :** la taille est comparée, pas le contenu. Un fichier effacé après le premier lancement n'est plus vu.
 - **La bulle** s'appelle PKForge, avec son logo. L'identifiant reste `PKFP00001` et le dossier `ux0:data/pkprobe` : les saves et les réglages déjà là servent toujours. Réinstaller le `.vpk` suffit.
 - **État :** contrôle essayé hors console, écran et bulle pas encore vus sur la Vita.
+
+## D63 — Les fils de travail au repos s'arrêtent après une seconde
+
+- **Contexte :** après un enregistrement, des fils de travail de .NET restent en attente 20 s. Leur pile garde d'anciennes références, que le GC doit croire : vu au débogueur, l'une d'elles retenait une copie entière de la save.
+- **Options :** lancer chaque contrôle de save sur un fil à part, donc toucher PKForge à plusieurs endroits ; vider la pile des fils au repos (essayé, sans effet net) ; raccourcir leur attente, un réglage prévu par .NET.
+- **Choix :** l'attente passe de 20 s à 1 s (`DOTNET_ThreadPool_ThreadTimeoutMs`, `host/main.c`).
+- **Vérifié hors console :** save Violet avec DLC (4,4 Mo), mémoire gardée par le GC après un enregistrement. Machine de dev : 50 à 54 Mo au lieu de 61 à 108. `qemu-arm` : 58 à 62 Mo au lieu de 58 à 88. Mêmes saves écrites.
+- **Console (run 79) :** Violet avec DLC passe sur trois tours, et la mémoire ne grandit pas d'un tour à l'autre. Le gain lui-même n'y est pas mesuré, et personne n'a encore joué longtemps avec ce réglage.
