@@ -65,7 +65,7 @@ Ces éléments sont dans l'APK public de PKForge. Les reprendre n'ajoute rien de
 
 ## À faire avant de publier
 
-- [ ] **Joindre les textes de licence.** Le paquet actuel n'en contient aucun, pas même la GPL. Il faut `LICENSE`, un fichier des licences tierces et les `ATTRIBUTION.md` de PKForge.
+- [ ] **Compléter les textes de licence.** `tools/build-release.sh` joint la GPL, ceux de .NET, de Skia, de PKHeX-Plugins et de NDS12, et les `ATTRIBUTION.md` de PKForge. Il manque l'OFL, Apache-2.0, LZ4, libvita2d et les bibliothèques de VitaSDK.
 - [ ] **Donner les sources.** La GPL demande celles de la version exacte : un tag sur ce dépôt public, qui contient les patchs et les commits épinglés, avec un lien dans la release.
 - [ ] **Dire que c'est une version modifiée et non officielle.** L'écran « About » renvoie vers PKForge et n'indique ni le portage ni son auteur.
 - [ ] **Prévenir sofianeelhor.** Rien ne l'impose, mais son README met en garde contre les faux sites, et l'app porte le nom et le logo de PKForge.

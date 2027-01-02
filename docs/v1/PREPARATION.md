@@ -16,18 +16,13 @@
 
 En tout : environ 230 Mo, ou 105 Mo sans `pmd.pak` ni `cris.pak`.
 
-**Aucun paquet complet de la version candidate n'existe.** `run78.tar.gz` ne contient que ce qui change. L'installation complète la plus récente est `run61`, complétée ensuite par les runs 63, 74 et 78, plus les cris construits sur le Mac. Pour la v1, il faut tout reconstruire d'un coup, puis l'installer sur une Vita où l'app n'est pas.
+`tools/build-release.sh <version>` refait tout et assemble ce paquet, avec les licences. Les paquets des runs, eux, ne contiennent souvent que ce qui change.
 
 ## La première installation est-elle simple ?
 
-**Pas encore.** Il faut installer un `.vpk` et copier à la main un dossier de plus de 200 fichiers. Si on oublie le dossier, l'app s'arrête sans rien afficher : `host/main.c` cherche alors `Hello.dll`, ne trouve pas `lib/` et quitte.
+**Mieux, mais encore en deux étapes :** installer `PKForge.vpk`, puis copier le dossier `pkprobe`. L'app contrôle ses fichiers au premier lancement et dit quoi recopier (D62). Rien de tout ça n'a encore été vu sur la console.
 
-À corriger, du plus utile au moins utile :
-
-1. **Un script de release** qui assemble l'archive complète, avec les licences, et vérifie qu'aucun fichier ne manque.
-2. **Un message à l'écran** si les données manquent, au lieu d'une fermeture muette.
-3. **Le nom et l'icône.** La bulle s'appelle « PKProbe », sans image, en version 00.02. Changer l'identifiant `PKFP00001` en ferait une autre app ; le garder évite de réinstaller.
-4. **Tout dans le `.vpk`**, pour une installation en une étape. L'hôte lit aujourd'hui ses fichiers et écrit les siens dans le même dossier : il faudrait séparer les deux. C'est plus de travail, et je le garderais pour après la v1.
+Pour plus tard : tout mettre dans le `.vpk`. L'hôte lit ses fichiers et écrit les siens dans le même dossier, il faudrait séparer les deux.
 
 ## Avant de figer
 

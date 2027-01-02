@@ -539,3 +539,12 @@
 - **Options :** un tas plus grand (sans effet au run 70b) ; réserver une zone pour les saves, à gérer nous-mêmes ; demander chaque gros bloc au noyau, qui assemble des pages de 4 Ko prises n'importe où.
 - **Choix :** le noyau (`patches/runtime/0035`), pour les objets du GC d'au moins 256 Ko. 12 Mo restent aux bibliothèques de Sony ; au-delà, on revient au tas, puis au noyau avec une marge de 4 Mo. Le tas passe de 200 à 184 Mo pour leur laisser la place.
 - **Vérifié hors console :** cette partie du code avec un faux noyau, sous AddressSanitizer (marge, table pleine, tas plein, tout rendu). Le vrai comportement se voit au prochain run, tas morcelé exprès.
+
+## D62 — Une première installation contrôlée au lancement
+
+- **Contexte :** l'app s'installe en deux temps, un `.vpk` puis un dossier de plus de 200 fichiers à copier dans `ux0:data/`. S'il manque, l'app se fermait sans un mot. Et un eboot avec des .dll d'une autre version ne marche pas (D26).
+- **Options :** tout mettre dans le `.vpk`, donc séparer les fichiers lus des fichiers écrits partout dans l'hôte et l'app ; contrôler chaque fichier à chaque lancement, des secondes en plus ; ou les contrôler une fois par version.
+- **Choix :** la troisième (`host/complet.c`). `tools/build-release.sh` met dans le `.vpk` la version et la taille de chaque fichier. Le premier lancement d'une version vérifie tout et l'écrit dans `installe.txt`. Les suivants ne regardent que la version et deux fichiers indispensables. S'il manque quelque chose, un écran en anglais, comme l'app, dit quoi refaire.
+- **Limites :** la taille est comparée, pas le contenu. Un fichier effacé après le premier lancement n'est plus vu.
+- **La bulle** s'appelle PKForge, avec son logo. L'identifiant reste `PKFP00001` et le dossier `ux0:data/pkprobe` : les saves et les réglages déjà là servent toujours. Réinstaller le `.vpk` suffit.
+- **État :** contrôle essayé hors console, écran et bulle pas encore vus sur la Vita.

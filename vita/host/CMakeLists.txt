@@ -10,14 +10,15 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 project(pkprobe-host C)
 
-set(VITA_APP_NAME "PKProbe")
+set(VITA_APP_NAME "PKForge")
+# Garder l'identifiant : un autre ferait une deuxième app à côté de celle installée.
 set(VITA_TITLEID  "PKFP00001")
-set(VITA_VERSION  "00.02")
+set(VITA_VERSION  "01.00")
 
 set(PKPROBE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${PKPROBE_ROOT}/vita/mono-link.cmake")
 
-add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c" "${PKPROBE_ROOT}/host/echantillons.c" "${PKPROBE_ROOT}/host/veille.c")
+add_executable(pkprobe "${PKPROBE_ROOT}/host/main.c" "${PKPROBE_ROOT}/host/pinvoke.c" "${PKPROBE_ROOT}/host/empreinte.c" "${PKPROBE_ROOT}/host/entrees.c" "${PKPROBE_ROOT}/host/echantillons.c" "${PKPROBE_ROOT}/host/veille.c" "${PKPROBE_ROOT}/host/complet.c")
 # host/veille.c note les fils démarrés, pour décrire un blocage.
 target_link_options(pkprobe PRIVATE -Wl,--wrap=sceKernelStartThread)
 # U1 : SkiaSharp (tools/build-skia.sh) et l'affichage par vita2d. Les libs de
@@ -64,7 +65,7 @@ target_link_options(pkprobe PRIVATE -Wl,--no-enum-size-warning)
 # Toujours au moins 16 Ko entre le code et les données, pour les données SCE
 # de vita-elf-create (voir sce-reserve.ld).
 target_link_options(pkprobe PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce-reserve.ld")
-target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub SceAudio_stub)
+target_link_libraries(pkprobe PRIVATE vita2d SceGxm_stub SceDisplay_stub SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub ScePower_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceIme_stub SceAudio_stub ScePgf_stub)
 # AOT : AOT=1 tools/build-host.sh passe -DPKPROBE_AOT_DIR=build/vita/aot.
 include("${PKPROBE_ROOT}/host/aot.cmake")
 pkprobe_link_aot(pkprobe)
@@ -83,4 +84,9 @@ vita_create_self(eboot.bin pkprobe UNSAFE)
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
 vita_create_vpk(pkprobe.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION}
-  NAME ${VITA_APP_NAME})
+  NAME ${VITA_APP_NAME}
+  # La bulle (tools/bulle.py). Lue à l'installation du VPK, comme param.sfo.
+  FILE sce_sys/icon0.png sce_sys/icon0.png
+       sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
+       sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
+       sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml)
